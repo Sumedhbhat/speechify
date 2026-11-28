@@ -2,12 +2,15 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use speechify_core::{
-    asr::{Hint, Recognizer},
     audio, catalog,
     context::{Category, Target},
     llm::{Chat, Rewriter},
     native::Engine,
-    pipeline::{self, Outcome, Request},
+    pipeline::{
+        self,
+        transcribe::{Hint, Recognizer},
+        Outcome, Request, Services,
+    },
     settings::{Settings, Style},
     store::{Clock, Store},
     teacher, Result,
@@ -123,6 +126,15 @@ fn cpu_ticks() -> u64 {
         .filter_map(|i| fields.get(*i)?.parse::<u64>().ok())
         .sum()
 }
+fn plain<'a>(recognizer: &'a mut dyn Recognizer, rewriter: Option<&'a dyn Rewriter>) -> Services<'a> {
+    Services {
+        speech: &mut [],
+        detector: None,
+        recognizer,
+        rewriter,
+    }
+}
+
 fn pipeline_row(c: &Clip, s: &Settings, store: &Store, engine: &mut Timed) -> Result<Value> {
     let pcm = samples(&c.audio)?;
     let trim = Instant::now();
@@ -142,8 +154,7 @@ fn pipeline_row(c: &Clip, s: &Settings, store: &Store, engine: &mut Timed) -> Re
         },
         s,
         store,
-        engine,
-        None,
+        plain(engine, None),
     )?;
     let elapsed = ms(start);
     let cpu_ms = (cpu_ticks() - ticks) as f64 * 10.0;
@@ -269,7 +280,7 @@ fn review(clips: &[Clip], study: &Path, model: &str, history_only: bool) -> Resu
             save(&marker, &json!({"scenario": scenario, "id": c.id}))?;
             let store = Store::open(&store_path(study, scenario))?;
             let start = Instant::now();
-            let report = teacher::review(&store, &settings(), &mut engine, None, &samples, CLOCK, &|| true)?;
+            let report = teacher::review(&store, &settings(), plain(&mut engine, None), &samples, CLOCK, &|| true)?;
             let row = store.dictation(d.id)?;
             result
                 .rows
@@ -486,8 +497,7 @@ fn cleanup_study(clips: &[Clip], native_study: &Path, output_dir: &Path) -> Resu
             let report = teacher::review(
                 &store,
                 &s,
-                &mut replay,
-                Some(&teacher_capture),
+                plain(&mut replay, Some(&teacher_capture)),
                 &samples,
                 CLOCK,
                 &|| true,
@@ -549,8 +559,7 @@ fn quiet_probe(model: &str, path: &str, output: &Path) -> Result<()> {
             },
             &settings(),
             &Store::memory(),
-            &mut engine,
-            None,
+            plain(&mut engine, None),
         )?;
         let (status, raw, text) = match outcome {
             Outcome::Text { record, .. } => ("text", record.raw, record.text),
@@ -591,8 +600,7 @@ fn example_probe(study: &Path, output: &Path) -> Result<()> {
     let report = teacher::review(
         &store,
         &settings(),
-        &mut recognizer,
-        None,
+        plain(&mut recognizer, None),
         &|name| samples(&Path::new(ROOT).join("audio").join(name).to_string_lossy()),
         CLOCK,
         &|| true,
@@ -673,8 +681,7 @@ fn history_audit(clips: &[Clip], native: &Path, output: &Path) -> Result<()> {
             teacher::review(
                 &store,
                 &settings(),
-                &mut Replay { raw: heard.into() },
-                None,
+                plain(&mut Replay { raw: heard.into() }, None),
                 &samples,
                 CLOCK,
                 &|| true,

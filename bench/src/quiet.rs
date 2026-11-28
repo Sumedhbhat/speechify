@@ -4,38 +4,19 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use speechify_core::{
-    asr::{isolate, Hint, Recognizer},
     audio, catalog,
     diff::wer,
     native::{Detection, Detector, Engine, DETECTOR_FILE},
+    pipeline::{
+        speech::isolate,
+        transcribe::{Hint, Recognizer},
+    },
     Result,
 };
 use std::{collections::HashSet, fs, io::Write, path::Path, time::Instant};
 
 /// Detector thresholds compared; the app's own setting is among them.
 const THRESHOLDS: &[f64] = &[0.15, 0.25, 0.35, 0.5, 0.65];
-
-/// The voice detector alone, so the app's own `asr::isolate` can be used
-/// to decide what is kept; it never transcribes.
-struct DetectOnly(Detector);
-
-impl Recognizer for DetectOnly {
-    fn transcribe(&mut self, _: &[f32], _: &Hint) -> Result<String> {
-        Err("detection only".into())
-    }
-    fn name(&self) -> &str {
-        "detector"
-    }
-    fn detect(&mut self, audio: &[f32], threshold: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-        Some(self.0.speech(
-            audio,
-            &Detection {
-                threshold,
-                ..audio::DETECTION
-            },
-        ))
-    }
-}
 
 #[derive(Deserialize)]
 struct Clip {
@@ -112,7 +93,7 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
                 .map(str::to_string)
         })
         .collect();
-    let mut detector = DetectOnly(Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?);
+    let mut detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?;
     let mut engine = if asr {
         let path = catalog::path(&Path::new(crate::ROOT).join("models"), &catalog::find(model)?);
         Some(Engine::open(runtime, &path, "cpu")?)
@@ -141,7 +122,7 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
         let old_ms = ms(started);
         // The app's own decision, exactly as dictation makes it.
         let started = Instant::now();
-        let chosen = isolate(&mut detector, &raw)?;
+        let chosen = isolate(Some(&mut detector), &raw)?;
         let detect_ms = ms(started);
         let normalized = audio::normalize(&raw);
         let span = audio::loudness_span(&raw);
@@ -152,7 +133,7 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
                 ..audio::DETECTION
             };
             let regions = match &normalized {
-                Some(loud) => detector.0.speech(loud, &how)?,
+                Some(loud) => detector.regions(loud, &how)?,
                 None => vec![],
             };
             let trimmed = normalized.as_ref().map_or_else(audio::Trimmed::default, |loud| {
@@ -205,7 +186,7 @@ pub fn examples(manifest: &Path, output: &Path, model: &str, ids: &[String]) -> 
     let runtime = Path::new(&runtime);
     let clips: Vec<Clip> =
         serde_json::from_slice(&fs::read(manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let mut detector = DetectOnly(Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?);
+    let mut detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?;
     let path = catalog::path(&Path::new(crate::ROOT).join("models"), &catalog::find(model)?);
     let mut engine = Engine::open(runtime, &path, "cpu")?;
     let hint = Hint {
@@ -238,7 +219,7 @@ pub fn examples(manifest: &Path, output: &Path, model: &str, ids: &[String]) -> 
             )
         };
         let old = cut(&audio::trim(&raw))?;
-        let new = cut(&isolate(&mut detector, &raw)?)?;
+        let new = cut(&isolate(Some(&mut detector), &raw)?)?;
         rows.push(
             json!({"id": id, "label": clip.label, "kind": clip.kind, "level": clip.level, "reference": clip.reference,
             "duration_s": raw.len() as f64 / 16_000.0, "envelope_db": envelope, "old": old, "new": new}),

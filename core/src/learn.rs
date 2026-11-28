@@ -1,9 +1,9 @@
 //! Finds corrections worth remembering in the difference between what was
 //! written and what it should have been.
 
-use crate::asr::Heard;
 use crate::diff::{align, normalize, words, Op};
 use crate::format::Replacement;
+use crate::pipeline::transcribe::Heard;
 
 /// Below this the recogniser was close to guessing between words, as in
 /// a 50/50 call. Confidence is the lowest token probability in a word.

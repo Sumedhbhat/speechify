@@ -132,6 +132,7 @@ pub struct Speech {
     pub remote_url: String,
     pub remote_key: String,
     pub remote_model: String,
+    pub voice_gate: bool,
 }
 
 impl Default for Speech {
@@ -142,6 +143,7 @@ impl Default for Speech {
             remote_url: String::new(),
             remote_key: String::new(),
             remote_model: "whisper-large-v3-turbo".into(),
+            voice_gate: true,
         }
     }
 }

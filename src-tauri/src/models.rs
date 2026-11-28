@@ -2,9 +2,11 @@
 
 use crate::diagnostics;
 use speechify_controller::app::Engines;
-use speechify_core::asr::{Recognizer, Remote, Shared};
 use speechify_core::llm::{Chat, Rewriter};
 use speechify_core::native::{Detector, Engine, DETECTOR_FILE};
+use speechify_core::pipeline::speech::{SpeechService, VoiceDetector, VoiceGate};
+use speechify_core::pipeline::transcribe::{Recognizer, Remote, Shared};
+use speechify_core::pipeline::Services;
 use speechify_core::settings::Settings;
 use speechify_core::{catalog, Result};
 use std::path::PathBuf;
@@ -18,49 +20,54 @@ impl Recognizer for Diagnosed {
     fn name(&self) -> &str {
         self.0.name()
     }
-    fn transcribe(&mut self, audio: &[f32], hint: &speechify_core::asr::Hint) -> Result<String> {
+    fn transcribe(&mut self, audio: &[f32], hint: &speechify_core::pipeline::transcribe::Hint) -> Result<String> {
         diagnostics::attempt("speech.transcribe", || self.0.transcribe(audio, hint))
     }
     fn transcribe_until(
         &mut self,
         audio: &[f32],
-        hint: &speechify_core::asr::Hint,
+        hint: &speechify_core::pipeline::transcribe::Hint,
         stop: &std::sync::atomic::AtomicBool,
     ) -> Result<String> {
         diagnostics::attempt("speech.transcribe", || self.0.transcribe_until(audio, hint, stop))
     }
-    fn detect(&mut self, audio: &[f32], threshold: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-        diagnostics::scope("speech.detect", || {
-            let result = self.0.detect(audio, threshold);
-            diagnostics::event(
-                "speech.detect",
-                match &result {
-                    Some(Ok(_)) => "ok",
-                    Some(Err(_)) => "error",
-                    None => "unavailable",
-                },
-            );
-            result
-        })
-    }
-    fn heard(&self) -> Vec<speechify_core::asr::Heard> {
+    fn heard(&self) -> Vec<speechify_core::pipeline::transcribe::Heard> {
         self.0.heard()
     }
     fn streams(&self) -> bool {
         self.0.streams()
     }
-    fn stream_start(&mut self, hint: &speechify_core::asr::Hint, stop: &std::sync::atomic::AtomicBool) -> Result<()> {
+    fn stream_start(
+        &mut self,
+        hint: &speechify_core::pipeline::transcribe::Hint,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Result<()> {
         diagnostics::attempt("speech.stream_start", || self.0.stream_start(hint, stop))
     }
     fn stream_feed(
         &mut self,
         audio: &[f32],
         stop: &std::sync::atomic::AtomicBool,
-    ) -> Result<speechify_core::asr::Streamed> {
+    ) -> Result<speechify_core::pipeline::transcribe::Streamed> {
         diagnostics::attempt("speech.stream_feed", || self.0.stream_feed(audio, stop))
     }
-    fn stream_end(&mut self, stop: &std::sync::atomic::AtomicBool) -> Result<speechify_core::asr::Streamed> {
+    fn stream_end(
+        &mut self,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Result<speechify_core::pipeline::transcribe::Streamed> {
         diagnostics::attempt("speech.stream_end", || self.0.stream_end(stop))
+    }
+}
+
+struct DiagnosedDetector(Detector);
+
+impl VoiceDetector for DiagnosedDetector {
+    fn speech(&mut self, audio: &[f32], threshold: f64) -> Result<Vec<std::ops::Range<usize>>> {
+        diagnostics::scope("speech.detect", || {
+            let result = self.0.speech(audio, threshold);
+            diagnostics::event("speech.detect", if result.is_ok() { "ok" } else { "error" });
+            result
+        })
     }
 }
 
@@ -96,6 +103,8 @@ pub struct Models {
     /// The loaded everyday recogniser and the settings it was loaded for.
     /// Pieces of a recording are recognised with it on threads of their own.
     everyday: Option<(String, Shared<Diagnosed>)>,
+    speech: Vec<Box<dyn SpeechService + Send>>,
+    detector: Option<DiagnosedDetector>,
     chat: Option<(String, DiagnosedChat)>,
     teacher: Option<Diagnosed>,
     teacher_chat: Option<DiagnosedChat>,
@@ -109,6 +118,8 @@ impl Models {
             models_dir,
             status,
             everyday: None,
+            speech: Vec::new(),
+            detector: None,
             chat: None,
             teacher: None,
             teacher_chat: None,
@@ -123,34 +134,50 @@ impl Models {
                 model.name
             ));
         }
-        let mut engine = diagnostics::attempt("model.open", || {
+        let engine = diagnostics::attempt("model.open", || {
             Engine::open(&self.runtime_dir, &catalog::path(&self.models_dir, model), device)
         })?;
-        // The voice detector ships with the runtime. Without it, speech is
-        // found by loudness, which can miss very quiet speech.
-        let detector = self.runtime_dir.join(DETECTOR_FILE);
-        if let Ok(found) =
-            diagnostics::attempt("detector.open", || Detector::open(&self.runtime_dir, &detector, device))
-        {
-            engine = engine.with_detector(found);
-        }
         let device = engine.device().to_string();
         Ok((Diagnosed(Box::new(engine)), device))
+    }
+
+    fn open_detector(&self, device: &str) -> Option<Detector> {
+        // The voice detector ships with the runtime. Without it, speech is
+        // found by loudness, which can miss very quiet speech.
+        let file = self.runtime_dir.join(DETECTOR_FILE);
+        diagnostics::attempt("detector.open", || Detector::open(&self.runtime_dir, &file, device)).ok()
+    }
+
+    fn load_hooks(&mut self, speech: &speechify_core::settings::Speech) {
+        self.detector = self.open_detector(&speech.device).map(DiagnosedDetector);
+        self.speech.clear();
+        if speech.voice_gate {
+            if let Some(gate) = self.open_detector(&speech.device) {
+                self.speech
+                    .push(Box::new(VoiceGate::new(Box::new(DiagnosedDetector(gate)))));
+            }
+        }
     }
 
     fn load_everyday(&mut self, settings: &Settings) -> Result<()> {
         let speech = &settings.speech;
         let key = format!(
-            "{}|{}|{}|{}",
-            speech.device, speech.remote_url, speech.remote_model, speech.remote_key
+            "{}|{}|{}|{}|{}",
+            speech.device, speech.remote_url, speech.remote_model, speech.remote_key, speech.voice_gate
         );
         if self.everyday.as_ref().is_some_and(|(loaded, _)| *loaded == key) {
             return Ok(());
         }
         // Free the old model before loading the new one.
         self.everyday = None;
+        self.speech.clear();
+        self.detector = None;
         let loaded = if speech.remote_url.trim().is_empty() {
-            self.open(&catalog::dictation(), &speech.device)
+            let opened = self.open(&catalog::dictation(), &speech.device);
+            if opened.is_ok() {
+                self.load_hooks(speech);
+            }
+            opened
         } else {
             Ok((
                 Diagnosed(Box::new(Remote::new(
@@ -221,7 +248,7 @@ impl Drop for Models {
 }
 
 impl Engines for Models {
-    fn everyday(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)> {
+    fn everyday(&mut self, settings: &Settings) -> Result<Services<'_>> {
         self.load_everyday(settings)?;
         let rewrite = &settings.rewrite;
         let key = format!(
@@ -245,13 +272,26 @@ impl Engines for Models {
             .as_mut()
             .map(|(_, recognizer)| recognizer as &mut dyn Recognizer)
             .ok_or("The speech model is not loaded")?;
-        Ok((recognizer, self.chat.as_ref().map(|(_, chat)| chat as &dyn Rewriter)))
+        let local = settings.speech.remote_url.trim().is_empty();
+        Ok(Services {
+            speech: if local { &mut self.speech } else { &mut [] },
+            detector: self
+                .detector
+                .as_mut()
+                .filter(|_| local)
+                .map(|detector| detector as &mut dyn VoiceDetector),
+            recognizer,
+            rewriter: self.chat.as_ref().map(|(_, chat)| chat as &dyn Rewriter),
+        })
     }
 
-    fn teacher(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)> {
+    fn teacher(&mut self, settings: &Settings) -> Result<Services<'_>> {
         if self.teacher.is_none() {
             // The teacher runs on the same device as live dictation.
             self.teacher = Some(self.open(&catalog::teacher(), &settings.speech.device)?.0);
+            if self.detector.is_none() {
+                self.load_hooks(&settings.speech);
+            }
         }
         // The larger language model may take a while per dictation; nobody is waiting.
         let teacher_chat = chat(settings, &settings.teacher.rewrite_model, Duration::from_secs(180));
@@ -266,7 +306,15 @@ impl Engines for Models {
             .as_mut()
             .map(|recognizer| recognizer as &mut dyn Recognizer)
             .ok_or("The teacher model is not loaded")?;
-        Ok((recognizer, self.teacher_chat.as_ref().map(|chat| chat as &dyn Rewriter)))
+        Ok(Services {
+            speech: &mut self.speech,
+            detector: self
+                .detector
+                .as_mut()
+                .map(|detector| detector as &mut dyn VoiceDetector),
+            recognizer,
+            rewriter: self.teacher_chat.as_ref().map(|chat| chat as &dyn Rewriter),
+        })
     }
 
     fn warm(&mut self, settings: &Settings) {

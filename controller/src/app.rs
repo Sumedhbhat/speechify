@@ -6,12 +6,10 @@
 
 use crate::session::{Effect, Event, Notice, Session};
 use serde::Serialize;
-use speechify_core::asr::{Hint, Recognizer};
 use speechify_core::audio::Chime;
 use speechify_core::context::{categorize, restore_delay_ms, Os, PasteKeys, Target};
-use speechify_core::live::Live;
-use speechify_core::llm::Rewriter;
-use speechify_core::pipeline::{self, Destination, Draft, Outcome, Request, RewriteCircuit};
+use speechify_core::pipeline::live::Live;
+use speechify_core::pipeline::{Destination, Outcome, Pipeline, Request, RewriteCircuit, Services};
 use speechify_core::settings::{Retention, Settings};
 use speechify_core::store::{self, Clock, Store};
 use speechify_core::trace::{Stage, Timed};
@@ -86,9 +84,9 @@ pub trait Platform {
 /// The loaded models. Loading is the shell's business; it may be slow.
 pub trait Engines {
     /// The everyday recogniser and, if enabled and reachable, the rewriter.
-    fn everyday(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)>;
+    fn everyday(&mut self, settings: &Settings) -> Result<Services<'_>>;
     /// The larger models for the nightly review.
-    fn teacher(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)>;
+    fn teacher(&mut self, settings: &Settings) -> Result<Services<'_>>;
     /// Called when recording starts, to get models into memory early.
     fn warm(&mut self, settings: &Settings);
 }
@@ -126,7 +124,7 @@ pub struct Controller<P: Platform, E: Engines> {
     /// The recording in progress, recognised and cleaned up as it is made.
     /// Declared first so that it is dropped first: work it left running
     /// elsewhere is told to stop before the engines are dropped.
-    draft: Draft,
+    pipeline: Pipeline,
     pub platform: P,
     pub engines: E,
     pub store: Store,
@@ -170,7 +168,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             kept: None,
             muted: false,
             unsure: None,
-            draft: Draft::default(),
+            pipeline: Pipeline::default(),
             piece_cost_ms,
             cost_for: speech,
             rewrite_circuit: RewriteCircuit::default(),
@@ -250,23 +248,23 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                     }
                     let target = self.target.clone();
                     let selection = if command { self.platform.selection() } else { String::new() };
-                    let mut draft = std::mem::take(&mut self.draft);
-                    draft.released = Some(released);
-                    draft.mark(Timed::since(Stage::Stop, released));
-                    self.process(&settings, audio, draft, target, command, selection);
+                    let mut pipeline = std::mem::take(&mut self.pipeline);
+                    pipeline.released = Some(released);
+                    pipeline.mark(Timed::since(Stage::Stop, released));
+                    self.process(&settings, audio, pipeline, target, command, selection);
                     self.session.handle(Event::Finished, self.platform.now_ms());
                 }
                 Effect::Discard { keep } => {
                     self.unsure = None;
                     let released = Instant::now();
                     let audio = self.platform.stop_capture();
-                    let mut draft = std::mem::take(&mut self.draft);
-                    draft.released = Some(released);
-                    draft.mark(Timed::since(Stage::Stop, released));
+                    let mut pipeline = std::mem::take(&mut self.pipeline);
+                    pipeline.released = Some(released);
+                    pipeline.mark(Timed::since(Stage::Stop, released));
                     if keep {
                         self.note(
                             &settings,
-                            &mut draft,
+                            &mut pipeline,
                             store::Ending::Cancelled,
                             String::new(),
                             audio.len(),
@@ -283,8 +281,8 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                     if let Some((audio, target, command, selection)) = self.kept.take() {
                         // A retry recognises it all again; what is known of the
                         // recogniser's speed carries on.
-                        let draft = Draft::new(Live::costing(self.piece_cost_ms));
-                        self.process(&settings, audio, draft, target, command, selection);
+                        let pipeline = Pipeline::new(Live::costing(self.piece_cost_ms));
+                        self.process(&settings, audio, pipeline, target, command, selection);
                     }
                     self.session.handle(Event::Finished, self.platform.now_ms());
                 }
@@ -322,31 +320,20 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     /// recording stops. A failure here costs nothing: that audio is
     /// recognised again when the recording ends.
     fn listen(&mut self, settings: &Settings) {
-        if !self.draft.live.listening() {
-            return;
-        }
-        let pending = self.platform.recorded(self.draft.live.done());
+        let pending = self.platform.recorded(self.pipeline.taken());
         self.sync_rewrite_settings(settings);
-        let Ok((recognizer, rewriter)) = self.engines.everyday(settings) else { return };
-        let vocabulary = self.store.vocabulary();
-        let hint = Hint {
-            language: &settings.speech.language,
-            vocabulary: &vocabulary,
-            previous: "",
-        };
-        let advanced = matches!(self.draft.live.advance(&pending, recognizer, &hint), Ok(true));
-        if self.command || !(advanced || self.draft.cleaning()) {
-            return;
-        }
+        let now_ms = self.platform.now_ms();
+        let Ok(mut services) = self.engines.everyday(settings) else { return };
+        self.pipeline.hear(&pending, &mut services);
         let into = Destination {
             target: &self.target,
             category: categorize(&self.target, &self.store.rules()),
             settings,
             store: &self.store,
-            rewriter,
+            rewriter: services.rewriter,
         };
-        let now_ms = self.platform.now_ms();
-        self.draft.clean(&into, (&mut self.rewrite_circuit, now_ms));
+        self.pipeline
+            .listen(&mut services, &into, self.command, (&mut self.rewrite_circuit, now_ms));
     }
 
     /// Gives the feedback a recording holds back while it may be typing,
@@ -376,7 +363,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             self.piece_cost_ms = 0;
             self.cost_for = settings.speech.clone();
         }
-        self.draft = Draft::new(Live::costing(self.piece_cost_ms));
+        self.pipeline = Pipeline::new(Live::costing(self.piece_cost_ms));
         if let Err(error) = self.platform.start_capture(&settings.microphone) {
             self.session = Session::new();
             self.platform.chime(Chime::Error);
@@ -398,12 +385,12 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         &mut self,
         settings: &Settings,
         audio: Vec<f32>,
-        mut draft: Draft,
+        mut pipeline: Pipeline,
         target: Target,
         command: bool,
         selection: String,
     ) {
-        let released = *draft.released.get_or_insert_with(Instant::now);
+        let released = *pipeline.released.get_or_insert_with(Instant::now);
         self.platform.show(Bar::Processing);
         let clock = self.platform.clock();
         let request = Request {
@@ -418,21 +405,19 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         let mut active = settings.clone();
         active.rewrite.enabled &= !self.rewrite_circuit.cooling(now_ms) || command;
         let loading = Instant::now();
-        let outcome = self.engines.everyday(&active).and_then(|(recognizer, rewriter)| {
-            draft.mark(Timed::since(Stage::Load, loading));
-            pipeline::run_live(
+        let outcome = self.engines.everyday(&active).and_then(|services| {
+            pipeline.mark(Timed::since(Stage::Load, loading));
+            pipeline.finish(
                 &request,
-                &mut draft,
                 &active,
                 &self.store,
-                recognizer,
-                rewriter,
+                services,
                 (&mut self.rewrite_circuit, now_ms),
             )
         });
         // The last speech actually recognised says how slow the recogniser
         // is; a silent ending says nothing and leaves the measure as it was.
-        self.piece_cost_ms = draft.live.cost_ms();
+        self.piece_cost_ms = pipeline.live.cost_ms();
         let ending = match &outcome {
             Ok(Outcome::Silent) => Some((store::Ending::Silent, String::new())),
             Ok(Outcome::Nothing) => Some((store::Ending::Nothing, String::new())),
@@ -440,7 +425,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             Ok(Outcome::Text { .. }) => None,
         };
         if let Some((ending, error)) = ending {
-            self.note(settings, &mut draft, ending, error, audio.len());
+            self.note(settings, &mut pipeline, ending, error, audio.len());
         }
         match outcome {
             Ok(Outcome::Silent) => self.notice("No speech heard. Is your microphone muted?", true, false),
@@ -486,7 +471,14 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         }
     }
 
-    fn note(&mut self, settings: &Settings, draft: &mut Draft, ending: store::Ending, error: String, samples: usize) {
+    fn note(
+        &mut self,
+        settings: &Settings,
+        pipeline: &mut Pipeline,
+        ending: store::Ending,
+        error: String,
+        samples: usize,
+    ) {
         if settings.retention == Retention::Never {
             return;
         }
@@ -498,7 +490,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             ending,
             duration_ms: (samples as u64 * 1000 / speechify_core::audio::RATE as u64) as u32,
             error,
-            trace: draft.trace(Instant::now()),
+            trace: pipeline.trace(Instant::now()),
             ..store::Attempt::default()
         });
     }
@@ -636,12 +628,11 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             return Some(Ok(teacher::Report::default()));
         }
         let platform = &self.platform;
-        let result = self.engines.teacher(&settings).and_then(|(recognizer, rewriter)| {
+        let result = self.engines.teacher(&settings).and_then(|services| {
             teacher::review(
                 &self.store,
                 &settings,
-                recognizer,
-                rewriter,
+                services,
                 &|name| platform.load_audio(name),
                 clock,
                 keep_going,
@@ -664,9 +655,10 @@ impl<P: Platform, E: Engines> Controller<P, E> {
 mod tests {
     use super::*;
     use crate::hotkey::Bind;
-    use speechify_core::asr::{Fixed, Shared};
     use speechify_core::audio::tone;
-    use speechify_core::llm::{Scripted, Sharing};
+    use speechify_core::llm::{Rewriter, Scripted, Sharing};
+    use speechify_core::pipeline::speech::{Sounding, SpeechService};
+    use speechify_core::pipeline::transcribe::{Fixed, Shared};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
@@ -765,6 +757,10 @@ mod tests {
     }
 
     struct Models {
+        speech: Vec<Box<dyn SpeechService + Send>>,
+        /// Finds speech exactly, wherever the samples are not silent.
+        detects: bool,
+        sounding: Sounding,
         asr: Fixed,
         llm: Option<Scripted>,
         /// Used instead of `asr` and `llm` when set: they work on threads of their own.
@@ -776,24 +772,37 @@ mod tests {
     }
 
     impl Engines for Models {
-        fn everyday(&mut self, _: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)> {
+        fn everyday(&mut self, _: &Settings) -> Result<Services<'_>> {
             if let Some(error) = &self.broken {
                 return Err(error.clone());
             }
-            let llm = match &self.sharing {
+            let rewriter = match &self.sharing {
                 Some(sharing) => Some(sharing as &dyn Rewriter),
                 None => self.llm.as_ref().map(|llm| llm as &dyn Rewriter),
             };
-            match &mut self.shared {
-                Some(shared) => Ok((shared, llm)),
-                None => Ok((&mut self.asr, llm)),
-            }
+            let recognizer: &mut dyn speechify_core::pipeline::transcribe::Recognizer = match &mut self.shared {
+                Some(shared) => shared,
+                None => &mut self.asr,
+            };
+            Ok(Services {
+                speech: &mut self.speech,
+                detector: self
+                    .detects
+                    .then_some(&mut self.sounding as &mut dyn speechify_core::pipeline::speech::VoiceDetector),
+                recognizer,
+                rewriter,
+            })
         }
-        fn teacher(&mut self, _: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)> {
+        fn teacher(&mut self, _: &Settings) -> Result<Services<'_>> {
             if let Some(error) = &self.broken {
                 return Err(error.clone());
             }
-            Ok((&mut self.teacher_asr, None))
+            Ok(Services {
+                speech: &mut [],
+                detector: None,
+                recognizer: &mut self.teacher_asr,
+                rewriter: None,
+            })
         }
         fn warm(&mut self, _: &Settings) {
             self.warmed += 1;
@@ -812,6 +821,9 @@ mod tests {
         Controller::new(
             platform,
             Models {
+                speech: Vec::new(),
+                detects: false,
+                sounding: Sounding,
                 asr: Fixed::new(heard),
                 llm: None,
                 shared: None,
@@ -837,9 +849,32 @@ mod tests {
     }
 
     #[test]
+    fn what_is_not_speech_is_dropped_before_the_recogniser_hears_it() {
+        let mut app = app(&["just this"]);
+        app.engines.speech = vec![Box::new(speechify_core::pipeline::speech::VoiceGate::new(Box::new(
+            Sounding,
+        )))];
+        let silence = vec![0.0; 3 * 16_000];
+        app.platform.audio = [silence.clone(), tone(1000, 0.3), silence].concat();
+        app.handle(Event::Down(Bind::PushToTalk));
+        app.platform.now += 1000;
+        app.handle(Event::Tick);
+        app.platform.now += 6000;
+        app.handle(Event::Up(Bind::PushToTalk));
+        assert_eq!(app.engines.asr.heard.len(), 1);
+        let heard_ms = app.engines.asr.heard[0].0 / 16;
+        assert!(heard_ms < 2000, "{heard_ms} ms reached the recogniser");
+        assert_eq!(
+            app.platform.log.last().unwrap(),
+            "paste:Just this |Standard|usual delay"
+        );
+        assert!(app.platform.saved[0].ends_with(&format!(":{}", 7 * 16_000)));
+    }
+
+    #[test]
     fn speech_is_recognised_while_the_user_is_still_talking() {
         let mut app = app(&["first part", "and the second part"]);
-        app.engines.asr.detects = true;
+        app.engines.detects = true;
         app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
         app.handle(Event::Down(Bind::PushToTalk));
         app.platform.now += 5000;
@@ -871,7 +906,7 @@ mod tests {
             "and that is all for this week",
         ]);
         set(&mut app, |s| s.rewrite.enabled = true);
-        app.engines.asr.detects = true;
+        app.engines.detects = true;
         app.engines.llm = Some(Scripted::new(vec![
             Ok("The plan is simple.".into()),
             Ok("That is all for this week.".into()),
@@ -904,7 +939,8 @@ mod tests {
         let mut app = app(&[]);
         set(&mut app, |s| s.rewrite.enabled = true);
         let gate = Arc::new(Mutex::new(()));
-        let mut fixed = Fixed::detecting(&[first, first, "and that is all for this week"]);
+        app.engines.detects = true;
+        let mut fixed = Fixed::new(&[first, first, "and that is all for this week"]);
         fixed.gate = Some(gate.clone());
         app.engines.shared = Some(Shared::new(fixed));
         let llm = Sharing::new(vec![
@@ -947,7 +983,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
         });
         started.recv().unwrap();
-        tick_until(&mut app, &|app| app.draft.cleaning());
+        tick_until(&mut app, &|app| app.pipeline.blocks.cleaning());
         app.platform.now += 2000;
         app.handle(Event::Up(Bind::PushToTalk));
         holder.join().unwrap();
@@ -973,6 +1009,9 @@ mod tests {
         let fresh = Controller::new(
             Fake::default(),
             Models {
+                speech: Vec::new(),
+                detects: false,
+                sounding: Sounding,
                 asr: Fixed::new(&[]),
                 llm: None,
                 shared: None,
@@ -999,7 +1038,7 @@ mod tests {
     #[test]
     fn a_slow_recogniser_makes_the_next_recordings_pieces_longer() {
         let mut app = app(&["slow", "next"]);
-        app.engines.asr.detects = true;
+        app.engines.detects = true;
         dictate(&mut app);
         // Pretend the end of that dictation took 30 s to recognise.
         app.piece_cost_ms = app.piece_cost_ms.max(30_000);
@@ -1026,7 +1065,7 @@ mod tests {
     #[test]
     fn listening_early_never_gets_in_the_way() {
         let mut app = app(&["cancelled words", "all of it"]);
-        app.engines.asr.detects = true;
+        app.engines.detects = true;
         app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
         // A model that will not load is simply not used until the end.
         app.engines.broken = Some("loading".into());
@@ -1051,13 +1090,13 @@ mod tests {
         app.handle(Event::Tick);
         assert_eq!(app.engines.asr.heard.len(), 2);
         // Without a voice detector, listening stops after the first look.
-        app.engines.asr.detects = false;
+        app.engines.detects = false;
         app.engines.asr.answers = vec![Ok("once".into())];
         app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000]].concat();
         app.handle(Event::Down(Bind::PushToTalk));
         app.platform.now += 5000;
         app.handle(Event::Tick);
-        assert!(!app.draft.live.listening());
+        assert!(!app.pipeline.live.listening());
         app.platform.now += 1000;
         app.handle(Event::Tick);
         app.handle(Event::Up(Bind::PushToTalk));

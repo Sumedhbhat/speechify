@@ -143,7 +143,7 @@ pub struct Dictation {
     pub flagged: bool,
     /// Each recognised word with how sure the recogniser was, 0 to 1.
     /// Empty when the recogniser does not report it.
-    pub heard: Vec<crate::asr::Heard>,
+    pub heard: Vec<crate::pipeline::transcribe::Heard>,
     pub trace: Vec<crate::trace::Span>,
 }
 

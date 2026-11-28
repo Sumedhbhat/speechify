@@ -25,12 +25,6 @@ pub trait Recognizer {
     /// Transcribes 16 kHz mono audio.
     fn transcribe(&mut self, audio: &[f32], hint: &Hint) -> Result<String>;
     fn name(&self) -> &str;
-    /// Where the speech is, as sample ranges, judged at `threshold` (a speech
-    /// probability), if this recogniser has a voice detector. `None` means
-    /// "no detector": the loudness trim is used.
-    fn detect(&mut self, _audio: &[f32], _threshold: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-        None
-    }
     /// The words of the last transcription with the recogniser's confidence
     /// in each. Empty when the recogniser does not report it.
     fn heard(&self) -> Vec<Heard> {
@@ -140,9 +134,6 @@ impl<R: Recognizer + Send + 'static> Recognizer for Shared<R> {
     fn name(&self) -> &str {
         &self.name
     }
-    fn detect(&mut self, audio: &[f32], threshold: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-        self.lock().detect(audio, threshold)
-    }
     fn heard(&self) -> Vec<Heard> {
         self.lock().heard()
     }
@@ -173,29 +164,6 @@ impl<R: Recognizer + Send + 'static> Recognizer for Shared<R> {
 pub struct Heard {
     pub word: String,
     pub p: f32,
-}
-
-/// The part of a recording to recognise. Quiet recordings are first raised
-/// to a normal level, so a soft voice reaches the detector and the model as
-/// clearly as a loud one. A recording with no signal at all yields nothing.
-pub fn isolate(recognizer: &mut dyn Recognizer, samples: &[f32]) -> Result<crate::audio::Trimmed> {
-    let Some(loud) = crate::audio::normalize(samples) else { return Ok(crate::audio::Trimmed::default()) };
-    let span = crate::audio::loudness_span(samples);
-    let Some(found) = recognizer.detect(&loud, crate::audio::DETECTION.threshold) else {
-        return Ok(crate::audio::trim(samples));
-    };
-    let mut regions = found?;
-    // A very soft whisper can stay under the detector's usual threshold. If
-    // the recording also has sustained sound above its own background, a lower
-    // threshold decides: losing someone's words is worse than a stray noise.
-    if regions.is_empty() && span.is_some() {
-        regions = recognizer
-            .detect(&loud, crate::audio::FALLBACK_THRESHOLD)
-            .unwrap_or(Ok(Vec::new()))?;
-    }
-    // The detector decides whether anyone spoke; the cut also keeps the span
-    // loudness finds, so soft whispered words at the edges survive.
-    Ok(crate::audio::trim_to(&loud, &regions, span))
 }
 
 /// Whisper copies the style of its prompt. Without one it sometimes drops
@@ -369,8 +337,6 @@ pub struct Fixed {
     pub answers: Vec<Result<String>>,
     /// Each call: samples, language, vocabulary, previous text.
     pub heard: Vec<(usize, String, Vec<String>, String)>,
-    /// Finds speech exactly, wherever the samples are not silent.
-    pub detects: bool,
     /// Each answer waits until this is free.
     pub gate: Option<Arc<Mutex<()>>>,
 }
@@ -381,16 +347,7 @@ impl Fixed {
         Fixed {
             answers: answers.iter().map(|text| Ok(text.to_string())).collect(),
             heard: vec![],
-            detects: false,
             gate: None,
-        }
-    }
-
-    /// Like `new`, with a voice detector.
-    pub fn detecting(answers: &[&str]) -> Fixed {
-        Fixed {
-            detects: true,
-            ..Fixed::new(answers)
         }
     }
 }
@@ -411,10 +368,6 @@ impl Recognizer for Fixed {
     fn name(&self) -> &str {
         "fixed"
     }
-
-    fn detect(&mut self, audio: &[f32], _: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-        self.detects.then(|| Ok(crate::testing::sounding(audio)))
-    }
 }
 
 /// A model made to stream: each feed settles the next text in `settles`
@@ -425,7 +378,6 @@ pub(crate) struct Talker {
     pub ending: Result<String>,
     /// What recognising the whole recording at once gives.
     pub whole: String,
-    pub detects: bool,
     pub started: usize,
     pub fed: usize,
     /// Each feed waits until this is free.
@@ -439,7 +391,6 @@ impl Talker {
             settles: settles.iter().map(|text| Ok(text.to_string())).collect(),
             ending: Ok(ending.into()),
             whole: String::new(),
-            detects: true,
             started: 0,
             fed: 0,
             gate: None,
@@ -454,9 +405,6 @@ impl Recognizer for Talker {
     }
     fn name(&self) -> &str {
         "talker"
-    }
-    fn detect(&mut self, audio: &[f32], _: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-        self.detects.then(|| Ok(crate::testing::sounding(audio)))
     }
     fn streams(&self) -> bool {
         true
@@ -518,71 +466,6 @@ mod tests {
         // A speech server can be asked from anywhere.
         let mut remote = Remote::new("http://127.0.0.1:9", "", "model");
         assert_eq!(remote.share().unwrap().name(), "model");
-    }
-
-    /// A recogniser whose detector gives these answers in turn, then none.
-    struct Detecting(Vec<Option<Result<Vec<std::ops::Range<usize>>>>>);
-
-    impl Recognizer for Detecting {
-        fn transcribe(&mut self, audio: &[f32], _: &Hint) -> Result<String> {
-            Ok(audio.len().to_string())
-        }
-        fn name(&self) -> &str {
-            "detecting"
-        }
-        fn detect(&mut self, _: &[f32], _: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-            if self.0.is_empty() {
-                None
-            } else {
-                self.0.remove(0)
-            }
-        }
-    }
-
-    #[test]
-    fn isolate_uses_the_detector_and_falls_back_to_loudness() {
-        let speech = crate::audio::tone(1000, 0.01);
-        let mut found = Detecting(vec![Some(Ok(std::iter::once(4000..8000).collect()))]);
-        let trimmed = isolate(&mut found, &speech).unwrap();
-        assert_eq!((trimmed.speech_ms, trimmed.samples.len()), (250, 12_000));
-        // What reaches the recogniser has been raised to a normal level.
-        assert!(trimmed.samples.iter().any(|sample| sample.abs() > 0.2));
-        assert_eq!(found.transcribe(&trimmed.samples, &Hint::default()).unwrap(), "12000");
-        assert_eq!(found.name(), "detecting");
-        // With no detector, the loudness trim of the original recording is used.
-        assert_eq!(isolate(&mut found, &speech).unwrap(), crate::audio::trim(&speech));
-        let mut broken = Detecting(vec![Some(Err("The voice detector failed".into()))]);
-        assert_eq!(isolate(&mut broken, &speech).unwrap_err(), "The voice detector failed");
-        // No signal at all: nothing to recognise, and the detector is not asked.
-        let mut untouched = Detecting(vec![Some(Err("must not run".into()))]);
-        assert_eq!(
-            isolate(&mut untouched, &[0.0; 16_000]).unwrap(),
-            crate::audio::Trimmed::default()
-        );
-    }
-
-    #[test]
-    fn a_soft_whisper_gets_a_second_look_at_a_lower_threshold() {
-        // Sustained soft sound over a quiet room: the loudness trim finds it.
-        let mut soft = vec![0.0005; 8000];
-        soft.extend(crate::audio::tone(1000, 0.02));
-        soft.extend(vec![0.0005; 8000]);
-        let mut second_look = Detecting(vec![
-            Some(Ok(vec![])),
-            Some(Ok(std::iter::once(9000..20_000).collect())),
-        ]);
-        let kept = isolate(&mut second_look, &soft).unwrap();
-        assert_eq!(kept.speech_ms, 687);
-        assert!(!kept.samples.is_empty());
-        // Nothing at the lower threshold either: nothing is kept.
-        let mut nothing = Detecting(vec![Some(Ok(vec![])), Some(Ok(vec![]))]);
-        assert!(isolate(&mut nothing, &soft).unwrap().samples.is_empty());
-        let mut gone = Detecting(vec![Some(Ok(vec![]))]);
-        assert!(isolate(&mut gone, &soft).unwrap().samples.is_empty());
-        // Without sustained sound the lower threshold is never consulted.
-        let steady = crate::audio::tone(1000, 0.01);
-        let mut untouched = Detecting(vec![Some(Ok(vec![])), Some(Err("must not run".into()))]);
-        assert!(isolate(&mut untouched, &steady).unwrap().samples.is_empty());
     }
 
     #[test]
@@ -706,7 +589,6 @@ mod tests {
             "Hello there."
         );
         assert_eq!(remote.name(), "whisper-large-v3-turbo");
-        assert!(remote.detect(&[0.0], 0.35).is_none());
         {
             let requests = server.requests();
             let body = String::from_utf8_lossy(&requests[0].body).to_string();

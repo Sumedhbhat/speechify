@@ -8,14 +8,17 @@
 use crate::{read, samples, save, settings, target, Clip, CLOCK, ROOT};
 use serde_json::{json, Value};
 use speechify_core::{
-    asr::Hint,
     catalog,
     context::Category,
     diff,
-    live::{Cuts, Live},
     llm::{Chat, Rewriter},
     native::{Detector, Engine, DETECTOR_FILE},
-    pipeline::{self, Destination, Draft, Outcome, Request, RewriteCircuit},
+    pipeline::{
+        self,
+        live::{Cuts, Live},
+        transcribe::Hint,
+        Destination, Outcome, Pipeline, Request, RewriteCircuit, Services,
+    },
     store::Store,
     Result,
 };
@@ -29,7 +32,7 @@ fn env_ms(name: &str, default: usize) -> usize {
 }
 
 fn cuts() -> Cuts {
-    use speechify_core::live::*;
+    use speechify_core::pipeline::live::*;
     Cuts {
         min_piece: env_ms("LIVE_MIN_PIECE_MS", MIN_PIECE_MS) * 16,
         pause: env_ms("LIVE_PAUSE_MS", PAUSE_MS) * 16,
@@ -115,8 +118,8 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
     let runtime = Path::new(&runtime);
     let path = catalog::path(&Path::new(ROOT).join("models"), &catalog::find(model)?);
     let device = std::env::var("LIVE_DEVICE").unwrap_or_else(|_| "cpu".into());
-    let detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), &device)?;
-    let mut engine = Engine::open(runtime, &path, &device)?.with_detector(detector);
+    let mut detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), &device)?;
+    let mut engine = Engine::open(runtime, &path, &device)?;
     let mut s = settings();
     s.speech.device = device.clone();
     let store = Store::memory();
@@ -127,7 +130,17 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
     check_resumable(&rows, &setup)?;
     // One warm-up, so the first measured run does not pay for it.
     let warm = samples(&clips[0].audio)?;
-    pipeline::run(&request(&warm), &s, &store, &mut engine, None)?;
+    pipeline::run(
+        &request(&warm),
+        &s,
+        &store,
+        Services {
+            speech: &mut [],
+            detector: Some(&mut detector),
+            recognizer: &mut engine,
+            rewriter: None,
+        },
+    )?;
     for (id, pcm, reference) in recordings(&clips, seconds, gap, limit)? {
         for mode in modes {
             if rows
@@ -154,7 +167,10 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
                 while available < pcm.len() {
                     available = (available + 1600).min(pcm.len());
                     let begun = Instant::now();
-                    if live.advance(&pcm[live.done()..available], &mut engine, &hint).is_err() {
+                    if live
+                        .advance(&pcm[live.done()..available], &mut engine, Some(&mut detector), &hint)
+                        .is_err()
+                    {
                         advance_errors += 1;
                     }
                     busy += begun.elapsed();
@@ -172,7 +188,10 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
                         break;
                     }
                     let begun = Instant::now();
-                    if live.advance(&pcm[live.done()..available], &mut engine, &hint).is_err() {
+                    if live
+                        .advance(&pcm[live.done()..available], &mut engine, Some(&mut detector), &hint)
+                        .is_err()
+                    {
                         advance_errors += 1;
                     }
                     busy += begun.elapsed();
@@ -183,13 +202,17 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
             }
             let left_ms = (pcm.len() - live.done()) as f64 / 16.0;
             let finish_started = Instant::now();
-            let outcome = pipeline::run_live(
+            let services = Services {
+                speech: &mut [],
+                detector: Some(&mut detector),
+                recognizer: &mut engine,
+                rewriter: None,
+            };
+            let outcome = Pipeline::new(live).finish(
                 &request(&pcm),
-                &mut pipeline::Draft::new(live),
                 &s,
                 &store,
-                &mut engine,
-                None,
+                services,
                 (&mut RewriteCircuit::default(), 0),
             )?;
             // Offline runs have no real end time: count only the finishing work.
@@ -226,8 +249,8 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
     let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").map_err(|e| e.to_string())?;
     let runtime = Path::new(&runtime);
     let path = catalog::path(&Path::new(ROOT).join("models"), &catalog::find(model)?);
-    let detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?;
-    let mut engine = Engine::open(runtime, &path, "cpu")?.with_detector(detector);
+    let mut detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?;
+    let mut engine = Engine::open(runtime, &path, "cpu")?;
     let url = std::env::var("LIVE_LLM_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
     let llm_model = std::env::var("LIVE_LLM_MODEL").unwrap_or_else(|_| "gemma3:1b".into());
     let chat = Chat::new(&url, "", &llm_model, Duration::from_secs(600));
@@ -259,31 +282,40 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
             store: &store,
             rewriter: Some(&inline as &dyn Rewriter),
         };
-        let mut draft = Draft::new(Live::new(cuts()));
+        let mut draft = Pipeline::new(Live::new(cuts()));
         let mut available = 0;
         let mut early_ms = 0.0;
         let mut blocks = 0;
         while available < pcm.len() {
             available = (available + 1600).min(pcm.len());
-            if let Ok(true) = draft
-                .live
-                .advance(&pcm[draft.live.done()..available], &mut engine, &hint)
-            {
+            if let Ok(true) = draft.live.advance(
+                &pcm[draft.live.done()..available],
+                &mut engine,
+                Some(&mut detector),
+                &hint,
+            ) {
                 let begun = Instant::now();
                 // A fresh breaker each time: this measures every block, not the breaker.
-                if draft.clean(&to, (&mut RewriteCircuit::default(), 0)) {
+                if draft
+                    .blocks
+                    .clean(draft.live.pieces(), &to, (&mut RewriteCircuit::default(), 0))
+                {
                     blocks += 1;
                     early_ms += begun.elapsed().as_secs_f64() * 1000.0;
                 }
             }
         }
-        let outcome = pipeline::run_live(
+        let services = Services {
+            speech: &mut [],
+            detector: Some(&mut detector),
+            recognizer: &mut engine,
+            rewriter: Some(&inline),
+        };
+        let outcome = draft.finish(
             &request(&pcm),
-            &mut draft,
             &s,
             &store,
-            &mut engine,
-            Some(&inline),
+            services,
             (&mut RewriteCircuit::default(), 0),
         )?;
         let Outcome::Text { record, .. } = outcome else { continue };

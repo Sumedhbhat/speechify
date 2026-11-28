@@ -346,7 +346,10 @@ pub fn vet_cleanup_after(raw: &str, output: &str, before: &str) -> Option<String
     let continues_list = before.lines().last().is_some_and(|line| LIST.is_match(line));
     let text = unwrap_answer(output);
     if text == "EMPTY" {
-        let source = crate::format::remove_fillers(&crate::asr::strip_tags(raw), &mut crate::format::Edits::default());
+        let source = crate::format::remove_fillers(
+            &crate::pipeline::transcribe::strip_tags(raw),
+            &mut crate::format::Edits::default(),
+        );
         return (!source.chars().any(char::is_alphanumeric)).then(String::new);
     }
     if text.is_empty() {

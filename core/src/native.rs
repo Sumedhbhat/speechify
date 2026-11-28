@@ -4,7 +4,7 @@
 //! run time, so the app needs no C++ toolchain to build and one binary can
 //! use CPU, Vulkan, Metal or CUDA depending on the machine.
 
-use crate::asr::{prompt, Hint, Recognizer, Streamed, NOT_STREAMING};
+use crate::pipeline::transcribe::{prompt, Hint, Recognizer, Streamed, NOT_STREAMING};
 use crate::Result;
 use libloading::Library;
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -425,8 +425,8 @@ pub fn devices(runtime_dir: &Path) -> Result<Vec<crate::catalog::Device>> {
 /// lowest probability among a word's tokens. A token starting with a space
 /// begins a new word; control tokens such as `<|en|>` are skipped. Models that
 /// report no probabilities (NaN) give no words at all.
-fn group(pieces: impl Iterator<Item = (String, f32)>) -> Vec<crate::asr::Heard> {
-    let mut words: Vec<crate::asr::Heard> = Vec::new();
+fn group(pieces: impl Iterator<Item = (String, f32)>) -> Vec<crate::pipeline::transcribe::Heard> {
+    let mut words: Vec<crate::pipeline::transcribe::Heard> = Vec::new();
     for (piece, p) in pieces {
         if piece.trim().is_empty() || piece.starts_with("<|") || piece.starts_with("[_") {
             continue;
@@ -438,7 +438,7 @@ fn group(pieces: impl Iterator<Item = (String, f32)>) -> Vec<crate::asr::Heard> 
                 word.word.push_str(&bare);
                 word.p = word.p.min(p);
             }
-            None => words.push(crate::asr::Heard { word: bare, p }),
+            None => words.push(crate::pipeline::transcribe::Heard { word: bare, p }),
         }
     }
     if words.iter().all(|word| word.p.is_finite()) {
@@ -507,7 +507,7 @@ impl Detector {
     }
 
     /// The stretches of 16 kHz audio that contain speech, as sample ranges.
-    pub fn speech(&mut self, audio: &[f32], how: &Detection) -> Result<Vec<Range<usize>>> {
+    pub fn regions(&mut self, audio: &[f32], how: &Detection) -> Result<Vec<Range<usize>>> {
         let api = &self.runtime.api;
         unsafe {
             let mut params: VadParams = std::mem::zeroed();
@@ -535,6 +535,18 @@ impl Detector {
     }
 }
 
+impl crate::pipeline::speech::VoiceDetector for Detector {
+    fn speech(&mut self, audio: &[f32], threshold: f64) -> Result<Vec<Range<usize>>> {
+        self.regions(
+            audio,
+            &Detection {
+                threshold,
+                ..crate::audio::DETECTION
+            },
+        )
+    }
+}
+
 impl Drop for Detector {
     fn drop(&mut self) {
         unsafe {
@@ -553,8 +565,7 @@ pub struct Engine {
     device: String,
     max_samples: usize,
     languages: Vec<String>,
-    detector: Option<Detector>,
-    heard: Vec<crate::asr::Heard>,
+    heard: Vec<crate::pipeline::transcribe::Heard>,
     /// The model is made to recognise speech as it comes.
     streams: bool,
     /// A stream was started and not yet ended.
@@ -614,7 +625,6 @@ impl Engine {
             device: "cpu".into(),
             max_samples: 0,
             languages: vec![],
-            detector: None,
             heard: vec![],
             streams: false,
             streaming: false,
@@ -662,7 +672,7 @@ impl Engine {
     }
 
     /// The last run's words, from its tokens and their probabilities.
-    unsafe fn words(&self) -> Vec<crate::asr::Heard> {
+    unsafe fn words(&self) -> Vec<crate::pipeline::transcribe::Heard> {
         let api = &self.runtime.api;
         let pieces = (0..(api.transcribe_n_tokens)(self.session).max(0)).map(|index| {
             let mut token: Token = std::mem::zeroed();
@@ -671,12 +681,6 @@ impl Engine {
             (text(token.text), token.p)
         });
         group(pieces)
-    }
-
-    /// Uses `detector` to find speech before recognising it.
-    pub fn with_detector(mut self, detector: Detector) -> Engine {
-        self.detector = Some(detector);
-        self
     }
 
     /// Whether the model knows `language`; an empty one means "any".
@@ -799,7 +803,7 @@ impl Recognizer for Engine {
         &self.name
     }
 
-    fn heard(&self) -> Vec<crate::asr::Heard> {
+    fn heard(&self) -> Vec<crate::pipeline::transcribe::Heard> {
         self.heard.clone()
     }
 
@@ -861,17 +865,6 @@ impl Recognizer for Engine {
         check(if truncated { 17 } else { 0 })?;
         Ok(ended)
     }
-
-    fn detect(&mut self, audio: &[f32], threshold: f64) -> Option<Result<Vec<Range<usize>>>> {
-        let detector = self.detector.as_mut()?;
-        Some(detector.speech(
-            audio,
-            &crate::native::Detection {
-                threshold,
-                ..crate::audio::DETECTION
-            },
-        ))
-    }
 }
 
 impl Drop for Engine {
@@ -888,6 +881,7 @@ impl Drop for Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pipeline::speech::isolate;
     use std::path::PathBuf;
 
     /// The runtime and a tiny model, when the environment provides them
@@ -987,11 +981,11 @@ mod tests {
         let mut detector = Detector::open(&runtime, &runtime.join(DETECTOR_FILE), "cpu").unwrap();
         let speech = crate::audio::decode_wav(include_bytes!("../tests/fixtures/jfk.wav")).unwrap();
         let how = crate::audio::DETECTION;
-        let regions = detector.speech(&speech, &how).unwrap();
+        let regions = detector.regions(&speech, &how).unwrap();
         assert!(!regions.is_empty() && regions.iter().all(|r| r.start < r.end && r.end <= speech.len()));
-        assert!(detector.speech(&vec![0.0; 32_000], &how).unwrap().is_empty());
-        assert!(detector.speech(&[], &how).unwrap().is_empty());
-        assert!(detector.speech(&[f32::NAN; 600], &how).is_err());
+        assert!(detector.regions(&vec![0.0; 32_000], &how).unwrap().is_empty());
+        assert!(detector.regions(&[], &how).unwrap().is_empty());
+        assert!(detector.regions(&[f32::NAN; 600], &how).is_err());
         // A speech model is not a detector, and a missing file is reported.
         let not_a_detector = Detector::open(&runtime, &model, "cpu").err().unwrap();
         assert_eq!(not_a_detector, "That file is not a voice-detection model");
@@ -999,13 +993,10 @@ mod tests {
 
         // End to end: 50 dB quieter than recorded, under microphone hiss,
         // the speech is still found and understood; the hiss alone is not speech.
-        let engine = Engine::open(&runtime, &model, "cpu").unwrap();
-        let mut plain = Engine::open(&runtime, &model, "cpu").unwrap();
-        assert!(plain.detect(&speech, 0.35).is_none());
-        let mut engine = engine.with_detector(detector);
+        let mut engine = Engine::open(&runtime, &model, "cpu").unwrap();
         let hiss = crate::testing::hiss(speech.len(), 0.0005);
         let quiet: Vec<f32> = speech.iter().zip(&hiss).map(|(s, n)| s * 0.003 + n).collect();
-        let found = crate::asr::isolate(&mut engine, &quiet).unwrap();
+        let found = isolate(Some(&mut detector), &quiet).unwrap();
         assert!(found.speech_ms > 6000, "only {} ms of speech found", found.speech_ms);
         let hint = Hint {
             language: "en",
@@ -1014,7 +1005,7 @@ mod tests {
         };
         let text = engine.transcribe(&found.samples, &hint).unwrap().to_lowercase();
         assert!(text.contains("what your country can do for you"), "{text}");
-        assert!(crate::asr::isolate(&mut engine, &hiss).unwrap().samples.is_empty());
+        assert!(isolate(Some(&mut detector), &hiss).unwrap().samples.is_empty());
         // The loudness trim alone hears much less of it.
         let by_loudness = crate::audio::trim(&quiet).speech_ms;
         assert!(

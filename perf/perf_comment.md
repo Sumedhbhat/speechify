@@ -4,21 +4,29 @@ $comparison
 Timings come from shared GitHub runners: changes within ±$noise are usually noise, so only larger ones are marked (⚠️ worse, 🟢 better).
 $missing
 
-### 1. Transcription
+Each section is one hook of the pipeline, measured on its own.
 
-Speech to raw text, for one recording of $seconds s.
+### 1. speech
 
-$transcription
+Speech to speech: the voice gate over one recording of $padded s, with room noise before and after the speech.
 
-### 2. Cleanup
+$speech
 
-Raw text to the text that gets typed.
+### 2. transcribe
+
+Speech to raw text, for one recording of $seconds s, with nothing on the speech hook.
+
+$transcribe
+
+### 3. cleanup
+
+Raw text to the text that gets typed: the `rules` service, then the `model` service.
 
 $cleanup
 
-### 3. Scenarios
+### 4. Scenarios
 
-Scenarios passed in each group, by the rules alone and with the language model.
+Scenarios passed in each group, by the `rules` service alone and with the `model` service.
 
 $scenarios
 $changes

@@ -7,13 +7,13 @@
 //! ideal results become worked examples in the cleanup prompt, and every
 //! reviewed dictation can be exported as training data.
 
-use crate::asr::{strip_tags, Hint, Recognizer};
 use crate::context::Target;
 use crate::diff::{normalize, wer, words};
 use crate::format::Replacement;
 use crate::learn::{corrections, corroborated, evidence, notable_terms, Evidence};
-use crate::llm::{vet_cleanup, Rewriter};
-use crate::pipeline::compose;
+use crate::llm::vet_cleanup;
+use crate::pipeline::transcribe::{strip_tags, Hint};
+use crate::pipeline::{compose, speech, Services};
 use crate::settings::Settings;
 use crate::store::{Clock, Dictation, Store, MAX_TERM};
 use crate::Result;
@@ -49,7 +49,7 @@ struct Learner<'a> {
     /// The text the corrections were made to.
     written: &'a str,
     /// The recogniser's confidence in each word of `student`.
-    heard: &'a [crate::asr::Heard],
+    heard: &'a [crate::pipeline::transcribe::Heard],
 }
 
 impl Learner<'_> {
@@ -136,8 +136,7 @@ pub fn learn_from_edit(
 pub fn review(
     store: &Store,
     settings: &Settings,
-    recognizer: &mut dyn Recognizer,
-    rewriter: Option<&dyn Rewriter>,
+    mut services: Services,
     load_audio: &dyn Fn(&str) -> Result<Vec<f32>>,
     clock: Clock,
     keep_going: &dyn Fn() -> bool,
@@ -154,13 +153,15 @@ pub fn review(
             report.skipped += 1;
             continue;
         };
-        let trimmed = crate::asr::isolate(recognizer, &samples)?;
+        let streaming = services.recognizer.streams();
+        let cleaned = speech::clean(services.speech, &samples, streaming);
+        let trimmed = speech::isolate(speech::reborrow(&mut services.detector), &cleaned)?;
         if trimmed.samples.is_empty() {
             store.skip_review(dictation.id, clock)?;
             report.skipped += 1;
             continue;
         }
-        let heard = strip_tags(&recognizer.transcribe(
+        let heard = strip_tags(&services.recognizer.transcribe(
             &trimmed.samples,
             &Hint {
                 language: &settings.speech.language,
@@ -183,7 +184,7 @@ pub fn review(
             strict.rewrite.min_words = 0;
             strict.rewrite.enabled = true;
             strict.press_enter = false;
-            compose(&heard, &target, dictation.category, &strict, store, rewriter)
+            compose(&heard, &target, dictation.category, &strict, store, services.rewriter)
                 .map(|c| c.text)
                 .unwrap_or_default()
         };
@@ -276,11 +277,29 @@ pub fn export(dictations: &[Dictation]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::asr::Fixed;
     use crate::audio::tone;
     use crate::context::Category;
-    use crate::llm::Scripted;
+    use crate::llm::{Rewriter, Scripted};
+    use crate::pipeline::transcribe::{Fixed, Recognizer};
     use crate::testing::dictation;
+
+    fn review(
+        store: &Store,
+        settings: &Settings,
+        recognizer: &mut dyn Recognizer,
+        rewriter: Option<&dyn Rewriter>,
+        load_audio: &dyn Fn(&str) -> Result<Vec<f32>>,
+        clock: Clock,
+        keep_going: &dyn Fn() -> bool,
+    ) -> Result<Report> {
+        let services = Services {
+            speech: &mut [],
+            detector: None,
+            recognizer,
+            rewriter,
+        };
+        super::review(store, settings, services, load_audio, clock, keep_going)
+    }
 
     const NOW: Clock = Clock {
         now: 1_800_000_000,
@@ -600,7 +619,7 @@ mod tests {
     fn heard_with(store: &Store, raw: &str, text: &str, sure: &[(&str, f32)]) -> i64 {
         let heard = raw
             .split_whitespace()
-            .map(|word| crate::asr::Heard {
+            .map(|word| crate::pipeline::transcribe::Heard {
                 word: word.into(),
                 p: sure.iter().find(|(w, _)| *w == word).map_or(0.98, |(_, p)| *p),
             })

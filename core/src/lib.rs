@@ -3,7 +3,6 @@
 //! Everything here runs headless: the app supplies audio, the focused
 //! application and a way to paste.
 
-pub mod asr;
 pub mod audio;
 pub mod catalog;
 pub mod context;
@@ -12,7 +11,6 @@ pub mod format;
 pub mod http;
 pub mod job;
 pub mod learn;
-pub mod live;
 pub mod llm;
 pub mod native;
 pub mod pipeline;

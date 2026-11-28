@@ -16,6 +16,19 @@ pub enum Stage {
     Piece,
     Feed,
     Model,
+    Gate,
+}
+
+impl Stage {
+    pub fn hook(self) -> Option<crate::pipeline::Hook> {
+        use crate::pipeline::Hook;
+        match self {
+            Stage::Stop | Stage::Load | Stage::Paste => None,
+            Stage::Gate => Some(Hook::Speech),
+            Stage::Speech | Stage::Detect | Stage::Scan | Stage::Piece | Stage::Feed => Some(Hook::Transcribe),
+            Stage::Settle | Stage::Cleanup | Stage::Model => Some(Hook::Cleanup),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

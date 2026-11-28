@@ -32,6 +32,7 @@ export function settings(): Settings {
       remote_url: "",
       remote_key: "",
       remote_model: "",
+      voice_gate: true,
     },
     rewrite: {
       level: "light",

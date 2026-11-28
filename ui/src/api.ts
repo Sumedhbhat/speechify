@@ -25,6 +25,7 @@ export interface Settings {
     remote_url: string;
     remote_key: string;
     remote_model: string;
+    voice_gate: boolean;
   };
   rewrite: {
     level: "none" | "light" | "medium";
@@ -99,7 +100,8 @@ export type Stage =
   | "scan"
   | "piece"
   | "feed"
-  | "model";
+  | "model"
+  | "gate";
 
 export interface ModelTime {
   load_ms?: number;

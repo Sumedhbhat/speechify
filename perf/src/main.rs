@@ -6,7 +6,11 @@ use speechify_core::{
     diff,
     llm::{Chat, Rewriter},
     native::{Detector, Engine, DETECTOR_FILE},
-    pipeline::{self, Outcome, Request, RewriteCircuit},
+    pipeline::{
+        self,
+        speech::{self as speech_hook, SpeechService, VoiceGate},
+        Outcome, Request, RewriteCircuit, Services,
+    },
     settings::{Settings, DEFAULTS},
     store::{Clock, Store},
     Result,
@@ -20,7 +24,8 @@ use std::{
 
 const JFK: &str =
     "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.";
-const SCHEMA: u32 = 2;
+const SCHEMA: u32 = 3;
+const ROOM_S: usize = 3;
 const RUNS: usize = 3;
 const RULE_PASSES: usize = 50;
 const CLOCK: Clock = Clock {
@@ -117,30 +122,80 @@ fn destination(category: &str) -> (Target, Category) {
     )
 }
 
-fn transcription(runtime: &Path, model: &Path) -> Result<Value> {
-    let pcm = audio::decode_wav(include_bytes!("../../core/tests/fixtures/jfk.wav"))?;
-    let start = Instant::now();
-    let engine = Engine::open(runtime, model, "cpu")?;
-    let load_ms = ms(start);
-    let detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?;
-    let mut engine = engine.with_detector(detector);
-    let settings = settings();
-    let store = Store::memory();
+fn clip() -> Result<Vec<f32>> {
+    audio::decode_wav(include_bytes!("../../core/tests/fixtures/jfk.wav"))
+}
+
+fn room(samples: usize) -> Vec<f32> {
+    let mut state = 0x9E37_79B9u32;
+    (0..samples)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state as f32 / u32::MAX as f32 * 2.0 - 1.0) * 0.002
+        })
+        .collect()
+}
+
+fn recognised(
+    engine: &mut Engine,
+    detector: &mut Detector,
+    speech: &mut speech_hook::Services,
+    pcm: &[f32],
+) -> Result<String> {
     let request = Request {
-        audio: &pcm,
+        audio: pcm,
         target: destination("").0,
         command: false,
         selection: "",
         clock: CLOCK,
     };
+    let services = Services {
+        speech,
+        detector: Some(detector),
+        recognizer: engine,
+        rewriter: None,
+    };
+    match pipeline::run(&request, &settings(), &Store::memory(), services)? {
+        Outcome::Text { record, .. } => Ok(record.raw),
+        other => Err(format!("The test clip gave {other:?}")),
+    }
+}
+
+fn speech_hook(runtime: &Path, engine: &mut Engine, detector: &mut Detector) -> Result<Value> {
+    let room = room(ROOM_S * 16_000);
+    let pcm = [room.clone(), clip()?, room].concat();
+    let gate = Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?;
+    let mut speech: Vec<Box<dyn SpeechService + Send>> = vec![Box::new(VoiceGate::new(Box::new(gate)))];
+    let mut runs = vec![];
+    let mut kept = 0;
+    for _ in 0..RUNS {
+        let start = Instant::now();
+        kept = speech_hook::clean(&mut speech, &pcm, false).len();
+        runs.push(ms(start));
+    }
+    let text = recognised(engine, detector, &mut speech, &pcm)?;
+    let audio_s = pcm.len() as f64 / 16_000.0;
+    let time_ms = median(&runs);
+    Ok(json!({
+        "service": speech[0].name(),
+        "time_ms": time_ms,
+        "runs_ms": runs,
+        "audio_s": audio_s,
+        "realtime": audio_s * 1000.0 / time_ms,
+        "kept_s": kept as f64 / 16_000.0,
+        "wer": diff::wer(JFK, &text),
+        "text": text,
+    }))
+}
+
+fn transcribe_hook(engine: &mut Engine, detector: &mut Detector, load_ms: f64) -> Result<Value> {
+    let pcm = clip()?;
     let mut once = || -> Result<(f64, String)> {
         let start = Instant::now();
-        let outcome = pipeline::run(&request, &settings, &store, &mut engine, None)?;
-        let elapsed = ms(start);
-        match outcome {
-            Outcome::Text { record, .. } => Ok((elapsed, record.raw)),
-            other => Err(format!("The test clip gave {other:?}")),
-        }
+        let text = recognised(engine, detector, &mut [], &pcm)?;
+        Ok((ms(start), text))
     };
     let (first_ms, text) = once()?;
     let mut runs = vec![];
@@ -343,7 +398,7 @@ fn language_model(scenarios: &[Scenario], url: &str, model: &str) -> (Value, Vec
             latencies.extend(calls.iter().map(|(ms, _)| *ms));
             let text = out.as_ref().map_or(String::new(), |c| c.text.clone());
             let failed = failures(&text, &s.checks);
-            eprintln!("llm {} {}", s.id, if failed.is_empty() { "pass" } else { "fail" });
+            eprintln!("model {} {}", s.id, if failed.is_empty() { "pass" } else { "fail" });
             json!({
                 "text": text,
                 "passed": failed.is_empty(),
@@ -382,8 +437,15 @@ fn run() -> Result<()> {
         eprintln!("downloading {}", speech.id);
         catalog::download(&models_dir, &speech, &mut |_, _| true)?
     };
-    let heard = transcription(&runtime, &speech_path)?;
-    eprintln!("transcription {:.0} ms", heard["time_ms"]);
+    let start = Instant::now();
+    let mut engine = Engine::open(&runtime, &speech_path, "cpu")?;
+    let load_ms = ms(start);
+    let mut detector = Detector::open(&runtime, &runtime.join(DETECTOR_FILE), "cpu")?;
+    let mut transcribe = transcribe_hook(&mut engine, &mut detector, load_ms)?;
+    transcribe["service"] = json!(speech.id);
+    eprintln!("transcribe {:.0} ms", transcribe["time_ms"]);
+    let speech_result = speech_hook(&runtime, &mut engine, &mut detector)?;
+    eprintln!("speech {:.0} ms", speech_result["time_ms"]);
     let (rules_ms, rule_rows) = rules(&scenarios);
     let llm = match (env::var("PERF_LLM_URL"), env::var("PERF_LLM_MODEL")) {
         (Ok(url), Ok(model)) if !url.is_empty() => Some(language_model(&scenarios, &url, &model)),
@@ -398,7 +460,7 @@ fn run() -> Result<()> {
                 "kind": s.kind,
                 "raw": s.raw,
                 "rules": rule_rows[i],
-                "llm": llm.as_ref().map(|(_, rows)| rows[i].clone()),
+                "model": llm.as_ref().map(|(_, rows)| rows[i].clone()),
             })
         })
         .collect();
@@ -418,10 +480,13 @@ fn run() -> Result<()> {
             "cleanup": env::var("PERF_LLM_MODEL").ok().filter(|_| llm.is_some()),
             "cleanup_digest": env::var("PERF_LLM_DIGEST").ok().filter(|_| llm.is_some()),
         },
-        "transcription": heard,
-        "cleanup": {
-            "rules_ms": rules_ms,
-            "llm": llm.as_ref().map(|(summary, _)| summary),
+        "hooks": {
+            "speech": speech_result,
+            "transcribe": transcribe,
+            "cleanup": {
+                "rules": {"time_ms": rules_ms},
+                "model": llm.as_ref().map(|(summary, _)| summary),
+            },
         },
         "scenarios": rows,
     });

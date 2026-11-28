@@ -16,10 +16,13 @@ def platform(name, time_ms=1000.0, passed=True, text="Okay."):
         "schema": perf_report.SCHEMA,
         "platform": name,
         "models": {"speech": "speech-a", "cleanup": "clean-a", "cleanup_digest": "sha256:1"},
-        "transcription": {"load_ms": 500.0, "time_ms": time_ms, "realtime": 11.0, "wer": 0.0, "audio_s": 11.0},
-        "cleanup": {
-            "rules_ms": 1.0,
-            "llm": {"median_ms": 9000.0, "p90_ms": 12000.0, "calls": 2, "rejected": 0},
+        "hooks": {
+            "speech": {"time_ms": 30.0, "realtime": 500.0, "audio_s": 17.0, "kept_s": 12.0, "wer": 0.0},
+            "transcribe": {"load_ms": 500.0, "time_ms": time_ms, "realtime": 11.0, "wer": 0.0, "audio_s": 11.0},
+            "cleanup": {
+                "rules": {"time_ms": 1.0},
+                "model": {"median_ms": 9000.0, "p90_ms": 12000.0, "calls": 2, "rejected": 0},
+            },
         },
         "scenarios": [
             {
@@ -27,7 +30,7 @@ def platform(name, time_ms=1000.0, passed=True, text="Okay."):
                 "kind": "fillers",
                 "raw": "Erm. Okay",
                 "rules": {"text": "Okay", "passed": True, "failures": []},
-                "llm": {"text": text, "passed": passed, "failures": [] if passed else ['expected exactly "Okay"']},
+                "model": {"text": text, "passed": passed, "failures": [] if passed else ['expected exactly "Okay"']},
             }
         ],
     }
@@ -61,7 +64,7 @@ class Render(unittest.TestCase):
         baseline = doc(everywhere())
         current = everywhere()
         for p in current.values():
-            p["cleanup"]["llm"].update(calls=3, rejected=1)
+            p["hooks"]["cleanup"]["model"].update(calls=3, rejected=1)
         body = perf_report.render(current, baseline, "", "")
         self.assertIn("1/3 (main: 0/2)", body)
         self.assertIn("No regressions beyond the noise margin.", body)
@@ -72,6 +75,13 @@ class Render(unittest.TestCase):
         self.assertNotIn("$", body)
         self.assertNotIn("\n\n\n", body)
         self.assertTrue(body.endswith("[Run](https://run)\n"))
+
+    def test_each_hook_has_its_own_section(self):
+        body = perf_report.render(everywhere(), None, "", "")
+        for title in ("### 1. speech", "### 2. transcribe", "### 3. cleanup", "### 4. Scenarios"):
+            self.assertIn(title, body)
+        self.assertIn("| Audio kept, of 17 s | 12.0 s | 12.0 s | 12.0 s |", body)
+        self.assertIn("| rules: every scenario once |", body)
 
     def test_without_a_baseline(self):
         body = perf_report.render(everywhere(), None, "", "")
@@ -103,23 +113,23 @@ class Render(unittest.TestCase):
 
     def test_rows_compare_by_key_not_label(self):
         baseline = doc(everywhere(time_ms=500.0))
-        original = perf_report.transcription
+        original = perf_report.transcribe
 
         def renamed(p):
             return [(key, label.upper(), *rest) for key, label, *rest in original(p)]
 
         try:
-            perf_report.transcription = renamed
+            perf_report.transcribe = renamed
             body = perf_report.render(everywhere(), baseline, "", "")
         finally:
-            perf_report.transcription = original
+            perf_report.transcribe = original
         self.assertIn("1000 ms (+100% ⚠️)", body)
 
     def test_scenario_that_stops_passing(self):
         body = perf_report.render(everywhere(passed=False, text="Okay!"), doc(everywhere()), "", "")
-        self.assertIn("❌ `filler-short` now fails with the language model on Linux, macOS, Windows", body)
+        self.assertIn("❌ `filler-short` now fails with the model on Linux, macOS, Windows", body)
         self.assertIn("1 scenario result(s) got worse", body)
-        self.assertIn("| fillers | `filler-short` | with model | Linux, macOS, Windows | Erm. Okay | Okay! |", body)
+        self.assertIn("| fillers | `filler-short` | model | Linux, macOS, Windows | Erm. Okay | Okay! |", body)
 
     def test_different_models_are_named(self):
         baseline = doc(everywhere())
@@ -138,7 +148,7 @@ class Comment(unittest.TestCase):
             for i in range(count):
                 s = copy.deepcopy(template)
                 s["id"] = f"case-{i}"
-                s["llm"] = {"text": f"{key} {text}", "passed": False, "failures": ["nope"]}
+                s["model"] = {"text": f"{key} {text}", "passed": False, "failures": ["nope"]}
                 p["scenarios"].append(s)
         return current
 
@@ -191,7 +201,7 @@ class Command(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(record["schema"], perf_report.SCHEMA)
         self.assertIsNone(record["pr"])
-        self.assertEqual(record["platforms"]["linux"]["transcription"]["time_ms"], 1000.0)
+        self.assertEqual(record["platforms"]["linux"]["hooks"]["transcribe"]["time_ms"], 1000.0)
 
     def test_complete_refuses_a_missing_platform(self):
         current = everywhere()

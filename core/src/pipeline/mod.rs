@@ -1,20 +1,52 @@
 //! One dictation from audio to text: trim, recognise, clean up, record.
 
-use crate::asr::{Hint, Recognizer};
-use crate::context::{categorize, Category, Target};
-use crate::format::{self, Edits, Options};
-use crate::job::Job;
-use crate::live::Live;
-use crate::llm::{cleanup_prompt, command_prompt, vet_cleanup_after, vet_command, Brief, Rewriter};
-use crate::settings::{Cleanup, Settings, Style};
-use crate::store::{Clock, Dictation, Store};
-use crate::trace::{self, Detail, ModelTime, Stage, Timed};
-use crate::{audio, Result};
-use regex::Regex;
-use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+pub mod blocks;
+pub mod cleanup;
+pub mod live;
+pub mod speech;
+pub mod transcribe;
 
-static PRESS_ENTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(^|[\s,.;:]+)press enter[\s.!]*$").unwrap());
+use crate::context::{categorize, Category, Target};
+use crate::format;
+use crate::llm::Rewriter;
+use crate::settings::Settings;
+use crate::store::{Clock, Dictation, Store};
+use crate::trace::{self, Detail, Stage, Timed};
+use crate::{audio, Result};
+use blocks::Blocks;
+use cleanup::{CleanupService, Command, Context, Model, Part, Rules, Text};
+use live::Live;
+use serde::Serialize;
+use speech::VoiceDetector;
+use std::time::Instant;
+use transcribe::{Hint, Recognizer};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hook {
+    Speech,
+    Transcribe,
+    Cleanup,
+}
+
+impl Hook {
+    pub const ALL: [Hook; 3] = [Hook::Speech, Hook::Transcribe, Hook::Cleanup];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Hook::Speech => "speech",
+            Hook::Transcribe => "transcribe",
+            Hook::Cleanup => "cleanup",
+        }
+    }
+}
+
+pub struct Services<'a> {
+    pub speech: &'a mut speech::Services,
+    pub detector: Option<&'a mut dyn VoiceDetector>,
+    pub recognizer: &'a mut dyn Recognizer,
+    pub rewriter: Option<&'a dyn Rewriter>,
+}
 
 pub struct Request<'a> {
     /// 16 kHz mono recording, untrimmed.
@@ -86,6 +118,55 @@ impl RewriteCircuit {
     }
 }
 
+/// Where composed text is going and with what.
+pub struct Destination<'a> {
+    pub target: &'a Target,
+    pub category: Category,
+    pub settings: &'a Settings,
+    pub store: &'a Store,
+    pub rewriter: Option<&'a dyn Rewriter>,
+}
+
+impl Destination<'_> {
+    fn context(&self, model: bool) -> Context {
+        Context::gather(self.store, self.settings, self.target, self.category, model)
+    }
+}
+
+fn clean_text(raw: &str, context: &Context, rewriter: Option<&dyn Rewriter>, cooling: bool) -> Text {
+    let model = rewriter.map(|rewriter| Model { rewriter, cooling });
+    let mut services: Vec<&dyn CleanupService> = vec![&Rules];
+    services.extend(model.as_ref().map(|model| model as &dyn CleanupService));
+    cleanup::run(&services, raw, context).unwrap_or_default()
+}
+
+fn settle(
+    text: Text,
+    context: &Context,
+    store: &Store,
+    (circuit, now_ms): (&mut RewriteCircuit, u64),
+) -> (Option<Composed>, Option<Timed>) {
+    if let Some(ok) = text.model_ok {
+        circuit.record(now_ms, ok);
+    }
+    let mut out = Composed {
+        rewritten: text.rewritten,
+        fixes: text.fixes,
+        press_enter: text.press_enter,
+        rewrite_ms: text.rewrite_ms,
+        fallback: text.fallback.clone(),
+        ..Composed::default()
+    };
+    if context.whole() {
+        let _ = store.record_hits(&context.rules, &text.fired);
+    } else {
+        out.fired = context.rules.origins_of(&text.fired);
+    }
+    let said = text.said();
+    out.text = text.text;
+    (said.then_some(out), text.asked)
+}
+
 /// Turns recognised words into the text to type. `None` means nothing was said.
 pub fn compose(
     raw: &str,
@@ -126,226 +207,16 @@ pub fn compose_guarded(
     compose_part(raw, &to, circuit, Part::Whole).0
 }
 
-/// Where composed text is going and with what.
-pub struct Destination<'a> {
-    pub target: &'a Target,
-    pub category: Category,
-    pub settings: &'a Settings,
-    pub store: &'a Store,
-    pub rewriter: Option<&'a dyn Rewriter>,
-}
-
-/// Which part of a dictation is being composed.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Part<'a> {
-    /// All of it at once.
-    Whole,
-    /// A block that `before` precedes. Blocks get formal punctuation here;
-    /// the real style is applied once to the joined text, so that a style
-    /// that drops a closing full stop does not drop one in the middle.
-    /// Only the last block can end in "press enter". `said` counts the
-    /// words spoken before it, for the model's minimum length.
-    Block { before: &'a str, said: usize, last: bool },
-}
-
-type Composing = (Option<Composed>, Option<Timed>);
-
-fn compose_part(raw: &str, to: &Destination, circuit: (&mut RewriteCircuit, u64), part: Part) -> Composing {
-    match prepare(raw, to, (&*circuit.0, circuit.1), part) {
-        Ok(asking) => ask_now(asking, to, circuit),
-        Err(done) => (done, None),
-    }
-}
-
-/// Asks the model and waits for its answer.
-fn ask_now(asking: Asking, to: &Destination, circuit: (&mut RewriteCircuit, u64)) -> Composing {
-    let rewriter = to.rewriter.expect("only a model is asked");
-    let started = Instant::now();
-    let answer = rewriter.rewrite_timed(&asking.system, &asking.user);
-    conclude(asking, (answer, started, started.elapsed()), to, circuit)
-}
-
-/// How far `prepare` got: a question for the model, or, as the error, the
-/// text finished without it.
-type Step = std::result::Result<Asking, Option<Composed>>;
-
-/// A cleanup waiting for the language model's answer.
-#[derive(Debug)]
-struct Asking {
-    out: Composed,
-    heard: String,
-    whole: bool,
-    before: String,
-    by_rules: format::Formatted,
-    /// The rules `by_rules` was made with: the dictionary may change
-    /// while the model thinks, and its hits are counted by position.
-    rules: crate::store::Rules,
-    system: String,
-    user: String,
-}
-
-/// The formatter's options for a part of a dictation.
-fn options<'a>(to: &Destination, rules: &'a crate::store::Rules, whole: bool) -> Options<'a> {
-    let settings = to.settings;
-    Options {
-        style: if whole { to.category.style(&settings.styles) } else { Style::Formal },
-        spelling: settings.spelling,
-        numbers: settings.numbers,
-        replacements: &rules.replacements,
-        literal: to.category.literal(),
-    }
-}
-
-/// Hits are recorded now for a whole dictation, at the end for a block.
-fn hits(out: &mut Composed, to: &Destination, rules: &crate::store::Rules, fired: &[usize], whole: bool) {
-    if whole {
-        let _ = to.store.record_hits(rules, fired);
-    } else {
-        out.fired = rules.origins_of(fired);
-    }
-}
-
-/// Does everything the language model is not needed for, and says what to
-/// ask it if it is.
-fn prepare(raw: &str, to: &Destination, (circuit, now_ms): (&RewriteCircuit, u64), part: Part) -> Step {
-    let Destination {
-        target,
-        category,
-        settings,
-        store,
-        rewriter,
-    } = *to;
-    let (before, said, last) = match part {
-        Part::Whole => ("", 0, true),
-        Part::Block { before, said, last } => (before, said, last),
-    };
-    let whole = part == Part::Whole;
-    let mut out = Composed::default();
-    let mut heard = raw.trim().to_string();
-    if last && settings.press_enter && PRESS_ENTER.is_match(&heard) {
-        heard = PRESS_ENTER.replace(&heard, "").trim().to_string();
-        out.press_enter = true;
-    }
-    if heard.is_empty() {
-        // "Press enter" alone still presses Enter.
-        return Err(out.press_enter.then_some(out));
-    }
-    let rules = store.replacement_rules();
-    if settings.rewrite.level == Cleanup::None {
-        // Raw mode still honours the user's own dictionary and snippets.
-        let (text, fired) = format::apply_replacements(&heard, &rules.replacements);
-        hits(&mut out, to, &rules, &fired, whole);
-        out.fixes = fired.len() as u32;
-        out.text = text;
-        return Err(Some(out));
-    }
-    let spoken = heard.split_whitespace().count() + said;
-    let mut restarts = Edits::default();
-    if !category.literal() {
-        heard = format::repair_restarts(&heard, &mut restarts);
-    }
-    let mut by_rules = format::format(&heard, &options(to, &rules, whole));
-    by_rules.edits.backtracks += restarts.backtracks;
-    // A block counts the words before it: the threshold is for the dictation.
-    let long_enough = spoken >= settings.rewrite.min_words;
-    if settings.rewrite.enabled && long_enough && rewriter.is_some() {
-        if circuit.cooling(now_ms) {
-            out.text = by_rules.text;
-            out.fixes = by_rules.edits.total();
-            out.fallback = Some("Language model temporarily skipped after repeated rewrite failures".into());
-            hits(&mut out, to, &rules, &by_rules.fired, whole);
-            return Err((!out.text.is_empty() || out.press_enter).then_some(out));
-        }
-        let vocabulary = store.vocabulary();
-        let examples = store.examples(category, 3);
-        let brief = Brief {
-            level: settings.rewrite.level,
-            style: category.style(&settings.styles),
-            category,
-            spelling: settings.spelling,
-            numbers: settings.numbers,
-            target,
-            vocabulary: &vocabulary,
-            examples: &examples,
-            before,
-        };
-        let (system, user) = cleanup_prompt(&heard, &brief);
-        return Ok(Asking {
-            out,
-            heard,
-            whole,
-            before: before.to_string(),
-            by_rules,
-            rules,
-            system,
-            user,
-        });
-    }
-    hits(&mut out, to, &rules, &by_rules.fired, whole);
-    out.fixes = by_rules.edits.total();
-    out.text = by_rules.text;
-    Err((!out.text.is_empty() || out.press_enter).then_some(out))
-}
-
-/// Finishes a cleanup with the language model's answer.
-fn conclude(
-    asking: Asking,
-    (answer, start, took): Answered,
+fn compose_part(
+    raw: &str,
     to: &Destination,
     (circuit, now_ms): (&mut RewriteCircuit, u64),
-) -> Composing {
-    let Asking {
-        mut out,
-        heard,
-        whole,
-        before,
-        by_rules,
-        rules,
-        ..
-    } = asking;
-    let options = options(to, &rules, whole);
-    out.rewrite_ms = took.as_millis() as u32;
-    let model = answer.as_ref().ok().map(|(_, time)| *time);
-    let asked = Some(Timed {
-        stage: Stage::Model,
-        start,
-        took,
-        detail: Detail {
-            words: trace::words(&heard),
-            model,
-            ..Detail::default()
-        },
-    });
-    let vetted = answer.map(|(text, _)| vet_cleanup_after(&heard, &text, &before));
-    circuit.record(now_ms, matches!(vetted, Ok(Some(_))));
-    let mut result = by_rules.clone();
-    match vetted {
-        Ok(Some(text)) if text.is_empty() => return (None, asked),
-        Ok(Some(text)) => {
-            // The model did the rewriting; the rule pass's count is the best
-            // estimate of how much it fixed.
-            result = format::finish(
-                &text,
-                &options,
-                Edits {
-                    replacements: 0,
-                    spellings: 0,
-                    ..by_rules.edits
-                },
-            );
-            out.rewritten = true;
-        }
-        Ok(None) => {
-            out.fallback = Some(
-                "The language model's answer did not look like a cleanup, so the built-in formatter was used".into(),
-            )
-        }
-        Err(error) => out.fallback = Some(error),
-    }
-    hits(&mut out, to, &rules, &result.fired, whole);
-    out.fixes = result.edits.total();
-    out.text = result.text;
-    ((!out.text.is_empty() || out.press_enter).then_some(out), asked)
+    part: Part,
+) -> (Option<Composed>, Option<Timed>) {
+    let mut context = to.context(to.rewriter.is_some() && to.settings.rewrite.enabled);
+    context.part = part;
+    let text = clean_text(raw, &context, to.rewriter, circuit.cooling(now_ms));
+    settle(text, &context, to.store, (circuit, now_ms))
 }
 
 /// What is pasted: a trailing space lets the next dictation continue the
@@ -361,14 +232,14 @@ fn paste_form(text: &str, category: Category) -> String {
 /// Cleans up the rest of a dictation after the blocks cleaned up while it
 /// was spoken, and joins them, in the destination's style.
 fn finish_blocks(
-    blocks: Vec<(String, Composed)>,
+    done: Vec<(String, Composed)>,
     rest: &[String],
     to: &Destination,
     circuit: (&mut RewriteCircuit, u64),
-) -> Composing {
+) -> (Option<Composed>, Option<Timed>) {
     let literal = to.category.literal();
-    let before = join_blocks(
-        blocks.iter().map(|(raw, block)| (raw.as_str(), block.text.as_str())),
+    let before = blocks::join(
+        done.iter().map(|(raw, block)| (raw.as_str(), block.text.as_str())),
         literal,
     );
     let rest = rest.join(" ");
@@ -377,48 +248,31 @@ fn finish_blocks(
         to,
         circuit,
         Part::Block {
-            before: &before,
-            said: blocks.iter().map(|(raw, _)| raw.split_whitespace().count()).sum(),
+            before,
+            said: done.iter().map(|(raw, _)| raw.split_whitespace().count()).sum(),
             last: true,
         },
     );
     let mut out = last.clone().unwrap_or_default();
-    let all: Vec<(&str, &Composed)> = blocks
+    let all: Vec<(&str, &Composed)> = done
         .iter()
         .map(|(raw, block)| (raw.as_str(), block))
         .chain(last.as_ref().map(|block| (rest.as_str(), block)))
         .collect();
-    let joined = join_blocks(all.iter().map(|(raw, block)| (*raw, block.text.as_str())), literal);
+    let joined = blocks::join(all.iter().map(|(raw, block)| (*raw, block.text.as_str())), literal);
     // The dictation is done: now the dictionary and snippets it used count.
     let fired: Vec<(bool, i64)> = all.iter().flat_map(|(_, block)| block.fired.iter().copied()).collect();
     let _ = to.store.record_origin_hits(&fired);
     out.fired.clear();
-    out.text = if to.category.literal() {
-        joined
-    } else {
-        format::apply_style(&joined, to.category.style(&to.settings.styles))
-    };
+    out.text = if literal { joined } else { format::apply_style(&joined, to.category.style(&to.settings.styles)) };
     out.rewritten = all.iter().any(|(_, block)| block.rewritten);
     out.fixes = all.iter().map(|(_, block)| block.fixes).sum();
     out.fallback = all.iter().rev().find_map(|(_, block)| block.fallback.clone());
     ((!out.text.is_empty() || out.press_enter).then_some(out), asked)
 }
 
-pub fn run(
-    request: &Request,
-    settings: &Settings,
-    store: &Store,
-    recognizer: &mut dyn Recognizer,
-    rewriter: Option<&dyn Rewriter>,
-) -> Result<Outcome> {
-    run_guarded(
-        request,
-        settings,
-        store,
-        recognizer,
-        rewriter,
-        (&mut RewriteCircuit::default(), 0),
-    )
+pub fn run(request: &Request, settings: &Settings, store: &Store, services: Services) -> Result<Outcome> {
+    run_guarded(request, settings, store, services, (&mut RewriteCircuit::default(), 0))
 }
 
 /// Runs a dictation with the controller's persistent rewrite circuit.
@@ -426,75 +280,42 @@ pub fn run_guarded(
     request: &Request,
     settings: &Settings,
     store: &Store,
-    recognizer: &mut dyn Recognizer,
-    rewriter: Option<&dyn Rewriter>,
+    services: Services,
     circuit: (&mut RewriteCircuit, u64),
 ) -> Result<Outcome> {
-    run_live(
-        request,
-        &mut Draft::default(),
-        settings,
-        store,
-        recognizer,
-        rewriter,
-        circuit,
-    )
+    Pipeline::default().finish(request, settings, store, services, circuit)
 }
-
-/// Words a block must reach before it is cleaned up while the user talks.
-/// Shorter blocks give the language model too little to work with.
-pub const BLOCK_WORDS: usize = 40;
 
 /// A dictation in progress: recognised piece by piece as it is spoken, and,
 /// when the language model is on, cleaned up in blocks of whole sentences.
 /// When the user stops, only the last block is left to clean up, so the wait
 /// after a long dictation is no longer than after a short one.
 #[derive(Debug, Default)]
-pub struct Draft {
+pub struct Pipeline {
     pub live: Live,
-    /// A block the model is cleaning up on a thread of its own. Dropping
-    /// it, as a cancel does, forgets it.
-    cleaning: Option<Cleaning>,
-    /// Cleaned-up blocks, in order, with the words each was made from.
-    blocks: Vec<(String, Composed)>,
-    /// How many of `live`'s pieces the blocks cover.
-    used: usize,
-    /// A correction may reach into a block already cleaned up, so the whole
-    /// dictation is cleaned up at the end after all.
-    whole: bool,
+    pub blocks: Blocks,
+    taken: usize,
+    heard: Vec<f32>,
+    gate: Option<(Instant, std::time::Duration)>,
     pub released: Option<Instant>,
     spans: Vec<Timed>,
 }
 
-/// The model's answer for a block, when it was asked and how long it took.
-type Answered = (Result<(String, ModelTime)>, Instant, Duration);
-
-#[derive(Debug)]
-struct Cleaning {
-    job: Job<Answered>,
-    block: Waiting,
-}
-
-/// A block waiting for the model.
-#[derive(Debug)]
-struct Waiting {
-    asking: Asking,
-    /// The words the block was made from.
-    raw: String,
-    /// How many of the pieces the blocks cover once this one is done.
-    upto: usize,
-}
-
-impl Draft {
-    pub fn new(live: Live) -> Draft {
-        Draft {
+impl Pipeline {
+    pub fn new(live: Live) -> Pipeline {
+        Pipeline {
             live,
-            ..Draft::default()
+            ..Pipeline::default()
         }
+    }
+
+    pub fn taken(&self) -> usize {
+        self.taken
     }
 
     pub fn trace(&mut self, fallback: Instant) -> Vec<trace::Span> {
         let mut spans = std::mem::take(&mut self.spans);
+        spans.extend(self.blocks.take_spans());
         spans.extend(self.live.take_spans());
         trace::spans(&spans, self.released.unwrap_or(fallback))
     }
@@ -510,267 +331,236 @@ impl Draft {
         });
     }
 
-    fn keep(&mut self, raw: String, (composed, asked): Composing) {
-        if let Some(asked) = asked {
-            self.mark(asked);
+    pub fn hear(&mut self, audio: &[f32], services: &mut Services) {
+        if self.taken == 0 {
+            speech::begin(services.speech, services.recognizer.streams());
         }
-        self.blocks.extend(composed.map(|block| (raw, block)));
-    }
-
-    /// The text cleaned up so far.
-    fn written(&self, literal: bool) -> String {
-        join_blocks(
-            self.blocks
-                .iter()
-                .map(|(raw, block)| (raw.as_str(), block.text.as_str())),
-            literal,
-        )
-    }
-
-    /// Cleans up the sentences recognised since the last block, if there are
-    /// enough of them and they end a sentence. Only worth doing when the
-    /// language model would be used: the rules alone take no time at the end.
-    /// Returns whether a block was cleaned up.
-    ///
-    /// A model that can be shared cleans the block up on a thread of its
-    /// own; a later call collects it, and returns true then.
-    pub fn clean(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) -> bool {
-        let (circuit, now_ms) = circuit;
-        let mut landed = false;
-        if let Some(cleaning) = &self.cleaning {
-            let Some(answer) = cleaning.job.poll() else { return false };
-            let cleaning = self.cleaning.take().expect("a block being cleaned up");
-            self.land(cleaning.block, answer, to, (&mut *circuit, now_ms));
-            landed = true;
+        if audio.is_empty() {
+            return;
         }
-        let rewrite = &to.settings.rewrite;
-        let modelled = rewrite.enabled && rewrite.level != Cleanup::None && to.rewriter.is_some();
-        let pending = self.live.pieces()[self.used..].join(" ");
-        let words = pending.split_whitespace().count();
-        // Until the dictation is long enough for the model, the rules would
-        // do the block; better to wait and let the model see it.
-        let said = self.live.pieces()[..self.used].join(" ").split_whitespace().count();
-        let so_far = words + said;
-        let finished = pending.trim_end().ends_with(['.', '?', '!']);
-        // "Press enter" only counts at the very end, which is not known yet.
-        let command = to.settings.press_enter && PRESS_ENTER.is_match(&pending);
-        if self.used > 0 && format::reaches_back(&pending) {
-            self.whole = true;
-        }
-        if !modelled
-            || self.whole
-            || circuit.cooling(now_ms)
-            || words < BLOCK_WORDS
-            || so_far < rewrite.min_words
-            || !finished
-            || command
-        {
-            return landed;
-        }
-        let before = self.written(to.category.literal());
-        let part = Part::Block {
-            before: &before,
-            said,
-            last: false,
-        };
-        let upto = self.live.pieces().len();
-        // The model is on, so a block always has a question for it.
-        let asking = prepare(&pending, to, (&*circuit, now_ms), part).expect("a question for the model");
-        let composed = match to.rewriter.and_then(|rewriter| rewriter.share()) {
-            Some(rewriter) => {
-                let (system, user) = (asking.system.clone(), asking.user.clone());
-                let job = Job::start(move |_| {
-                    let started = Instant::now();
-                    let answer = rewriter.rewrite_timed(&system, &user);
-                    Ok((answer, started, started.elapsed()))
-                });
-                self.cleaning = Some(Cleaning {
-                    job,
-                    block: Waiting {
-                        asking,
-                        raw: pending,
-                        upto,
-                    },
-                });
-                return landed;
-            }
-            None => ask_now(asking, to, (circuit, now_ms)),
-        };
-        self.used = upto;
-        // Pure filler comes back as nothing, which leaves nothing to type.
-        self.keep(pending, composed);
-        true
-    }
-
-    /// Whether a block is with the model.
-    pub fn cleaning(&self) -> bool {
-        self.cleaning.is_some()
-    }
-
-    /// Waits for the block being cleaned up, if there is one.
-    fn settle(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
-        if let Some(Cleaning { job, block }) = self.cleaning.take() {
-            self.land(block, job.wait(), to, circuit);
+        let started = Instant::now();
+        self.heard.extend(speech::process(services.speech, audio));
+        self.taken += audio.len();
+        if !services.speech.is_empty() {
+            let (_, took) = self.gate.get_or_insert((started, std::time::Duration::ZERO));
+            *took += started.elapsed();
         }
     }
 
-    fn land(
+    pub fn listen(
         &mut self,
-        block: Waiting,
-        answer: Result<Answered>,
+        services: &mut Services,
         to: &Destination,
+        command: bool,
         circuit: (&mut RewriteCircuit, u64),
     ) {
-        let answer = answer.unwrap_or_else(|lost| (Err(lost), Instant::now(), Duration::ZERO));
-        let composed = conclude(block.asking, answer, to, circuit);
-        self.used = block.upto;
-        self.keep(block.raw, composed);
-    }
-}
-
-/// Joins blocks of text, each given with the words it was made from. A
-/// numbered or bulleted line starts on a line of its own, and so does
-/// whatever follows one. A block whose words began with a spoken "new line"
-/// or "new paragraph" starts on a new line or paragraph: the formatter
-/// trims the break from the start of a block. Code and terminals take
-/// those words literally, so `literal` joins with spaces.
-fn join_blocks<'a>(blocks: impl Iterator<Item = (&'a str, &'a str)>, literal: bool) -> String {
-    static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+\.|-) ").unwrap());
-    let mut out = String::new();
-    for (raw, block) in blocks.filter(|(_, block)| !block.is_empty()) {
-        if !out.is_empty() {
-            let previous = out.lines().last().unwrap_or_default();
-            let spoken = if literal { None } else { format::leading_break(raw) };
-            out.push_str(spoken.unwrap_or(if ITEM.is_match(block) || ITEM.is_match(previous) { "\n" } else { " " }));
+        if !self.live.listening() {
+            return;
         }
-        out.push_str(block);
+        let vocabulary = to.store.vocabulary();
+        let hint = Hint {
+            language: &to.settings.speech.language,
+            vocabulary: &vocabulary,
+            previous: "",
+        };
+        let pending = &self.heard[self.live.done().min(self.heard.len())..];
+        let advanced = matches!(
+            self.live.advance(
+                pending,
+                services.recognizer,
+                speech::reborrow(&mut services.detector),
+                &hint
+            ),
+            Ok(true)
+        );
+        if command || !(advanced || self.blocks.cleaning()) {
+            return;
+        }
+        self.blocks.clean(self.live.pieces(), to, circuit);
     }
-    out
-}
 
-/// Finishes a dictation whose start `draft` may already have recognised,
-/// and partly cleaned up, while it was being recorded. The draft is used up,
-/// but its recogniser timing can still be read afterwards.
-pub fn run_live(
-    request: &Request,
-    draft: &mut Draft,
-    settings: &Settings,
-    store: &Store,
-    recognizer: &mut dyn Recognizer,
-    rewriter: Option<&dyn Rewriter>,
-    circuit: (&mut RewriteCircuit, u64),
-) -> Result<Outcome> {
-    let started = Instant::now();
-    let vocabulary = store.vocabulary();
-    let hint = Hint {
-        language: &settings.speech.language,
-        vocabulary: &vocabulary,
-        previous: "",
-    };
-    let (circuit, now_ms) = circuit;
-    let finished = draft.live.finish(request.audio, recognizer, &hint);
-    draft.mark(Timed::since(Stage::Speech, started));
-    let Some(heard) = finished? else { return Ok(Outcome::Silent) };
-    let raw = heard.raw;
-    let asr_ms = started.elapsed().as_millis() as u32;
-    if raw.is_empty() {
-        return Ok(Outcome::Nothing);
-    }
-    let category = categorize(&request.target, &store.rules());
-    let mut record = Dictation {
-        created_at: request.clock.now,
-        offset_min: request.clock.offset_min,
-        app: request.target.app.clone(),
-        process: request.target.process.clone(),
-        title: request.target.title.clone(),
-        category,
-        command: request.command,
-        duration_ms: (request.audio.len() as u64 * 1000 / audio::RATE as u64) as u32,
-        speech_ms: heard.speech_ms as u32,
-        raw: raw.clone(),
-        heard: heard.heard,
-        speech_model: recognizer.name().to_string(),
-        asr_ms,
-        ..Dictation::default()
-    };
-    let mut press_enter = false;
-    if request.command {
-        let rewriter = rewriter.ok_or("Command Mode needs the language model. Turn it on in Settings.")?;
-        let (system, user) = command_prompt(request.selection, &raw, &vocabulary);
-        let asked = Instant::now();
-        let answered = rewriter.rewrite_timed(&system, &user);
-        let call = Timed::since(Stage::Model, asked).with(Detail {
-            words: trace::words(&raw),
-            model: answered.as_ref().ok().map(|(_, model)| *model),
-            ..Detail::default()
-        });
-        draft.mark(call);
-        draft.mark(Timed::since(Stage::Cleanup, asked));
-        let (answer, _) = answered?;
-        record.rewrite_ms = asked.elapsed().as_millis() as u32;
-        record.text = vet_command(&answer).ok_or("The language model returned nothing for that command")?;
-        record.rewritten = true;
-    } else {
+    pub fn finish(
+        &mut self,
+        request: &Request,
+        settings: &Settings,
+        store: &Store,
+        mut services: Services,
+        (circuit, now_ms): (&mut RewriteCircuit, u64),
+    ) -> Result<Outcome> {
+        let started = Instant::now();
+        let rest = &request.audio[self.taken.min(request.audio.len())..];
+        self.hear(rest, &mut services);
+        let flushing = Instant::now();
+        self.heard.extend(speech::finish(services.speech));
+        if let Some((start, took)) = self.gate.take() {
+            self.mark(Timed {
+                stage: Stage::Gate,
+                start,
+                took: took + flushing.elapsed(),
+                detail: Detail {
+                    audio_ms: Some((self.taken as u64 * 1000 / audio::RATE as u64) as u32),
+                    ..Detail::default()
+                },
+            });
+        }
+        let vocabulary = store.vocabulary();
+        let hint = Hint {
+            language: &settings.speech.language,
+            vocabulary: &vocabulary,
+            previous: "",
+        };
+        let recognizing = Instant::now();
+        let finished = self.live.finish(
+            &self.heard,
+            services.recognizer,
+            speech::reborrow(&mut services.detector),
+            &hint,
+        );
+        self.mark(Timed::since(Stage::Speech, recognizing));
+        let Some(heard) = finished? else { return Ok(Outcome::Silent) };
+        let raw = heard.raw;
+        let asr_ms = started.elapsed().as_millis() as u32;
+        if raw.is_empty() {
+            return Ok(Outcome::Nothing);
+        }
+        let category = categorize(&request.target, &store.rules());
+        let mut record = Dictation {
+            created_at: request.clock.now,
+            offset_min: request.clock.offset_min,
+            app: request.target.app.clone(),
+            process: request.target.process.clone(),
+            title: request.target.title.clone(),
+            category,
+            command: request.command,
+            duration_ms: (request.audio.len() as u64 * 1000 / audio::RATE as u64) as u32,
+            speech_ms: heard.speech_ms as u32,
+            raw: raw.clone(),
+            heard: heard.heard,
+            speech_model: services.recognizer.name().to_string(),
+            asr_ms,
+            ..Dictation::default()
+        };
         let to = Destination {
             target: &request.target,
             category,
             settings,
             store,
-            rewriter,
+            rewriter: services.rewriter,
         };
-        // A block still with the model was started while the user spoke.
-        if draft.cleaning() {
-            let waited = Instant::now();
-            draft.settle(&to, (&mut *circuit, now_ms));
-            draft.mark(Timed::since(Stage::Settle, waited));
-        }
-        let cleaning = Instant::now();
-        let blocks = std::mem::take(&mut draft.blocks);
-        let (used, whole) = (draft.used, draft.whole);
-        let rest = &heard.parts[used.min(heard.parts.len())..];
-        // Blocks that came to nothing still used their words. A correction
-        // that may undo part of a cleaned-up block means starting over, and
-        // so do blocks whose words the recogniser later heard differently.
-        let composed = if used == 0 || whole || heard.revised || format::reaches_back(&rest.join(" ")) {
-            compose_part(&raw, &to, (circuit, now_ms), Part::Whole)
+        let mut press_enter = false;
+        if request.command {
+            let cleaning = Instant::now();
+            let mut context = to.context(true);
+            context.selection = request.selection.to_string();
+            let command = Command {
+                rewriter: services.rewriter,
+            };
+            let done = cleanup::run(&[&command], &raw, &context);
+            if let Some(asked) = done.as_ref().ok().and_then(|text| text.asked).or_else(|| {
+                services
+                    .rewriter
+                    .is_some()
+                    .then(|| Timed::since(Stage::Model, cleaning))
+            }) {
+                self.blocks.mark(asked);
+            }
+            self.mark(Timed::since(Stage::Cleanup, cleaning));
+            let text = done?;
+            record.rewrite_ms = text.rewrite_ms;
+            record.text = text.text;
+            record.rewritten = true;
         } else {
-            finish_blocks(blocks, rest, &to, (circuit, now_ms))
-        };
-        let (composed, asked) = composed;
-        if let Some(asked) = asked {
-            draft.mark(asked);
+            // A block still with the model was started while the user spoke.
+            if self.blocks.cleaning() {
+                let waited = Instant::now();
+                self.blocks.settle(&to, (&mut *circuit, now_ms));
+                self.mark(Timed::since(Stage::Settle, waited));
+            }
+            let cleaning = Instant::now();
+            let done = std::mem::take(&mut self.blocks.done);
+            let (used, whole) = (self.blocks.used, self.blocks.whole);
+            let rest = &heard.parts[used.min(heard.parts.len())..];
+            // Blocks that came to nothing still used their words. A correction
+            // that may undo part of a cleaned-up block means starting over, and
+            // so do blocks whose words the recogniser later heard differently.
+            let composed = if used == 0 || whole || heard.revised || format::reaches_back(&rest.join(" ")) {
+                compose_part(&raw, &to, (circuit, now_ms), Part::Whole)
+            } else {
+                finish_blocks(done, rest, &to, (circuit, now_ms))
+            };
+            let (composed, asked) = composed;
+            if let Some(asked) = asked {
+                self.blocks.mark(asked);
+            }
+            self.mark(Timed::since(Stage::Cleanup, cleaning));
+            let Some(composed) = composed else {
+                return Ok(Outcome::Nothing);
+            };
+            record.text = composed.text;
+            record.rewritten = composed.rewritten;
+            record.rewrite_ms = composed.rewrite_ms;
+            record.fixes = composed.fixes;
+            press_enter = composed.press_enter;
         }
-        draft.mark(Timed::since(Stage::Cleanup, cleaning));
-        let Some(composed) = composed else {
-            return Ok(Outcome::Nothing);
-        };
-        record.text = composed.text;
-        record.rewritten = composed.rewritten;
-        record.rewrite_ms = composed.rewrite_ms;
-        record.fixes = composed.fixes;
-        press_enter = composed.press_enter;
+        if record.rewritten {
+            record.rewrite_model = services.rewriter.map(|r| r.model().to_string()).unwrap_or_default();
+        }
+        record.words = record.text.split_whitespace().count() as u32;
+        record.total_ms = started.elapsed().as_millis() as u32;
+        record.trace = self.trace(started);
+        let paste = if request.command { record.text.clone() } else { paste_form(&record.text, category) };
+        Ok(Outcome::Text {
+            paste,
+            record: Box::new(record),
+            press_enter,
+        })
     }
-    if record.rewritten {
-        record.rewrite_model = rewriter.map(|r| r.model().to_string()).unwrap_or_default();
-    }
-    record.words = record.text.split_whitespace().count() as u32;
-    record.total_ms = started.elapsed().as_millis() as u32;
-    record.trace = draft.trace(started);
-    let paste = if request.command { record.text.clone() } else { paste_form(&record.text, category) };
-    Ok(Outcome::Text {
-        paste,
-        record: Box::new(record),
-        press_enter,
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::asr::Fixed;
     use crate::audio::tone;
     use crate::llm::Scripted;
-    use crate::settings::Style;
+    use crate::pipeline::blocks::join as join_blocks;
+    use crate::pipeline::speech::Sounding;
+    use crate::pipeline::transcribe::Fixed;
+    use crate::settings::{Cleanup, Style};
+    use crate::trace::ModelTime;
+
+    fn run(
+        request: &Request,
+        settings: &Settings,
+        store: &Store,
+        recognizer: &mut dyn Recognizer,
+        rewriter: Option<&dyn Rewriter>,
+    ) -> Result<Outcome> {
+        let services = Services {
+            speech: &mut [],
+            detector: None,
+            recognizer,
+            rewriter,
+        };
+        super::run(request, settings, store, services)
+    }
+
+    fn run_live(
+        request: &Request,
+        draft: &mut Pipeline,
+        settings: &Settings,
+        store: &Store,
+        recognizer: &mut dyn Recognizer,
+        rewriter: Option<&dyn Rewriter>,
+        circuit: (&mut RewriteCircuit, u64),
+    ) -> Result<Outcome> {
+        let services = Services {
+            speech: &mut [],
+            detector: Some(&mut Sounding),
+            recognizer,
+            rewriter,
+        };
+        draft.finish(request, settings, store, services, circuit)
+    }
 
     const NOW: Clock = Clock {
         now: 1_800_000_000,
@@ -805,15 +595,17 @@ mod tests {
     const FIRST: &str = "um so the plan for the launch is simple we finish the review on monday we fix whatever it finds on tuesday and wednesday and we ship on thursday morning if nothing else comes up before then and the build stays green.";
 
     /// A draft whose first piece, `first`, was recognised while recording.
-    fn drafted(asr: &mut Fixed, audio: &[f32]) -> Draft {
+    fn drafted(asr: &mut Fixed, audio: &[f32]) -> Pipeline {
         let mut live = Live::default();
         let hint = Hint {
             language: "en",
             vocabulary: &[],
             previous: "",
         };
-        assert!(live.advance(&audio[..5000 * 16], asr, &hint).unwrap());
-        Draft::new(live)
+        assert!(live
+            .advance(&audio[..5000 * 16], asr, Some(&mut Sounding), &hint)
+            .unwrap());
+        Pipeline::new(live)
     }
 
     fn spoken() -> Vec<f32> {
@@ -828,7 +620,7 @@ mod tests {
             ..Settings::default()
         };
         let audio = spoken();
-        let mut asr = Fixed::detecting(&[FIRST, "and that is all for this week press enter"]);
+        let mut asr = Fixed::new(&[FIRST, "and that is all for this week press enter"]);
         let mut draft = drafted(&mut asr, &audio);
         let llm = Scripted::new(vec![
             Ok("The plan for the launch is simple. We finish the review on Monday, fix what it finds on Tuesday and Wednesday, and ship on Thursday morning if the build stays green.".into()),
@@ -847,11 +639,11 @@ mod tests {
             rewriter: Some(&llm),
         };
         // The first block is cleaned up before the user has stopped.
-        assert!(draft.clean(&to, (&mut circuit, 0)));
+        assert!(draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         assert_eq!(llm.seen.borrow().len(), 1);
         assert!(!llm.seen.borrow()[0].1.contains("EARLIER"));
         // Nothing new: nothing more to clean up.
-        assert!(!draft.clean(&to, (&mut circuit, 0)));
+        assert!(!draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         let outcome = run_live(
             &request(&audio, "WhatsApp"),
             &mut draft,
@@ -916,25 +708,32 @@ mod tests {
         };
         let audio = spoken();
         for first in ["too short to bother with.", &FIRST.replace('.', "")] {
-            let mut asr = Fixed::detecting(&[first]);
+            let mut asr = Fixed::new(&[first]);
             let mut draft = drafted(&mut asr, &audio);
-            assert!(!draft.clean(&to(Some(&llm)), (&mut circuit, 0)), "{first}");
+            assert!(
+                !draft
+                    .blocks
+                    .clean(draft.live.pieces(), &to(Some(&llm)), (&mut circuit, 0)),
+                "{first}"
+            );
         }
-        let mut asr = Fixed::detecting(&[FIRST]);
+        let mut asr = Fixed::new(&[FIRST]);
         let mut draft = drafted(&mut asr, &audio);
-        assert!(!draft.clean(&to(None), (&mut circuit, 0)));
+        assert!(!draft.blocks.clean(draft.live.pieces(), &to(None), (&mut circuit, 0)));
         let mut cooling = RewriteCircuit {
             failures: 2,
             retry_at_ms: 100,
         };
-        assert!(!draft.clean(&to(Some(&llm)), (&mut cooling, 0)));
+        assert!(!draft
+            .blocks
+            .clean(draft.live.pieces(), &to(Some(&llm)), (&mut cooling, 0)));
         let mut off = settings.clone();
         off.rewrite.level = Cleanup::None;
         let raw = Destination {
             settings: &off,
             ..to(Some(&llm))
         };
-        assert!(!draft.clean(&raw, (&mut circuit, 0)));
+        assert!(!draft.blocks.clean(draft.live.pieces(), &raw, (&mut circuit, 0)));
         assert!(llm.seen.borrow().is_empty());
     }
 
@@ -943,7 +742,7 @@ mod tests {
         let store = Store::memory();
         let settings = Settings::default();
         let audio = spoken();
-        let mut asr = Fixed::detecting(&[FIRST, "and that is all for this week"]);
+        let mut asr = Fixed::new(&[FIRST, "and that is all for this week"]);
         let mut draft = drafted(&mut asr, &audio);
         let llm = crate::llm::Sharing::new(vec![
             Ok("The plan is simple.".into()),
@@ -960,16 +759,16 @@ mod tests {
         let mut circuit = RewriteCircuit::default();
         let thinking = llm.0.lock().unwrap();
         // The block goes off to the model, and the caller carries on.
-        assert!(!draft.clean(&to, (&mut circuit, 0)));
-        assert!(draft.cleaning());
-        assert!(!draft.clean(&to, (&mut circuit, 0)));
+        assert!(!draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
+        assert!(draft.blocks.cleaning());
+        assert!(!draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         drop(thinking);
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
-        while !draft.clean(&to, (&mut circuit, 0)) {
+        while !draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)) {
             assert!(Instant::now() < deadline, "timed out");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        assert!(!draft.cleaning());
+        assert!(!draft.blocks.cleaning());
         let (paste, record, _) = text(run_live(
             &request(&audio, "A"),
             &mut draft,
@@ -989,7 +788,7 @@ mod tests {
         let store = Store::memory();
         let settings = Settings::default();
         let audio = spoken();
-        let mut asr = Fixed::detecting(&[FIRST, "and that is all for this week"]);
+        let mut asr = Fixed::new(&[FIRST, "and that is all for this week"]);
         let mut draft = drafted(&mut asr, &audio);
         let llm = crate::llm::Sharing::new(vec![
             Ok("The plan is simple.".into()),
@@ -1004,8 +803,8 @@ mod tests {
             rewriter: Some(&llm),
         };
         let mut circuit = RewriteCircuit::default();
-        assert!(!draft.clean(&to, (&mut circuit, 0)));
-        assert!(draft.cleaning());
+        assert!(!draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
+        assert!(draft.blocks.cleaning());
         let (paste, record, _) = text(run_live(
             &request(&audio, "A"),
             &mut draft,
@@ -1028,7 +827,7 @@ mod tests {
         store.add_word("review", "code review", "manual", NOW).unwrap();
         let settings = Settings::default();
         let audio = spoken();
-        let mut asr = Fixed::detecting(&[FIRST]);
+        let mut asr = Fixed::new(&[FIRST]);
         let mut draft = drafted(&mut asr, &audio);
         let llm = crate::llm::Sharing::new(vec![Err("down".into())]);
         let target = Target::default();
@@ -1041,12 +840,17 @@ mod tests {
         };
         let mut circuit = RewriteCircuit::default();
         let thinking = llm.0.lock().unwrap();
-        assert!(!draft.clean(&to, (&mut circuit, 0)));
+        assert!(!draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         // An entry that sorts first moves the others along.
         store.add_word("zzz", "aardvark", "manual", NOW).unwrap();
         drop(thinking);
-        draft.settle(&to, (&mut circuit, 0));
-        let fired: Vec<(bool, i64)> = draft.blocks.iter().flat_map(|(_, block)| block.fired.clone()).collect();
+        draft.blocks.settle(&to, (&mut circuit, 0));
+        let fired: Vec<(bool, i64)> = draft
+            .blocks
+            .done
+            .iter()
+            .flat_map(|(_, block)| block.fired.clone())
+            .collect();
         store.record_origin_hits(&fired).unwrap();
         let words = store.dictionary().unwrap();
         let hits = |term: &str| words.iter().find(|word| word.term == term).unwrap().hits;
@@ -1073,9 +877,9 @@ mod tests {
         let mut circuit = RewriteCircuit::default();
         // A block that ends in "press enter" may be the end: it waits.
         let ending = format!("{} press enter.", FIRST.trim_end_matches('.'));
-        let mut asr = Fixed::detecting(&[&ending]);
+        let mut asr = Fixed::new(&[&ending]);
         let mut draft = drafted(&mut asr, &audio);
-        assert!(!draft.clean(&to, (&mut circuit, 0)));
+        assert!(!draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         let (paste, _, enter) = text(run_live(
             &request(&audio[..5000 * 16], "A"),
             &mut draft,
@@ -1096,9 +900,9 @@ mod tests {
             rewriter: Some(&llm),
             ..to
         };
-        let mut asr = Fixed::detecting(&[FIRST, "scratch that we ship on friday"]);
+        let mut asr = Fixed::new(&[FIRST, "scratch that we ship on friday"]);
         let mut draft = drafted(&mut asr, &audio);
-        assert!(draft.clean(&to, (&mut circuit, 0)));
+        assert!(draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         let (paste, _, _) = text(run_live(
             &request(&audio, "A"),
             &mut draft,
@@ -1122,14 +926,14 @@ mod tests {
         };
         let correction = format!("no wait {}", FIRST.replace("monday", "tuesday"));
         let longer = [spoken(), vec![0.0; 16_000]].concat();
-        let mut asr = Fixed::detecting(&[FIRST, &correction]);
+        let mut asr = Fixed::new(&[FIRST, &correction]);
         let mut draft = drafted(&mut asr, &longer);
-        assert!(draft.clean(&to, (&mut circuit, 0)));
+        assert!(draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         let hint = Hint::default();
         let now = &longer[draft.live.done()..];
-        assert!(draft.live.advance(now, &mut asr, &hint).unwrap());
-        assert!(!draft.clean(&to, (&mut circuit, 0)));
-        assert!(draft.whole);
+        assert!(draft.live.advance(now, &mut asr, Some(&mut Sounding), &hint).unwrap());
+        assert!(!draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
+        assert!(draft.blocks.whole);
         let (paste, _, _) = text(run_live(
             &request(&longer, "A"),
             &mut draft,
@@ -1160,7 +964,7 @@ mod tests {
         };
         let mut circuit = RewriteCircuit::default();
         let audio = tone(3000, 0.3);
-        let mut asr = crate::asr::Talker::new(
+        let mut asr = crate::pipeline::transcribe::Talker::new(
             &[&format!("{FIRST} And")],
             &format!("{} And that is all.", FIRST.replace("launch", "lunch")),
         );
@@ -1169,14 +973,15 @@ mod tests {
             .advance(
                 &audio,
                 &mut asr,
+                Some(&mut Sounding),
                 &Hint {
                     language: "en",
                     ..Hint::default()
                 }
             )
             .unwrap());
-        let mut draft = Draft::new(live);
-        assert!(draft.clean(&to, (&mut circuit, 0)));
+        let mut draft = Pipeline::new(live);
+        assert!(draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         let (paste, record, _) = text(run_live(
             &request(&audio, "A"),
             &mut draft,
@@ -1200,7 +1005,7 @@ mod tests {
         // Under the threshold, nothing is cleaned up early.
         settings.rewrite.min_words = 50;
         let audio = spoken();
-        let mut asr = Fixed::detecting(&[FIRST]);
+        let mut asr = Fixed::new(&[FIRST]);
         let llm = Scripted::new(vec![]);
         let mut draft = drafted(&mut asr, &audio);
         let early = Destination {
@@ -1210,7 +1015,9 @@ mod tests {
             store: &store,
             rewriter: Some(&llm),
         };
-        assert!(!draft.clean(&early, (&mut RewriteCircuit::default(), 0)));
+        assert!(!draft
+            .blocks
+            .clean(draft.live.pieces(), &early, (&mut RewriteCircuit::default(), 0)));
         // The last block is under the threshold, the dictation is not.
         settings.rewrite.min_words = 40;
         let target = Target::default();
@@ -1227,9 +1034,9 @@ mod tests {
         };
         let mut circuit = RewriteCircuit::default();
         let audio = spoken();
-        let mut asr = Fixed::detecting(&[FIRST, "and the launch is on for this week"]);
+        let mut asr = Fixed::new(&[FIRST, "and the launch is on for this week"]);
         let mut draft = drafted(&mut asr, &audio);
-        assert!(draft.clean(&to, (&mut circuit, 0)));
+        assert!(draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         // The block was cleaned up by the model, but its dictionary use is not counted yet.
         assert_eq!(llm.seen.borrow().len(), 1);
         assert_eq!(store.dictionary().unwrap()[0].hits, 0);
@@ -1296,7 +1103,7 @@ mod tests {
         let audio = spoken();
         // A block of filler, then a terminal: no style, nothing from the filler.
         let filler = format!("{}um.", "um uh ".repeat(20));
-        let mut asr = Fixed::detecting(&[&filler, "git status"]);
+        let mut asr = Fixed::new(&[&filler, "git status"]);
         let mut draft = drafted(&mut asr, &audio);
         let llm = Scripted::new(vec![Ok("EMPTY".into())]);
         let mut circuit = RewriteCircuit::default();
@@ -1307,7 +1114,7 @@ mod tests {
             store: &store,
             rewriter: Some(&llm),
         };
-        assert!(draft.clean(&to, (&mut circuit, 0)));
+        assert!(draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         let (paste, record, _) = text(run_live(
             &request(&audio, "Windows Terminal"),
             &mut draft,
@@ -1320,7 +1127,7 @@ mod tests {
         assert_eq!(paste, "git status");
         assert!(!record.rewritten);
         // Everything came to nothing: nothing is typed.
-        let mut asr = Fixed::detecting(&[&filler, "um"]);
+        let mut asr = Fixed::new(&[&filler, "um"]);
         let mut draft = drafted(&mut asr, &audio);
         let llm = Scripted::new(vec![Ok("EMPTY".into())]);
         let to = Destination {
@@ -1328,7 +1135,7 @@ mod tests {
             category: Category::Other,
             ..to
         };
-        assert!(draft.clean(&to, (&mut circuit, 0)));
+        assert!(draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
         let outcome = run_live(
             &request(&audio, "A"),
             &mut draft,
@@ -1713,5 +1520,167 @@ mod tests {
         assert!(run(&req, &settings, &store, &mut asr, None)
             .unwrap_err()
             .starts_with("Command Mode needs the language model"));
+    }
+
+    #[test]
+    fn hooks_have_names_and_every_stage_belongs_to_one() {
+        assert_eq!(Hook::ALL.map(Hook::name), ["speech", "transcribe", "cleanup"]);
+        assert_eq!(serde_json::to_value(Hook::Transcribe).unwrap(), "transcribe");
+        assert_eq!(Stage::Gate.hook(), Some(Hook::Speech));
+        assert_eq!(Stage::Piece.hook(), Some(Hook::Transcribe));
+        assert_eq!(Stage::Model.hook(), Some(Hook::Cleanup));
+        assert_eq!(Stage::Paste.hook(), None);
+        let llm = Scripted::new(vec![]);
+        let model = Model {
+            rewriter: &llm,
+            cooling: false,
+        };
+        let command = Command { rewriter: None };
+        assert_eq!(
+            [Rules.name(), model.name(), command.name()],
+            ["rules", "model", "command"]
+        );
+    }
+
+    #[test]
+    fn a_recording_goes_through_the_speech_hook_while_it_is_made() {
+        use crate::pipeline::speech::{SpeechService, VoiceGate};
+        let ms = |ms: usize| ms * 16;
+        let recording = [
+            vec![0.0; ms(3000)],
+            tone(4000, 0.3),
+            vec![0.0; ms(1000)],
+            tone(2000, 0.3),
+            vec![0.0; ms(2000)],
+        ]
+        .concat();
+        let store = Store::memory();
+        let settings = Settings::default();
+        let target = Target {
+            app: "Slack".into(),
+            ..Target::default()
+        };
+        let to = Destination {
+            target: &target,
+            category: Category::Work,
+            settings: &settings,
+            store: &store,
+            rewriter: None,
+        };
+        let mut speech: Vec<Box<dyn SpeechService + Send>> = vec![Box::new(VoiceGate::new(Box::new(Sounding)))];
+        let mut asr = Fixed::new(&["first part.", "and the rest."]);
+        let mut circuit = RewriteCircuit::default();
+        let mut pipeline = Pipeline::default();
+        for end in (ms(100)..=recording.len()).step_by(ms(100)) {
+            let mut services = Services {
+                speech: &mut speech,
+                detector: Some(&mut Sounding),
+                recognizer: &mut asr,
+                rewriter: None,
+            };
+            pipeline.hear(&recording[pipeline.taken()..end], &mut services);
+            pipeline.listen(&mut services, &to, false, (&mut circuit, 0));
+        }
+        assert_eq!(asr.heard.len(), 1);
+        assert!(asr.heard[0].0 < ms(5000), "{} samples", asr.heard[0].0);
+        let services = Services {
+            speech: &mut speech,
+            detector: Some(&mut Sounding),
+            recognizer: &mut asr,
+            rewriter: None,
+        };
+        let finished = pipeline.finish(
+            &request(&recording, "Slack"),
+            &settings,
+            &store,
+            services,
+            (&mut circuit, 0),
+        );
+        let (paste, record, _) = text(finished);
+        assert_eq!(paste, "First part. And the rest. ");
+        assert_eq!(record.duration_ms, 12_000);
+        let gate = record.trace.iter().find(|span| span.stage == Stage::Gate).unwrap();
+        assert_eq!(gate.detail.audio_ms, Some(12_000));
+    }
+
+    #[test]
+    fn listening_stops_without_a_detector_and_for_commands() {
+        let store = Store::memory();
+        let settings = Settings::default();
+        let target = Target::default();
+        let to = Destination {
+            target: &target,
+            category: Category::Work,
+            settings: &settings,
+            store: &store,
+            rewriter: None,
+        };
+        let recording = [tone(4000, 0.3), vec![0.0; 16_000]].concat();
+        let mut asr = Fixed::new(&["all of it"]);
+        let mut circuit = RewriteCircuit::default();
+        let mut pipeline = Pipeline::default();
+        for _ in 0..2 {
+            let mut services = Services {
+                speech: &mut [],
+                detector: None,
+                recognizer: &mut asr,
+                rewriter: None,
+            };
+            pipeline.hear(&recording[pipeline.taken()..], &mut services);
+            pipeline.listen(&mut services, &to, false, (&mut circuit, 0));
+        }
+        assert!(!pipeline.live.listening() && asr.heard.is_empty());
+        let mut asr = Fixed::new(&[FIRST]);
+        let mut pipeline = Pipeline::default();
+        let audio = spoken();
+        let mut services = Services {
+            speech: &mut [],
+            detector: Some(&mut Sounding),
+            recognizer: &mut asr,
+            rewriter: None,
+        };
+        pipeline.hear(&audio[..5000 * 16], &mut services);
+        pipeline.listen(&mut services, &to, true, (&mut circuit, 0));
+        assert_eq!(pipeline.live.pieces().len(), 1);
+        assert!(!pipeline.blocks.cleaning() && pipeline.blocks.done.is_empty());
+    }
+
+    struct Vanishing;
+
+    impl Rewriter for Vanishing {
+        fn rewrite(&self, _: &str, _: &str) -> Result<String> {
+            panic!("the model went away")
+        }
+        fn model(&self) -> &str {
+            "vanishing"
+        }
+        fn share(&self) -> Option<Box<dyn Rewriter + Send>> {
+            Some(Box::new(Vanishing))
+        }
+    }
+
+    #[test]
+    fn a_block_whose_model_went_away_is_left_to_the_rules() {
+        let store = Store::memory();
+        let settings = Settings::default();
+        let audio = spoken();
+        let mut asr = Fixed::new(&[FIRST]);
+        let mut draft = drafted(&mut asr, &audio);
+        let target = Target::default();
+        let to = Destination {
+            target: &target,
+            category: Category::Work,
+            settings: &settings,
+            store: &store,
+            rewriter: Some(&Vanishing),
+        };
+        let mut circuit = RewriteCircuit::default();
+        assert!(!draft.blocks.clean(draft.live.pieces(), &to, (&mut circuit, 0)));
+        draft.blocks.settle(&to, (&mut circuit, 0));
+        let (raw, block) = &draft.blocks.done[0];
+        assert_eq!(raw, FIRST);
+        assert_eq!(block.fallback.as_deref(), Some("The work stopped unexpectedly"));
+        assert!(!block.rewritten && block.text.starts_with("So the plan"));
+        assert_eq!((circuit.failures(), Vanishing.model()), (1, "vanishing"));
     }
 }

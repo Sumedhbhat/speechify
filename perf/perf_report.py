@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from string import Template
 
-SCHEMA = 2
+SCHEMA = 3
 PLATFORMS = [("linux", "Linux"), ("macos", "macOS"), ("windows", "Windows")]
 KINDS = ["corrections", "repetition", "lists", "paragraphs", "fillers", "formatting", "keep as said"]
 NOISE = 0.15
@@ -40,8 +40,22 @@ def percent(value):
     return f"{value * 100:.1f}%"
 
 
-def transcription(platform):
-    t = platform["transcription"]
+def seconds(value):
+    return f"{value:.1f} s"
+
+
+def speech(platform):
+    s = platform["hooks"]["speech"]
+    return [
+        ("time_ms", "Time over the recording", s["time_ms"], ms, "time", 5.0),
+        ("realtime", "Speed", s["realtime"], times, "rate", 5.0),
+        ("kept_s", f"Audio kept, of {s['audio_s']:.0f} s", s["kept_s"], seconds, "count", 0.5),
+        ("wer", "Words wrong after it", s["wer"], percent, "error", 0.005),
+    ]
+
+
+def transcribe(platform):
+    t = platform["hooks"]["transcribe"]
     return [
         ("load_ms", "Load the speech model", t["load_ms"], ms, "time", 20.0),
         ("time_ms", "Time to text", t["time_ms"], ms, "time", 20.0),
@@ -51,16 +65,16 @@ def transcription(platform):
 
 
 def cleanup(platform):
-    c = platform["cleanup"]
-    rows = [("rules_ms", "Rules, every scenario once", c["rules_ms"], ms, "time", 0.2)]
-    llm = c.get("llm")
+    c = platform["hooks"]["cleanup"]
+    rows = [("rules_ms", "rules: every scenario once", c["rules"]["time_ms"], ms, "time", 0.2)]
+    llm = c.get("model")
     if llm:
         rows += [
-            ("llm_median_ms", "Language model, typical call", llm["median_ms"], ms, "time", 200.0),
-            ("llm_p90_ms", "Language model, slowest 10% of calls", llm["p90_ms"], ms, "time", 200.0),
+            ("model_median_ms", "model: typical call", llm["median_ms"], ms, "time", 200.0),
+            ("model_p90_ms", "model: slowest 10% of calls", llm["p90_ms"], ms, "time", 200.0),
             (
-                "llm_rejected",
-                "Answers rejected, rules used instead",
+                "model_rejected",
+                "model: answers rejected, rules used instead",
                 llm["rejected"],
                 lambda v: f"{v:.0f}/{llm['calls']}",
                 "count",
@@ -134,14 +148,14 @@ def kinds(*platforms):
 def scenario_table(current, baseline):
     columns = [(key, label) for key, label in PLATFORMS if key in current]
     lines = [
-        "| | " + " | ".join(f"{label}: rules / with model" for _, label in columns) + " |",
+        "| | " + " | ".join(f"{label}: rules / model" for _, label in columns) + " |",
         "| --- |" + " ---: |" * len(columns),
     ]
     for kind in kinds(*current.values()):
         cells = []
         for key, _ in columns:
             parts = []
-            for path in ("rules", "llm"):
+            for path in ("rules", "model"):
                 passed, total = tally(current[key], path).get(kind, (0, 0))
                 if not total:
                     parts.append("—")
@@ -167,7 +181,7 @@ def flips(current, baseline):
     for key, label in PLATFORMS:
         if key not in current or key not in baseline:
             continue
-        for path, name in [("rules", "rules only"), ("llm", "with the language model")]:
+        for path, name in [("rules", "by rules"), ("model", "with the model")]:
             now, before = results(current[key], path), results(baseline[key], path)
             for scenario in sorted(now.keys() & before.keys()):
                 if now[scenario] != before[scenario]:
@@ -189,7 +203,7 @@ def failures(current, limit=None):
     rows = {}
     for key, label in PLATFORMS:
         for s in current.get(key, {}).get("scenarios", []):
-            for path, name in [("rules", "rules"), ("llm", "with model")]:
+            for path, name in [("rules", "rules"), ("model", "model")]:
                 result = s.get(path)
                 if not result or result["passed"]:
                     continue
@@ -212,11 +226,12 @@ def summary(current):
     out = {}
     for key, platform in current.items():
         out[key] = {
-            "transcription": {metric: round(value, 4) for metric, _, value, *_ in transcription(platform)},
+            "speech": {metric: round(value, 4) for metric, _, value, *_ in speech(platform)},
+            "transcribe": {metric: round(value, 4) for metric, _, value, *_ in transcribe(platform)},
             "cleanup": {metric: round(value, 4) for metric, _, value, *_ in cleanup(platform)},
             "scenarios_failing": {
                 path: sorted(id for id, passed in results(platform, path).items() if not passed)
-                for path in ("rules", "llm")
+                for path in ("rules", "model")
                 if results(platform, path)
             },
         }
@@ -250,7 +265,8 @@ def render(current, baseline_doc, run_url, release, skipped_schema=None, limit=N
         comparison = "No nightly release has performance results yet. The next merge to `main` that changes the engine records them."
     missing = [label for key, label in PLATFORMS if key not in current]
     flags = []
-    transcription_rows = metric_table(transcription, current, baseline, flags)
+    speech_rows = metric_table(speech, current, baseline, flags)
+    transcribe_rows = metric_table(transcribe, current, baseline, flags)
     cleanup_rows = metric_table(cleanup, current, baseline, flags)
     changed = flips(current, baseline)
     worse = [flip for flip in changed if not flip[2]]
@@ -281,8 +297,10 @@ def render(current, baseline_doc, run_url, release, skipped_schema=None, limit=N
         "comparison": comparison,
         "noise": f"{NOISE:.0%}",
         "missing": block("", f"⚠️ No results from {', '.join(missing)}: that job failed or was cancelled.") if missing else "",
-        "seconds": next((round(p["transcription"]["audio_s"]) for p in current.values()), 0),
-        "transcription": "\n".join(transcription_rows),
+        "seconds": next((round(p["hooks"]["transcribe"]["audio_s"]) for p in current.values()), 0),
+        "padded": next((round(p["hooks"]["speech"]["audio_s"]) for p in current.values()), 0),
+        "speech": "\n".join(speech_rows),
+        "transcribe": "\n".join(transcribe_rows),
         "cleanup": "\n".join(cleanup_rows),
         "scenarios": "\n".join(scenario_table(current, baseline)),
         "changes": block("", "#### Changes from main", "", *[flip_line(*flip) for flip in changed]) if changed else "",

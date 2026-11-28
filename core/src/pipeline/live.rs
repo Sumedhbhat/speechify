@@ -7,7 +7,7 @@
 //! pause are left, so the wait stays about the same however long they spoke.
 //!
 //! Pieces end only in pauses the voice detector found, never inside a word.
-//! A recogniser without a detector gets the whole recording at the end, as
+//! Without a detector the whole recording is recognised at the end, as
 //! before.
 //!
 //! A recogniser that can work on a thread of its own recognises each piece
@@ -18,7 +18,8 @@
 //! given the audio as it arrives and settles the text as it goes. When the
 //! speaker stops, only the last second or so is left for it.
 
-use crate::asr::{is_phantom, isolate, strip_tags, Heard, Hint, Recognizer, Streamed};
+use super::speech::{isolate, reborrow, VoiceDetector};
+use super::transcribe::{is_phantom, strip_tags, Heard, Hint, Recognizer, Streamed};
 use crate::audio::{self, Trimmed, RATE};
 use crate::job::Job;
 use crate::trace::{self, Detail, Stage, Timed};
@@ -110,7 +111,7 @@ pub struct Live {
     spoke: bool,
     /// Pieces recognised, including those that came to nothing.
     taken: usize,
-    /// The recogniser has no voice detector, so nothing ends early.
+    /// There is no voice detector, so nothing ends early.
     blind: bool,
     /// How long the last piece took to recognise, in milliseconds.
     cost_ms: u64,
@@ -205,9 +206,9 @@ impl Live {
         });
     }
 
-    fn isolate(&mut self, recognizer: &mut dyn Recognizer, audio: &[f32]) -> Result<Trimmed> {
+    fn isolate(&mut self, detector: Option<&mut dyn VoiceDetector>, audio: &[f32]) -> Result<Trimmed> {
         let started = Instant::now();
-        let trimmed = isolate(recognizer, audio)?;
+        let trimmed = isolate(detector, audio)?;
         let detail = Detail {
             audio_ms: Some((audio.len() / MS) as u32),
             ..Detail::default()
@@ -224,12 +225,18 @@ impl Live {
     /// When the recogniser can be shared, the piece is recognised on a
     /// thread of its own and this returns at once; a later call collects
     /// the words and returns true then.
-    pub fn advance(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer, hint: &Hint) -> Result<bool> {
+    pub fn advance(
+        &mut self,
+        pending: &[f32],
+        recognizer: &mut dyn Recognizer,
+        mut detector: Option<&mut dyn VoiceDetector>,
+        hint: &Hint,
+    ) -> Result<bool> {
         if self.stream.is_none() && self.done == 0 && recognizer.streams() {
             self.stream = Some(Stream::default());
         }
         if self.stream.is_some() {
-            return self.flow(pending, recognizer, hint);
+            return self.flow(pending, recognizer, detector, hint);
         }
         if let Some(flight) = &self.flight {
             let Some(answer) = flight.job.poll() else { return Ok(false) };
@@ -245,14 +252,14 @@ impl Live {
         }
         self.looked = length;
         let scanning = Instant::now();
-        let found = self.find_cut(pending, recognizer);
+        let found = self.find_cut(pending, reborrow(&mut detector));
         let detail = Detail {
             audio_ms: Some((pending.len() / MS) as u32),
             ..Detail::default()
         };
         self.mark(Stage::Scan, scanning, scanning.elapsed(), detail);
         let Some(cut) = found? else { return Ok(false) };
-        let trimmed = self.isolate(recognizer, &pending[..cut])?;
+        let trimmed = self.isolate(detector, &pending[..cut])?;
         // Silence needs no recogniser.
         let shared = if trimmed.samples.is_empty() { None } else { recognizer.share() };
         if let Some(shared) = shared {
@@ -273,17 +280,18 @@ impl Live {
         &mut self,
         recording: &[f32],
         recognizer: &mut dyn Recognizer,
+        detector: Option<&mut dyn VoiceDetector>,
         hint: &Hint,
     ) -> Result<Option<Transcript>> {
         if self.stream.as_ref().is_some_and(|stream| stream.started) {
-            return self.end_stream(recording, recognizer, hint);
+            return self.end_stream(recording, recognizer, detector, hint);
         }
         if let Some(Flight { job, cut, speech_ms }) = self.flight.take() {
             // A piece that failed is simply recognised again with the rest.
             let _ = self.land(cut, speech_ms, job.wait());
         }
         let rest = &recording[self.done.min(recording.len())..];
-        let trimmed = self.isolate(recognizer, rest)?;
+        let trimmed = self.isolate(detector, rest)?;
         self.take(trimmed, recognizer, hint)?;
         Ok(self.spoke.then(|| Transcript {
             raw: self.pieces.join(" "),
@@ -297,7 +305,13 @@ impl Live {
 
     /// Gives a streaming model the audio recorded since it was last fed.
     /// Returns whether new sentences were settled.
-    fn flow(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer, hint: &Hint) -> Result<bool> {
+    fn flow(
+        &mut self,
+        pending: &[f32],
+        recognizer: &mut dyn Recognizer,
+        detector: Option<&mut dyn VoiceDetector>,
+        hint: &Hint,
+    ) -> Result<bool> {
         let stream = self.stream.as_mut().expect("a stream");
         if let Some((job, length)) = &stream.feeding {
             let Some(answer) = job.poll() else {
@@ -319,6 +333,10 @@ impl Live {
         let begin = !stream.started;
         stream.started = true;
         let length = pending.len();
+        let speech_ms = match spoken_ms(detector, pending) {
+            Ok(speech_ms) => speech_ms,
+            Err(error) => return self.fed(length, Err(error)),
+        };
         match recognizer.share() {
             Some(mut shared) => {
                 let samples = pending.to_vec();
@@ -332,7 +350,7 @@ impl Live {
                         };
                         shared.stream_start(&hint, stop)?;
                     }
-                    feed(shared.as_mut(), &samples, stop)
+                    feed(shared.as_mut(), &samples, speech_ms, stop)
                 });
                 self.stream.as_mut().expect("a stream").feeding = Some((job, length));
                 Ok(false)
@@ -340,7 +358,7 @@ impl Live {
             None => {
                 let stop = std::sync::atomic::AtomicBool::new(false);
                 let answer = if begin { recognizer.stream_start(hint, &stop) } else { Ok(()) }
-                    .and_then(|()| feed(recognizer, pending, &stop));
+                    .and_then(|()| feed(recognizer, pending, speech_ms, &stop));
                 self.fed(length, answer)
             }
         }
@@ -381,6 +399,7 @@ impl Live {
         &mut self,
         recording: &[f32],
         recognizer: &mut dyn Recognizer,
+        mut detector: Option<&mut dyn VoiceDetector>,
         hint: &Hint,
     ) -> Result<Option<Transcript>> {
         let stop = std::sync::atomic::AtomicBool::new(false);
@@ -401,18 +420,20 @@ impl Live {
         let ended = if stream.broken {
             Err(String::new())
         } else {
-            feed(recognizer, rest, &stop).and_then(|(_, speech_ms, start, took)| {
-                let detail = Detail {
-                    audio_ms: Some((rest.len() / MS) as u32),
-                    ..Detail::default()
-                };
-                self.mark(Stage::Feed, start, took, detail);
-                self.speech_ms += speech_ms;
-                let started = Instant::now();
-                let ended = recognizer.stream_end(&stop);
-                self.mark(Stage::Piece, started, started.elapsed(), Detail::default());
-                ended
-            })
+            spoken_ms(reborrow(&mut detector), rest)
+                .and_then(|speech_ms| feed(recognizer, rest, speech_ms, &stop))
+                .and_then(|(_, speech_ms, start, took)| {
+                    let detail = Detail {
+                        audio_ms: Some((rest.len() / MS) as u32),
+                        ..Detail::default()
+                    };
+                    self.mark(Stage::Feed, start, took, detail);
+                    self.speech_ms += speech_ms;
+                    let started = Instant::now();
+                    let ended = recognizer.stream_end(&stop);
+                    self.mark(Stage::Piece, started, started.elapsed(), Detail::default());
+                    ended
+                })
         };
         let Ok(ended) = ended else {
             // Start again, as if nothing had been streamed.
@@ -420,7 +441,7 @@ impl Live {
             let spans = self.take_spans();
             *self = Live::costing(self.cost_ms);
             self.spans = spans;
-            let trimmed = self.isolate(recognizer, recording)?;
+            let trimmed = self.isolate(detector, recording)?;
             self.take(trimmed, recognizer, hint)?;
             return Ok(self.spoke.then(|| Transcript {
                 raw: self.pieces.join(" "),
@@ -463,13 +484,13 @@ impl Live {
 
     /// Where the finished part of `pending` ends, if anywhere: the middle
     /// of the last pause that leaves a long enough piece before it.
-    fn find_cut(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer) -> Result<Option<usize>> {
-        let Some(loud) = audio::normalize(pending) else { return Ok(None) };
-        let Some(found) = recognizer.detect(&loud, audio::DETECTION.threshold) else {
+    fn find_cut(&mut self, pending: &[f32], detector: Option<&mut dyn VoiceDetector>) -> Result<Option<usize>> {
+        let Some(detector) = detector else {
             self.blind = true;
             return Ok(None);
         };
-        let regions = found?;
+        let Some(loud) = audio::normalize(pending) else { return Ok(None) };
+        let regions = detector.speech(&loud, audio::DETECTION.threshold)?;
         let Some(last) = regions.last() else { return Ok(None) };
         let cuts = &self.cuts;
         let mut gaps: Vec<Range<usize>> = regions.windows(2).map(|pair| pair[0].end..pair[1].start).collect();
@@ -565,18 +586,29 @@ impl Stream {
     }
 }
 
-/// Gives a stream more audio, and finds how much of it was speech.
-fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic::AtomicBool) -> Result<Fed> {
-    let started = Instant::now();
-    let speech = match audio::normalize(audio) {
-        None => 0,
-        Some(loud) => match recognizer.detect(&loud, audio::DETECTION.threshold) {
-            Some(found) => found?.iter().map(Range::len).sum::<usize>(),
-            None => audio.len(),
-        },
+fn spoken_ms(detector: Option<&mut dyn VoiceDetector>, audio: &[f32]) -> Result<u64> {
+    let speech = match (audio::normalize(audio), detector) {
+        (None, _) => 0,
+        (Some(loud), Some(detector)) => detector
+            .speech(&loud, audio::DETECTION.threshold)?
+            .iter()
+            .map(Range::len)
+            .sum::<usize>(),
+        (Some(_), None) => audio.len(),
     };
+    Ok((speech / MS) as u64)
+}
+
+/// Gives a stream more audio, of which `speech_ms` was speech.
+fn feed(
+    recognizer: &mut dyn Recognizer,
+    audio: &[f32],
+    speech_ms: u64,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<Fed> {
+    let started = Instant::now();
     let streamed = recognizer.stream_feed(audio, stop)?;
-    Ok((streamed, (speech / MS) as u64, started, started.elapsed()))
+    Ok((streamed, speech_ms, started, started.elapsed()))
 }
 
 /// Where the last whole sentence in `text` after byte `from` ends: just
@@ -594,8 +626,9 @@ fn sentences_end(text: &str, from: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::asr::{Fixed, Shared, Talker};
     use crate::audio::tone;
+    use crate::pipeline::speech::{Answering, Sounding};
+    use crate::pipeline::transcribe::{Fixed, Shared, Talker};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -616,14 +649,20 @@ mod tests {
     #[test]
     fn pieces_end_in_pauses_and_the_rest_waits_for_the_end() {
         let recording = join(&[tone(4000, 0.3), silence(1000), tone(2500, 0.3), silence(200)]);
-        let mut asr = Fixed::detecting(&["first part.", "and the rest."]);
+        let mut asr = Fixed::new(&["first part.", "and the rest."]);
         let mut live = Live::default();
         // Too little to bother with yet.
-        assert!(!live.advance(&recording[..2000 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..2000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         // Speech, but no pause after it yet.
-        assert!(!live.advance(&recording[..4300 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..4300 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         // Once the pause has lasted, the speech before it is recognised.
-        assert!(live.advance(&recording[..4800 * MS], &mut asr, &HINT).unwrap());
+        assert!(live
+            .advance(&recording[..4800 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         assert_eq!(live.done(), 4400 * MS);
         assert_eq!(asr.heard.len(), 1);
         let scans = live.spans.iter().filter(|span| span.stage == Stage::Scan).count();
@@ -631,8 +670,13 @@ mod tests {
         assert_eq!(live.spans[0].detail.audio_ms, Some(4300));
         // The second piece has not ended; it is recognised when the recording does.
         let rest = &recording[live.done()..];
-        assert!(!live.advance(&rest[..2500 * MS], &mut asr, &HINT).unwrap());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        assert!(!live
+            .advance(&rest[..2500 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!(heard.raw, "first part. and the rest.");
         assert_eq!(heard.pieces, 2);
         assert_eq!(heard.speech_ms, 6500);
@@ -644,31 +688,42 @@ mod tests {
     #[test]
     fn a_slow_recogniser_gets_pieces_twice_as_long_as_it_takes() {
         let recording = join(&[tone(4000, 0.3), silence(1000), tone(3000, 0.3), silence(1000)]);
-        let mut asr = Fixed::detecting(&["first", "second"]);
+        let mut asr = Fixed::new(&["first", "second"]);
         // The last piece took 4 s: a piece must be 8 s long.
         let mut live = Live::costing(4000);
         assert_eq!(live.cost_ms(), 4000);
-        assert!(!live.advance(&recording[..5000 * MS], &mut asr, &HINT).unwrap());
-        assert!(live.advance(&recording, &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..5000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        assert!(live.advance(&recording, &mut asr, Some(&mut Sounding), &HINT).unwrap());
         assert_eq!(live.done(), 8500 * MS);
         // Recognising "first" took no time at all.
         assert!(live.cost_ms() < 1000);
         // An ending with no speech is not recognised, and says nothing about speed.
         let mut quiet = Live::costing(4000);
-        assert_eq!(quiet.finish(&silence(2000), &mut asr, &HINT).unwrap(), None);
+        assert_eq!(
+            quiet
+                .finish(&silence(2000), &mut asr, Some(&mut Sounding), &HINT)
+                .unwrap(),
+            None
+        );
         assert_eq!(quiet.cost_ms(), 4000);
     }
 
     #[test]
     fn a_look_for_a_pause_waits_for_new_audio() {
         let recording = join(&[tone(3500, 0.3), silence(300), tone(300, 0.3), silence(100)]);
-        let mut asr = Fixed::detecting(&["one"]);
+        let mut asr = Fixed::new(&["one"]);
         let mut live = Live::default();
-        assert!(!live.advance(&recording[..3600 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..3600 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         // The pause is now long enough, but too little new audio has arrived to look again.
         let longer = join(&[recording.clone(), silence(800)]);
-        assert!(!live.advance(&longer[..3900 * MS], &mut asr, &HINT).unwrap());
-        assert!(live.advance(&longer, &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&longer[..3900 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        assert!(live.advance(&longer, &mut asr, Some(&mut Sounding), &HINT).unwrap());
     }
 
     #[test]
@@ -679,46 +734,57 @@ mod tests {
             breathless.extend(tone(2300, 0.3));
             breathless.extend(silence(200));
         }
-        let mut asr = Fixed::detecting(&["long", "end"]);
+        let mut asr = Fixed::new(&["long", "end"]);
         let mut live = Live::default();
-        assert!(!live.advance(&breathless[..15_000 * MS], &mut asr, &HINT).unwrap());
-        assert!(live.advance(&breathless, &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&breathless[..15_000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        assert!(live.advance(&breathless, &mut asr, Some(&mut Sounding), &HINT).unwrap());
         // The breaths are equally long; the latest one wins, leaving least behind.
         assert_eq!(live.done(), 17_400 * MS);
         // One sound with no gap at all is never cut.
         let unbroken = tone(21_000, 0.3);
         let mut live = Live::default();
-        assert!(!live.advance(&unbroken, &mut asr, &HINT).unwrap());
+        assert!(!live.advance(&unbroken, &mut asr, Some(&mut Sounding), &HINT).unwrap());
     }
 
     #[test]
     fn silence_and_recognisers_without_a_detector_wait_for_the_end() {
-        let mut asr = Fixed::detecting(&[]);
+        let mut asr = Fixed::new(&[]);
         let mut live = Live::default();
-        assert!(!live.advance(&silence(5000), &mut asr, &HINT).unwrap());
-        assert_eq!(live.finish(&silence(5000), &mut asr, &HINT).unwrap(), None);
+        assert!(!live
+            .advance(&silence(5000), &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        assert_eq!(
+            live.finish(&silence(5000), &mut asr, Some(&mut Sounding), &HINT)
+                .unwrap(),
+            None
+        );
 
         let recording = join(&[tone(4000, 0.3), silence(1000)]);
         let mut plain = Fixed::new(&["all of it"]);
         let mut live = Live::default();
         assert!(live.listening());
-        assert!(!live.advance(&recording, &mut plain, &HINT).unwrap());
+        assert!(!live.advance(&recording, &mut plain, None, &HINT).unwrap());
         // Having found no detector, it stops asking for audio.
         assert!(!live.listening());
         assert!(!live
-            .advance(&join(&[recording.clone(), silence(1000)]), &mut plain, &HINT)
+            .advance(&join(&[recording.clone(), silence(1000)]), &mut plain, None, &HINT)
             .unwrap());
-        let heard = live.finish(&recording, &mut plain, &HINT).unwrap().unwrap();
+        let heard = live.finish(&recording, &mut plain, None, &HINT).unwrap().unwrap();
         assert_eq!((heard.raw.as_str(), heard.pieces), ("all of it", 1));
     }
 
     #[test]
     fn phantoms_and_empty_pieces_add_no_words() {
         let recording = join(&[tone(3500, 0.3), silence(1000), tone(200, 0.3), silence(100)]);
-        let mut asr = Fixed::detecting(&["[BLANK_AUDIO]", "Thank you."]);
+        let mut asr = Fixed::new(&["[BLANK_AUDIO]", "Thank you."]);
         let mut live = Live::default();
-        assert!(live.advance(&recording, &mut asr, &HINT).unwrap());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        assert!(live.advance(&recording, &mut asr, Some(&mut Sounding), &HINT).unwrap());
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         // Speech was there, so this is "nothing", not "silent".
         assert_eq!((heard.raw.as_str(), heard.pieces), ("", 2));
     }
@@ -742,22 +808,28 @@ mod tests {
             tone(2500, 0.3),
         ]);
         let gate = Arc::new(Mutex::new(()));
-        let mut fixed = Fixed::detecting(&["first part.", "second part.", "the rest."]);
+        let mut fixed = Fixed::new(&["first part.", "second part.", "the rest."]);
         fixed.gate = Some(gate.clone());
         let mut asr = Shared::new(fixed);
         assert_eq!(asr.name(), "fixed");
         let mut live = Live::default();
         let held = gate.lock().unwrap();
         // The piece is sent off, and the caller carries on at once.
-        assert!(!live.advance(&recording[..4800 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..4800 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         eventually(|| asr.busy());
         // While it is out, nothing more is looked at.
-        assert!(!live.advance(&recording[..8800 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..8800 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         assert_eq!(live.done(), 0);
         drop(held);
         let mut landed = false;
         eventually(|| {
-            landed = live.advance(&recording[..8800 * MS], &mut asr, &HINT).unwrap();
+            landed = live
+                .advance(&recording[..8800 * MS], &mut asr, Some(&mut Sounding), &HINT)
+                .unwrap();
             landed
         });
         assert_eq!(
@@ -767,8 +839,11 @@ mod tests {
         // The next piece is still out when the recording ends: the end waits
         // for it, then recognises the rest.
         let pending = &recording[live.done()..9300 * MS];
-        assert!(!live.advance(pending, &mut asr, &HINT).unwrap());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        assert!(!live.advance(pending, &mut asr, Some(&mut Sounding), &HINT).unwrap());
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!(heard.raw, "first part. second part. the rest.");
         assert_eq!(heard.pieces, 3);
         let calls = asr.lock().heard.clone();
@@ -780,21 +855,27 @@ mod tests {
     #[test]
     fn a_piece_that_fails_on_its_own_thread_is_tried_again() {
         let recording = join(&[tone(3500, 0.3), silence(1000)]);
-        let mut fixed = Fixed::detecting(&[]);
+        let mut fixed = Fixed::new(&[]);
         fixed.answers = vec![Err("busy".into()), Err("busy".into()), Ok("again".into())];
         let mut asr = Shared::new(fixed);
         let mut live = Live::default();
-        assert!(!live.advance(&recording, &mut asr, &HINT).unwrap());
+        assert!(!live.advance(&recording, &mut asr, Some(&mut Sounding), &HINT).unwrap());
         let mut failed = None;
         eventually(|| {
-            failed = live.advance(&recording, &mut asr, &HINT).err();
+            failed = live.advance(&recording, &mut asr, Some(&mut Sounding), &HINT).err();
             failed.is_some()
         });
         assert_eq!((failed.unwrap().as_str(), live.done()), ("busy", 0));
         // Out again, and failing again, when the recording ends.
         live.looked = 0;
-        assert!(!live.advance(&recording, &mut asr, &HINT).unwrap());
-        assert_eq!(live.finish(&recording, &mut asr, &HINT).unwrap().unwrap().raw, "again");
+        assert!(!live.advance(&recording, &mut asr, Some(&mut Sounding), &HINT).unwrap());
+        assert_eq!(
+            live.finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+                .unwrap()
+                .unwrap()
+                .raw,
+            "again"
+        );
     }
 
     /// Takes forever, unless told to stop.
@@ -811,9 +892,6 @@ mod tests {
         fn name(&self) -> &str {
             "patient"
         }
-        fn detect(&mut self, audio: &[f32], _: f64) -> Option<Result<Vec<Range<usize>>>> {
-            Some(Ok(crate::testing::sounding(audio)))
-        }
     }
 
     #[test]
@@ -822,49 +900,44 @@ mod tests {
         let mut asr = Shared::new(Patient);
         assert_eq!(asr.lock().transcribe(&[], &HINT).unwrap(), "never");
         let mut live = Live::default();
-        assert!(!live.advance(&recording, &mut asr, &HINT).unwrap());
+        assert!(!live.advance(&recording, &mut asr, Some(&mut Sounding), &HINT).unwrap());
         eventually(|| asr.busy());
         // A new recording meanwhile does not wait for the recogniser.
         let mut next = Live::default();
-        assert!(!next.advance(&recording, &mut asr, &HINT).unwrap());
+        assert!(!next.advance(&recording, &mut asr, Some(&mut Sounding), &HINT).unwrap());
         assert_eq!(next.looked, 0);
         // Cancelling the first lets it go.
         drop(live);
         eventually(|| !asr.busy());
-        assert!(!next.advance(&recording, &mut asr, &HINT).unwrap());
+        assert!(!next.advance(&recording, &mut asr, Some(&mut Sounding), &HINT).unwrap());
         assert!(next.flight.is_some());
     }
 
     #[test]
     fn a_failed_piece_is_tried_again() {
         let recording = join(&[tone(3500, 0.3), silence(1000)]);
-        let mut asr = Fixed::detecting(&[]);
+        let mut asr = Fixed::new(&[]);
         asr.answers = vec![Err("busy".into()), Ok("again".into())];
         let mut live = Live::default();
-        assert_eq!(live.advance(&recording, &mut asr, &HINT).unwrap_err(), "busy");
+        assert_eq!(
+            live.advance(&recording, &mut asr, Some(&mut Sounding), &HINT)
+                .unwrap_err(),
+            "busy"
+        );
         assert_eq!(live.done(), 0);
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!(heard.raw, "again");
         // A detector failure is reported the same way.
-        struct Broken;
-        impl Recognizer for Broken {
-            fn transcribe(&mut self, _: &[f32], _: &Hint) -> Result<String> {
-                Ok(String::new())
-            }
-            fn name(&self) -> &str {
-                "broken"
-            }
-            fn detect(&mut self, _: &[f32], _: f64) -> Option<Result<Vec<Range<usize>>>> {
-                Some(Err("detector failed".into()))
-            }
-        }
         let mut live = Live::new(Cuts::default());
+        let mut broken = Answering::new(vec![Err("detector failed".into())]);
         assert_eq!(
-            live.advance(&recording, &mut Broken, &HINT).unwrap_err(),
+            live.advance(&recording, &mut asr, Some(&mut broken), &HINT)
+                .unwrap_err(),
             "detector failed"
         );
-        assert_eq!(Broken.transcribe(&[], &HINT).unwrap(), "");
-        assert_eq!(Broken.name(), "broken");
     }
 
     #[test]
@@ -876,16 +949,27 @@ mod tests {
         );
         let mut live = Live::default();
         // Too little to be worth feeding yet.
-        assert!(!live.advance(&recording[..200 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..200 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         assert_eq!(asr.started, 0);
         // Nothing settled yet.
-        assert!(!live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         assert_eq!((asr.started, live.done()), (1, 1000 * MS));
         // Each settled sentence becomes a piece, once the next one has begun.
-        assert!(live.advance(&recording[1000 * MS..2000 * MS], &mut asr, &HINT).unwrap());
-        assert!(live.advance(&recording[2000 * MS..3000 * MS], &mut asr, &HINT).unwrap());
+        assert!(live
+            .advance(&recording[1000 * MS..2000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        assert!(live
+            .advance(&recording[2000 * MS..3000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         assert_eq!(live.pieces(), ["Hello there.", "How are you?"]);
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!(heard.raw, "Hello there. How are you? I am fine.");
         assert_eq!(heard.parts, ["Hello there.", "How are you?", "I am fine."]);
         assert!(!heard.revised);
@@ -909,15 +993,25 @@ mod tests {
         // The model hears the start differently once it has heard the end.
         let mut asr = Talker::new(&["One. Two"], "Won. Two too.");
         let mut live = Live::default();
-        assert!(live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        assert!(live
+            .advance(&recording[..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert!(heard.revised);
         assert_eq!(heard.parts, ["Won. Two too."]);
         // The same words, but the handed sentence no longer ends there.
         let mut asr = Talker::new(&["Hello. And"], "Hello... and then.");
         let mut live = Live::default();
-        assert!(live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        assert!(live
+            .advance(&recording[..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             (heard.revised, heard.parts),
             (true, vec!["Hello... and then.".to_string()])
@@ -929,10 +1023,17 @@ mod tests {
         asr.settles = vec![Err("The graphics card was lost".into())];
         asr.whole = "from the start".into();
         let mut live = Live::default();
-        let failed = live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap_err();
+        let failed = live
+            .advance(&recording[..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap_err();
         assert_eq!(failed, "The graphics card was lost");
-        assert!(!live.advance(&recording[..2000 * MS], &mut asr, &HINT).unwrap());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        assert!(!live
+            .advance(&recording[..2000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!((heard.raw.as_str(), heard.revised), ("from the start", false));
 
         // So does a failure at the very end, after pieces were handed out.
@@ -940,8 +1041,13 @@ mod tests {
         asr.ending = Err("The graphics card was lost".into());
         asr.whole = "Done and more.".into();
         let mut live = Live::default();
-        assert!(live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        assert!(live
+            .advance(&recording[..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!((heard.raw.as_str(), heard.revised), ("Done and more.", true));
         let stages: Vec<Stage> = live.take_spans().iter().map(|span| span.stage).collect();
         assert_eq!(
@@ -955,23 +1061,25 @@ mod tests {
         let quiet = silence(1500);
         let mut asr = Talker::new(&[""], "");
         let mut live = Live::default();
-        assert!(!live.advance(&quiet, &mut asr, &HINT).unwrap());
-        assert_eq!(live.finish(&quiet, &mut asr, &HINT).unwrap(), None);
+        assert!(!live.advance(&quiet, &mut asr, Some(&mut Sounding), &HINT).unwrap());
+        assert_eq!(live.finish(&quiet, &mut asr, Some(&mut Sounding), &HINT).unwrap(), None);
         // Without a detector, all the audio counts as speech: not enough
         // for "Thank you." said in earnest.
         let short = tone(600, 0.3);
         let mut asr = Talker::new(&[""], "Thank you.");
-        asr.detects = false;
         let mut live = Live::default();
-        assert!(!live.advance(&short, &mut asr, &HINT).unwrap());
-        let heard = live.finish(&short, &mut asr, &HINT).unwrap().unwrap();
+        assert!(!live.advance(&short, &mut asr, None, &HINT).unwrap());
+        let heard = live.finish(&short, &mut asr, None, &HINT).unwrap().unwrap();
         assert_eq!((heard.raw.as_str(), heard.speech_ms), ("", 600));
         assert!(heard.parts.is_empty());
         // Words with nothing handed out before them were not revised.
         let mut asr = Talker::new(&[""], "Hi there.");
         let mut live = Live::default();
-        assert!(!live.advance(&short, &mut asr, &HINT).unwrap());
-        let heard = live.finish(&short, &mut asr, &HINT).unwrap().unwrap();
+        assert!(!live.advance(&short, &mut asr, Some(&mut Sounding), &HINT).unwrap());
+        let heard = live
+            .finish(&short, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!((heard.raw.as_str(), heard.revised), ("Hi there.", false));
     }
 
@@ -987,15 +1095,19 @@ mod tests {
         let mut asr = Shared::new(talker);
         let mut live = Live::default();
         let held = gate.lock().unwrap();
-        assert!(!live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         // Still being fed: nothing to collect yet, and nothing new is sent.
-        assert!(!live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         assert_eq!(live.done(), 0);
         drop(held);
         let mut settled = false;
         eventually(|| {
             settled = live
-                .advance(&recording[live.done()..1000 * MS], &mut asr, &HINT)
+                .advance(&recording[live.done()..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
                 .unwrap();
             settled
         });
@@ -1004,8 +1116,13 @@ mod tests {
             (1000 * MS, &["Fed elsewhere.".to_string()][..])
         );
         // A release while audio is still being fed waits for it.
-        assert!(!live.advance(&recording[1000 * MS..], &mut asr, &HINT).unwrap());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        assert!(!live
+            .advance(&recording[1000 * MS..], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!(heard.parts, ["Fed elsewhere.", "Then more."]);
         assert_eq!(asr.lock().fed, recording.len());
     }
@@ -1021,25 +1138,37 @@ mod tests {
         let mut live = Live::default();
         // The first feed, which also warms the model up, answers in time.
         eventually(|| {
-            live.advance(&recording[live.done()..1000 * MS], &mut asr, &HINT)
+            live.advance(&recording[live.done()..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
                 .unwrap()
         });
         let held = gate.lock().unwrap();
-        assert!(!live.advance(&recording[1000 * MS..1500 * MS], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[1000 * MS..1500 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         // The model is still on that half second when the speaker is six in.
         assert!(live.listening());
-        assert!(!live.advance(&recording[1000 * MS..], &mut asr, &HINT).unwrap());
+        assert!(!live
+            .advance(&recording[1000 * MS..], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         // Given up: the rest of the recording need not be fetched any more.
         assert!(!live.listening());
         drop(held);
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!((heard.raw.as_str(), heard.revised), ("in one go", true));
         // Falling behind is noticed at the end too.
         let mut asr = Talker::new(&["Slow."], "never");
         asr.whole = "at the end".into();
         let mut live = Live::default();
-        assert!(!live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        assert!(!live
+            .advance(&recording[..1000 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!(heard.raw, "at the end");
     }
 
@@ -1050,8 +1179,13 @@ mod tests {
         // second feed finish without looking at it yet.
         let start = |asr: &mut Shared<Talker>| {
             let mut live = Live::default();
-            eventually(|| live.advance(&recording[live.done()..1000 * MS], asr, &HINT).unwrap());
-            assert!(!live.advance(&recording[1000 * MS..4500 * MS], asr, &HINT).unwrap());
+            eventually(|| {
+                live.advance(&recording[live.done()..1000 * MS], asr, Some(&mut Sounding), &HINT)
+                    .unwrap()
+            });
+            assert!(!live
+                .advance(&recording[1000 * MS..4500 * MS], asr, Some(&mut Sounding), &HINT)
+                .unwrap());
             eventually(|| !asr.busy());
             std::thread::sleep(std::time::Duration::from_millis(50));
             live
@@ -1060,14 +1194,22 @@ mod tests {
         // Counted, the model is one second behind, not four and a half.
         let mut asr = Shared::new(talker());
         let mut live = start(&mut asr);
-        assert!(live.advance(&recording[1000 * MS..5500 * MS], &mut asr, &HINT).unwrap());
+        assert!(live
+            .advance(&recording[1000 * MS..5500 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap());
         assert!(live.listening());
-        let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+        let heard = live
+            .finish(&recording, &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!((heard.raw.as_str(), heard.revised), ("Kept up. Too. Then done.", false));
         // The same holds when the key goes up before it is looked at.
         let mut asr = Shared::new(talker());
         let mut live = start(&mut asr);
-        let heard = live.finish(&recording[..5500 * MS], &mut asr, &HINT).unwrap().unwrap();
+        let heard = live
+            .finish(&recording[..5500 * MS], &mut asr, Some(&mut Sounding), &HINT)
+            .unwrap()
+            .unwrap();
         assert_eq!((heard.raw.as_str(), heard.revised), ("Kept up. Too. Then done.", false));
     }
 
@@ -1078,5 +1220,18 @@ mod tests {
         assert_eq!(sentences_end("Hi.", 0), None);
         assert_eq!(sentences_end("3.5 kg", 0), None);
         assert_eq!(sentences_end("Hi", 9), None);
+    }
+
+    #[test]
+    fn a_detector_failing_on_a_stream_gives_the_stream_up() {
+        let mut asr = Talker::new(&["Hi."], "Hi.");
+        let mut live = Live::default();
+        let mut broken = Answering::new(vec![Err("detector failed".into())]);
+        assert_eq!(
+            live.advance(&tone(600, 0.3), &mut asr, Some(&mut broken), &HINT)
+                .unwrap_err(),
+            "detector failed"
+        );
+        assert!(!live.listening());
     }
 }
