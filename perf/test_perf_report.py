@@ -96,6 +96,39 @@ class Render(unittest.TestCase):
         self.assertIn("1300 ms (+30% ⚠️)", body)
         self.assertIn("Worse than main: Time to text on Linux", body)
 
+    def test_a_slower_runner_is_allowed_for(self):
+        def on(probe_ms, cpu, **kwargs):
+            platforms = everywhere(**kwargs)
+            for p in platforms.values():
+                p["machine"] = {"cpu": cpu, "probe_ms": probe_ms}
+            return platforms
+
+        # Twice as slow at everything, on a runner twice as slow: no change.
+        slow = on(40.0, "Slow CPU", time_ms=2000.0)
+        for p in slow.values():
+            p["transcription"]["realtime"] = 5.5
+            p["cleanup"]["llm"]["median_ms"] = 18000.0
+        body = perf_report.render(slow, doc(on(20.0, "Fast CPU")), "", "v1-nightly.4")
+        self.assertIn("2000 ms |", body)
+        self.assertIn("18.0 s |", body)
+        self.assertIn("No regressions beyond the noise margin.", body)
+        self.assertIn("Linux 2.00× (`Slow CPU`, main had `Fast CPU`)", body)
+        # Slower than the runner explains is still flagged.
+        body = perf_report.render(on(40.0, "Same CPU", time_ms=3000.0), doc(on(20.0, "Same CPU")), "", "")
+        self.assertIn("3000 ms (+50% ⚠️)", body)
+        self.assertIn("Linux 2.00× (`Same CPU`)", body)
+        # A faster runner does not hide a regression either.
+        body = perf_report.render(on(10.0, "Fast", time_ms=1000.0), doc(on(20.0, "Slow")), "", "")
+        self.assertIn("1000 ms (+100% ⚠️)", body)
+
+    def test_without_the_speed_probe_values_compare_as_measured(self):
+        current = everywhere(time_ms=1300.0)
+        for p in current.values():
+            p["machine"] = {"cpu": "New", "probe_ms": 40.0}
+        body = perf_report.render(current, doc(everywhere()), "", "")
+        self.assertIn("1300 ms (+30% ⚠️)", body)
+        self.assertNotIn("Runners differ in speed", body)
+
     def test_small_changes_are_noise(self):
         body = perf_report.render(everywhere(time_ms=1100.0), doc(everywhere()), "", "v1-nightly.4")
         self.assertIn("1100 ms (+10%)", body)

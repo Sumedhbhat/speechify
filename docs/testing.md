@@ -83,6 +83,7 @@ The jobs run in this order:
 
    The comment:
    - compares every number with that nightly release and marks changes beyond ±15% (and beyond a small absolute floor);
+   - allows for the runner's speed. Shared runners come in faster and slower hardware: the same code has measured up to about twice as slow on one as on another, and every timing moves together. Each Measure job times a fixed matrix multiplication before and after its measurements (`machine.probe_ms`, next to the processor's name in `machine.cpu`). Timings are divided by how many times slower that probe ran than on `main`'s runner, and speeds are multiplied by it, before the comparison. The comment names each platform's factor and processor and shows the values as measured. A baseline recorded before the probe existed is compared as measured;
    - lists scenarios that started or stopped passing;
    - shows every failing scenario, with what was said and what came out;
    - ends with a JSON summary for tools to read, keyed by stable metric names such as `time_ms` and `llm_p90_ms`.

@@ -23,6 +23,10 @@ const JFK: &str =
 const SCHEMA: u32 = 2;
 const RUNS: usize = 3;
 const RULE_PASSES: usize = 50;
+/// Timings of the speed probe, half before the measurements and half after.
+const PROBE_RUNS: usize = 5;
+/// The probe multiplies two square matrices this wide.
+const PROBE_SIZE: usize = 512;
 const CLOCK: Clock = Clock {
     now: 1_794_355_200,
     offset_min: 330,
@@ -279,6 +283,53 @@ fn checks_problem(checks: &Checks) -> Option<String> {
     }
 }
 
+/// A fixed piece of floating-point arithmetic over a few megabytes, timed
+/// once. Shared runners differ in speed by up to about two times, and the
+/// models' timings follow it, so the report divides them by how much slower
+/// this probe ran than on `main`'s runner.
+fn probe() -> f64 {
+    let n = PROBE_SIZE;
+    let a: Vec<f32> = (0..n * n).map(|i| (i % 7) as f32 * 0.25).collect();
+    let b: Vec<f32> = (0..n * n).map(|i| (i % 5) as f32 * 0.5).collect();
+    let mut c = vec![0f32; n * n];
+    let start = Instant::now();
+    for (i, out) in c.chunks_exact_mut(n).enumerate() {
+        for (k, row) in b.chunks_exact(n).enumerate() {
+            let left = a[i * n + k];
+            for (cell, right) in out.iter_mut().zip(row) {
+                *cell += left * right;
+            }
+        }
+    }
+    std::hint::black_box(&c);
+    ms(start)
+}
+
+fn probes(runs: &mut Vec<f64>) {
+    runs.extend((0..PROBE_RUNS).map(|_| probe()));
+}
+
+/// The processor's name, to tell runners apart in the report.
+fn cpu_name() -> String {
+    let name = if cfg!(target_os = "linux") {
+        fs::read_to_string("/proc/cpuinfo").ok().and_then(|info| {
+            info.lines().find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                (key.trim() == "model name").then(|| value.trim().to_string())
+            })
+        })
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("sysctl")
+            .args(["-n", "machdep.cpu.brand_string"])
+            .output()
+            .ok()
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        env::var("PROCESSOR_IDENTIFIER").ok()
+    };
+    name.unwrap_or_default()
+}
+
 fn rules(scenarios: &[Scenario]) -> (f64, Vec<Value>) {
     let settings = settings();
     let store = Store::memory();
@@ -373,6 +424,8 @@ fn run() -> Result<()> {
     let scenarios: Vec<Scenario> =
         serde_json::from_slice(&fs::read(cases).map_err(|e| e.to_string())?).map_err(|e| format!("{cases}: {e}"))?;
     validate(&scenarios)?;
+    let mut probe_runs = vec![];
+    probes(&mut probe_runs);
     let runtime = env_path("SPEECHIFY_NATIVE_DIR")?;
     let speech = catalog::find(&DEFAULTS.speech_model)?;
     let models_dir = env::var_os("PERF_MODELS_DIR").map_or_else(|| PathBuf::from(".build/models"), PathBuf::from);
@@ -402,6 +455,8 @@ fn run() -> Result<()> {
             })
         })
         .collect();
+    probes(&mut probe_runs);
+    eprintln!("speed probe {:.1} ms", median(&probe_runs));
     let image = format!(
         "{} {}",
         env::var("ImageOS").unwrap_or_default(),
@@ -413,6 +468,11 @@ fn run() -> Result<()> {
         "arch": env::consts::ARCH,
         "cpus": std::thread::available_parallelism().map_or(0, |n| n.get()),
         "image": image.trim(),
+        "machine": {
+            "cpu": cpu_name(),
+            "probe_ms": median(&probe_runs),
+            "probe_runs_ms": probe_runs,
+        },
         "models": {
             "speech": speech.id,
             "cleanup": env::var("PERF_LLM_MODEL").ok().filter(|_| llm.is_some()),
@@ -441,6 +501,17 @@ mod tests {
 
     fn checks(value: Value) -> Checks {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn the_speed_probe_takes_a_measurable_time_and_names_the_processor() {
+        let mut runs = vec![];
+        probes(&mut runs);
+        assert_eq!(runs.len(), PROBE_RUNS);
+        assert!(runs.iter().all(|ms| *ms > 0.0));
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
+            assert!(!cpu_name().is_empty());
+        }
     }
 
     #[test]

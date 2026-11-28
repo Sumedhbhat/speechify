@@ -2,6 +2,7 @@
 
 $comparison
 Timings come from shared GitHub runners: changes within ±$noise are usually noise, so only larger ones are marked (⚠️ worse, 🟢 better).
+$runners
 $missing
 
 ### 1. Transcription

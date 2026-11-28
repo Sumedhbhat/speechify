@@ -71,9 +71,24 @@ def cleanup(platform):
     return rows
 
 
-def change(now, before, kind, floor):
+def speed(now, before):
+    """How many times slower this run's runner was than main's, from the speed probe, or None."""
+    a = (now.get("machine") or {}).get("probe_ms")
+    b = (before.get("machine") or {}).get("probe_ms")
+    return a / b if a and b else None
+
+
+def adjusted(value, kind, factor):
+    """A timing or rate as it would have been on main's runner."""
+    if not factor:
+        return value
+    return value / factor if kind == "time" else value * factor if kind == "rate" else value
+
+
+def change(now, before, kind, floor, factor=None):
     if before is None:
         return "", None
+    now = adjusted(now, kind, factor)
     worse = {"time": now > before, "rate": now < before, "error": now > before, "count": now > before}[kind]
     if kind in ("error", "count"):
         delta = now - before
@@ -107,7 +122,8 @@ def metric_table(section, current, baseline, flags):
             if old and list(old[6:]) != basis:
                 cells.append(f"{show(value)} (main: {old[3](old[2])})")
                 continue
-            text, flag = change(value, old[2] if old else None, kind, floor)
+            factor = speed(current[key], baseline[key]) if key in baseline else None
+            text, flag = change(value, old[2] if old else None, kind, floor, factor)
             if flag == "worse":
                 flags.append(f"{name} on {label}")
             cells.append(show(value) + text)
@@ -223,6 +239,27 @@ def summary(current):
     return out
 
 
+def runners(current, baseline):
+    """One sentence on how fast this run's runners were next to main's."""
+    parts = []
+    for key, label in PLATFORMS:
+        if key not in current or key not in baseline:
+            continue
+        factor = speed(current[key], baseline[key])
+        if factor is None:
+            continue
+        cpu = (current[key].get("machine") or {}).get("cpu") or "unknown"
+        then = (baseline[key].get("machine") or {}).get("cpu") or "unknown"
+        hardware = f"`{cpu}`" if cpu == then else f"`{cpu}`, main had `{then}`"
+        parts.append(f"{label} {factor:.2f}× ({hardware})")
+    if not parts:
+        return ""
+    return (
+        "Runners differ in speed, so each percentage allows for how many times slower this run's runner "
+        f"did a fixed calculation than main's: {'; '.join(parts)}. The values themselves are as measured."
+    )
+
+
 def models(platforms):
     for platform in platforms.values():
         return platform.get("models", {})
@@ -280,6 +317,7 @@ def render(current, baseline_doc, run_url, release, skipped_schema=None, limit=N
         "commit": head_sha[:7] or "this branch",
         "comparison": comparison,
         "noise": f"{NOISE:.0%}",
+        "runners": runners(current, baseline),
         "missing": block("", f"⚠️ No results from {', '.join(missing)}: that job failed or was cancelled.") if missing else "",
         "seconds": next((round(p["transcription"]["audio_s"]) for p in current.values()), 0),
         "transcription": "\n".join(transcription_rows),
