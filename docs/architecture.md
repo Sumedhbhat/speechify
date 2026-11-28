@@ -62,11 +62,37 @@ npx moon query projects                                    # projects and their 
 Dictation touches a microphone, global key state, the clipboard and other people's windows. None of that can run in a headless test. So neither crate touches any of it. The controller asks for what it needs through two traits in `controller/src/app.rs`, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `controller`'s tests turn on.
 
 - **`Platform`** is the operating system: start and stop capture, report the focused app and whether it takes text, read the selection, paste, copy, press Enter, play a chime, mute audio, show the bar, save and load WAV files, and tell the time.
-- **`Engines`** is the loaded models: the everyday recogniser and rewriter, the teacher's larger pair, and a `warm` hook.
+- **`Engines`** is the loaded models, as the services on each hook of the pipeline (`pipeline::Services`): the everyday ones, the teacher's larger ones, and a `warm` hook.
 
 `Controller<P: Platform, E: Engines>` owns the state machine and drives the pipeline. Its tests run whole dictations ("hold, speak, paste") with a fake `Platform` and fake engines, so the behaviour of the app is tested without a screen. The clock is also passed in (`Clock { now, offset_min }`), so nothing in `core` reads the time itself.
 
 This is why the coverage gate can demand every line of `core` and `controller`. The other crates are kept thin on purpose.
+
+## The pipeline: three hooks
+
+A dictation goes through three hooks, in order. Each hook has services added to it, and a service only ever sees what its hook takes in and gives out.
+
+| Hook | In, out | Module | Services |
+| --- | --- | --- | --- |
+| `speech` | speech, speech | `pipeline::speech` | `VoiceGate`: drops what is not speech before any recogniser hears it |
+| `transcribe` | speech, text | `pipeline::transcribe` | `native::Engine` (transcribe.cpp), `transcribe::Remote` (an OpenAI-compatible server) |
+| `cleanup` | text, text | `pipeline::cleanup` | `Rules`, then `Model` (the language model); or `Command` alone, for Command Mode |
+
+The traits are `SpeechService`, `Recognizer` and `CleanupService`. To add a service, implement the trait for its hook and have `Engines` hand it out in `Services`; nothing else changes.
+
+- **speech** services take the recording as it is made, in consecutive stretches, and give back the audio that follows from them. They run in order, each on what the one before gave. One that fails passes its audio on unchanged. Whatever reaches the recogniser, streaming or not, has been through all of them. The saved WAV is the raw recording, so the nightly review sends it through the hook again.
+- **transcribe** has one recogniser. The voice detector (`speech::VoiceDetector`, Silero through `native::Detector`) is its own service next to it: it finds the pauses a recording is cut into pieces at and the speech in each piece. It used to live inside the recogniser.
+- **cleanup** services work on one `cleanup::Text`. Each starts from what the one before made. One that cannot do its job leaves the text as it was and says why in `fallback`, so the model's answer replaces the rules' text only when it passes vetting.
+
+`pipeline::Pipeline` takes one dictation through the hooks while it is spoken. `hear` runs each new stretch of the recording through the speech hook. `listen` recognises what that gave back, piece by piece at its pauses (`pipeline::live`), and cleans up whole sentences in blocks (`pipeline::blocks`). `finish` does the rest when the user stops. `pipeline::run` takes a finished recording through all three at once, as the nightly review, the performance gate and the benchmarks do.
+
+Each trace stage belongs to a hook (`Stage::hook`): `gate` to speech; `piece`, `scan`, `detect`, `feed` and `speech` to transcribe; `model`, `settle` and `cleanup` to cleanup.
+
+### The voice gate
+
+Like Handy, the gate drops what is not speech as it arrives, keeping 450 ms before each stretch of speech and 450 ms after it (1650 ms after it for a streaming model, which settles its words better with more of the pause). It decides every 500 ms of new audio. The detector sees the undecided audio with up to a second of what came before, and the last 450 ms stays undecided, since speech starting just after it would keep it. It uses the low threshold (0.15) so that it errs towards keeping; each piece is still trimmed exactly afterwards. If the detector fails, everything is kept. `speech.voice_gate` turns it off. It runs only with the local speech models, which is where the detector is; a speech server still gets the whole recording.
+
+A long pause still reaches `live` as a pause of about 900 ms, so pieces still end there.
 
 `os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `src-tauri` joins them: `desktop.rs` implements `Platform` with the `os` adapters, and `models.rs` implements `Engines` with the real runtime and Ollama client.
 
@@ -86,11 +112,14 @@ This is why the coverage gate can demand every line of `core` and `controller`. 
 
 | Module | Role |
 | --- | --- |
-| `pipeline` | One dictation from audio to text; `compose` turns words into typed text; `Draft` cleans up long dictations in blocks while they are spoken |
-| `live` | Recognises a recording piece by piece, at pauses, while it is still being made |
+| `pipeline` | The three hooks and `Pipeline`, one dictation through them; `compose` turns words into typed text |
+| `pipeline::speech` | The speech hook: `SpeechService`, the voice gate, `VoiceDetector`, trimming a piece to its speech |
+| `pipeline::transcribe` | The transcribe hook: `Recognizer` trait, remote server client, prompt, phantom-phrase guard |
+| `pipeline::live` | Recognises a recording piece by piece, at pauses, while it is still being made |
+| `pipeline::cleanup` | The cleanup hook: `CleanupService`, `Rules`, `Model`, `Command` |
+| `pipeline::blocks` | Cleans up long dictations in blocks while they are spoken |
 | `format/*` | The deterministic formatter, one file per pass |
 | `llm` | Prompts, the Ollama/OpenAI-compatible client, vetting of answers |
-| `asr` | `Recognizer` trait, remote server client, prompt, phantom-phrase guard |
 | `native` | On-device recognition through the transcribe.cpp library, loaded at run time |
 | `catalog` | Pinned model list, download with resume and checksum |
 | `store` | SQLite: settings, history, dictionary, snippets, notes, examples |
@@ -119,10 +148,10 @@ The app starts a second instance only to talk to the first one: `speechify --tog
 1. The keyboard thread sees the push-to-talk chord held. The OS layer reports modifiers with their side, so a shortcut can be Right Shift alone while plain Shift matches either side. `Tracker` emits `Down(PushToTalk)`. Extra keys are accepted only when they extend the shortcut into another one (Ctrl+Meta into Ctrl+Meta+Space). Ctrl+Meta+Left is somebody else's shortcut. A shortcut made only of modifiers is also how people type capitals, so it goes down only after 150 ms held alone (`SETTLE_MS`), or as Down and Up together when let go cleanly sooner, so double-tap still works. A foreign key within those 150 ms means typing: nothing starts, and the press is spent until its keys are let go. Once settled it is dictation, and later keys are ignored as for any shortcut. The chime, mute and Listening bar come as soon as it settles; a tap let go sooner stays quiet unless its second press locks hands-free. Keys held when the tracker is built or when Settings stops pausing shortcuts (while it records one) are spent too.
 2. The worker feeds the event to `Session::handle`, which returns effects: `Start` and `Mode`.
 3. `Controller::start` asks the `Platform` for the focused window (`Target`: app, process, title) before anything else can take focus, opens the microphone, optionally mutes output, plays the start chime and calls `Engines::warm`, which nudges Ollama so its model is loaded by the time you stop.
-4. The bar shows "listening". Capture sends a loudness value about 20 times a second for the waveform. On every `Tick` while recording, `Controller::listen` asks for the audio recorded since the last piece (`Platform::recorded`) and hands it to `live::Live`. When the voice detector finds a pause of 400 ms or more after at least 3 s of new audio, everything up to the middle of the pause is recognised there and then (see "Recognising while recording" below).
+4. The bar shows "listening". Capture sends a loudness value about 20 times a second for the waveform. On every `Tick` while recording, `Controller::listen` asks for the audio recorded since the last tick (`Platform::recorded`), runs it through the speech hook (`Pipeline::hear`), and hands what that gave back to `live::Live` (`Pipeline::listen`). When the voice detector finds a pause of 400 ms or more after at least 3 s of new audio, everything up to the middle of the pause is recognised there and then (see "Recognising while recording" below).
 5. Key-up of the chord after at least 500 ms gives `Stop`. Under 500 ms it is a tap: the session waits 500 ms for a second press, which locks hands-free, and discards the recording otherwise.
 6. `Controller::process` shows "processing". For Command Mode it first reads the selection by copying it.
-7. `pipeline::run_live` recognises what is left since the last pause (for a short dictation, all of it): it trims silence, builds the glossary from the dictionary, and calls the recogniser. Pieces that come out empty or as phantom phrases are dropped. It sorts the target into a `Category`.
+7. `Pipeline::finish` runs the rest of the recording through the speech hook, then recognises what is left since the last pause (for a short dictation, all of it): it trims silence, builds the glossary from the dictionary, and calls the recogniser. Pieces that come out empty or as phantom phrases are dropped. It sorts the target into a `Category`.
 8. `pipeline::compose` makes the text (see below). Command Mode instead sends the selection and the instruction to the rewriter.
 9. `Controller::deliver` checks `Platform::focus`. If the focus is clearly not a text field, the bar shows a copy card. Otherwise it calls `Platform::paste` with the paste keys for the category and OS. A failed paste also shows the card.
 10. `paste` puts the text on the clipboard (excluded from clipboard history where the OS supports it), waits for modifier keys to be released, sends the paste keys, and restores your previous text clipboard after a delay if nothing else was copied in the meantime.
@@ -171,9 +200,9 @@ Waiting for the whole recording before recognising any of it made the wait after
 - Each piece is normalised, trimmed and checked for phantom phrases on its own. Whisper is given the end of the text so far as its prompt, so it carries on in the same style.
 - A recogniser without a voice detector (a remote server) gets the whole recording at the end, as before; `Live` stops asking for audio once it knows.
 - Recognising in pieces also fixes long recordings: Parakeet given a minute or more at once loses words (half of one 67 s recording in the evaluation).
-- The worker thread never recognises a piece itself. It finds the cut, then hands the piece to a `job::Job` on a thread of its own, holding another handle on the same model (`asr::Shared`, which lets one thread at a time use the model). Later ticks collect the words. Key events therefore never wait for a piece. A cancel drops the job, which sets its stop flag; transcribe.cpp checks it between decoding steps (it cannot stop in the middle of the encoder), and the answer is thrown away. A key-up stops the microphone straight away and then waits only for the piece already under way, since its words are needed, before recognising the rest.
+- The worker thread never recognises a piece itself. It finds the cut, then hands the piece to a `job::Job` on a thread of its own, holding another handle on the same model (`transcribe::Shared`, which lets one thread at a time use the model). Later ticks collect the words. Key events therefore never wait for a piece. A cancel drops the job, which sets its stop flag; transcribe.cpp checks it between decoding steps (it cannot stop in the middle of the encoder), and the answer is thrown away. A key-up stops the microphone straight away and then waits only for the piece already under way, since its words are needed, before recognising the rest.
 
-When the language model is on, `pipeline::Draft` does the same for cleanup: once at least 40 words ending in a full sentence have been recognised, they are cleaned up as a block while the user goes on speaking. The model sees the end of the text cleaned up so far, so it can carry on a numbered list. Blocks are joined (list items on their own lines) and the destination's style is applied once to the whole, so a style that drops the closing full stop does not drop one in the middle. Command Mode is never cleaned up early: the instruction only means something whole.
+When the language model is on, `pipeline::blocks` does the same for cleanup: once at least 40 words ending in a full sentence have been recognised, they are cleaned up as a block while the user goes on speaking. The model sees the end of the text cleaned up so far, so it can carry on a numbered list. Blocks are joined (list items on their own lines) and the destination's style is applied once to the whole, so a style that drops the closing full stop does not drop one in the middle. Command Mode is never cleaned up early: the instruction only means something whole.
 
 The model is asked on a thread of its own too. A cancel forgets the block. A key-up waits for its answer, which it would need anyway. When the worker stops, `Models` waits (up to `RELEASE_WAIT`, and the exit path a little longer) for a piece still under way to release the model, so that the model is freed before the process exits (Metal checks at exit that nothing is left on the GPU).
 
@@ -181,7 +210,7 @@ The model is asked on a thread of its own too. A cancel forgets the block. A key
 
 Dictation always uses Parakeet Unified (`catalog::dictation()`), a model trained to recognise speech as it arrives rather than a finished recording (`streaming: true`). It is the only dictation model in the catalog and there is no setting to choose another. The nightly review always uses Whisper large-v3 (`catalog::teacher()`), the catalog's only other model. A remote speech server, when set, still replaces the local dictation model.
 
-`Live` notices a streaming recogniser (`Recognizer::streams`) on its first tick and then does not look for pauses at all. Every 480 ms of new audio goes to the model through transcribe.cpp's stream API (`transcribe_stream_begin`, `_feed`, `_finalize`), on a job thread like a piece. The model reports the text it has settled on, which later audio cannot change. Each settled sentence, once the next one has begun, becomes a piece, so `Draft` cleans up blocks exactly as before. On key-up only the audio since the last feed is left: it is fed, the stream is finalised (which flushes the model's one-second lookahead), and the final text is used.
+`Live` notices a streaming recogniser (`Recognizer::streams`) on its first tick and then does not look for pauses at all. Every 480 ms of new audio goes to the model through transcribe.cpp's stream API (`transcribe_stream_begin`, `_feed`, `_finalize`), on a job thread like a piece. The model reports the text it has settled on, which later audio cannot change. Each settled sentence, once the next one has begun, becomes a piece, so `blocks` cleans up blocks exactly as before. On key-up only the audio since the last feed is left: it is fed, the stream is finalised (which flushes the model's one-second lookahead), and the final text is used.
 
 - The finalised text is the model's last word. If it no longer begins with the sentences handed out while recording, the transcript is marked `revised` and the whole dictation is cleaned up again, as after a "scratch that".
 - If feeding fails, or ending the stream does, the whole recording is recognised again at the end with the same model (streaming models also work on a finished recording).
@@ -208,7 +237,7 @@ Streaming took 2.6 to 3.5 s of CPU per second of audio, so on this CPU it cannot
 
 The device setting is "auto", "cpu", "vulkan", "metal" or "cuda". With "auto" the runtime picks its preferred device. If that turns out to be a virtual-machine Metal device ("paravirtual"), which produces garbage, the model is reloaded on the CPU. The runtime registers its backends once per process, so switching from CPU to a graphics device needs a restart of the app; the error says so.
 
-`Recognizer` is the trait the pipeline sees. `native::Engine` and `asr::Remote` (an OpenAI-compatible `/audio/transcriptions` server) implement it.
+`Recognizer` is the trait the pipeline sees. `native::Engine` and `transcribe::Remote` (an OpenAI-compatible `/audio/transcriptions` server) implement it.
 
 ## The teacher loop
 
@@ -219,7 +248,7 @@ Otherwise `Engines::teacher` loads the larger speech model on the same device as
 ```
 for each dictation, oldest first
   stop if the user wants to dictate
-  load WAV ─▶ teacher transcribes ─▶ WER against the everyday transcript
+  load WAV ─▶ speech hook ─▶ teacher transcribes ─▶ WER against the everyday transcript
            ─▶ compose(teacher words, rewrite always on) = the ideal text
            ─▶ save_review
   corrections(everyday raw, teacher raw) ─▶ suggest(); at learn_after, accept into the dictionary

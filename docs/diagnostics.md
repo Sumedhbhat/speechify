@@ -42,6 +42,7 @@ Work spans, which can run alongside the steps or before the release:
 | `detect` | Finding the speech in a piece before it is recognised |
 | `feed` | Giving a streaming model more audio |
 | `model` | One language model request |
+| `gate` | The speech hook over the whole recording, summed over every stretch it took |
 
 Dictations that never reach History keep their trace too, in the `attempts` table: `ending` is `silent` (no speech heard), `nothing` (speech that came to nothing, such as fillers), `failed` (with the error shown in `error`) or `cancelled`. Each row also has `created_at`, `offset_min` and `duration_ms` (the recording's length), and no text. A model request whose answer came to nothing is still in the trace. These rows follow the History retention setting: kept, deleted after a day, or never stored. Deleting all history deletes them as well.
 

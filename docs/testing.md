@@ -49,7 +49,7 @@ npx vitest                                 # watch mode
 
 You need `cargo-llvm-cov` 0.9.1 (`cargo install cargo-llvm-cov --version 0.9.1 --locked`) and the `llvm-tools-preview` component, which `rust-toolchain.toml` already lists.
 
-A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `core/src/pipeline.rs`.
+A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `core/src/pipeline/mod.rs`.
 
 ## CI
 
@@ -71,10 +71,11 @@ On pull requests and on pushes to `main`, `ci.yml` also measures performance, bu
 The jobs run in this order:
 
 1. **Test (ubuntu-24.04, macos-15, windows-2025)** also builds the `perf` binary (`perf/src/main.rs`, `moon run perf:release`) in release mode and uploads it.
-2. **Measure (linux, macos, windows)** starts as soon as the Test job of its own platform passes, without waiting for the other platforms. Each platform is its own pair of jobs (`test-linux` then `measure-linux`, and so on) rather than one matrix, because a matrix job waits for every entry of the matrix before the next job starts. The pairs share their steps through YAML anchors. Each Measure job takes the binary built on its own platform and runs `perf/run.sh`, which measures three things:
-   - **Transcription**: speech to raw text on `jfk.wav` with the default speech model. It reports the load time, the median time to text over 3 warm runs, the speed relative to real time, and the share of words wrong.
-   - **Cleanup**: raw text to the typed text. It reports the rule formatter's time over every scenario, and the language model's typical and slowest call times. It also counts how many of the model's answers the app rejected, using the rules instead.
-   - **Scenarios**: each case in `perf/scenarios.json` runs through the rules alone and through the default language model, with the real system prompt (`core/src/prompts/cleanup.txt`), vetting and fallback. Results are grouped by `kind`: corrections, repetition, lists, paragraphs, fillers, formatting, and keep as said.
+2. **Measure (linux, macos, windows)** starts as soon as the Test job of its own platform passes, without waiting for the other platforms. Each platform is its own pair of jobs (`test-linux` then `measure-linux`, and so on) rather than one matrix, because a matrix job waits for every entry of the matrix before the next job starts. The pairs share their steps through YAML anchors. Each Measure job takes the binary built on its own platform and runs `perf/run.sh`, which measures each hook of the pipeline on its own, under the hook's name, and then the scenarios:
+   - **speech**: the voice gate over `jfk.wav` with 3 s of room noise before and after it. It reports the median time over 3 runs, the speed relative to real time, how much audio the gate kept, and the share of words wrong when that audio is recognised.
+   - **transcribe**: speech to raw text on `jfk.wav` with the default speech model and nothing on the speech hook, so a change to the gate does not move these numbers. It reports the load time, the median time to text over 3 warm runs, the speed relative to real time, and the share of words wrong.
+   - **cleanup**: raw text to the typed text, by service. For `rules` it reports the time over every scenario; for `model`, the language model's typical and slowest call times. It also counts how many of the model's answers the app rejected, using the rules instead.
+   - **Scenarios**: each case in `perf/scenarios.json` runs through the `rules` service alone and through the `model` service with the default language model, with the real system prompt (`core/src/prompts/cleanup.txt`), vetting and fallback. Results are grouped by `kind`: corrections, repetition, lists, paragraphs, fillers, formatting, and keep as said.
 
    The language model runs under Ollama `v0.40.19`, which `perf/fetch-ollama.py` pins by SHA-256, and is called through Ollama's own `/api/chat` with thinking off, the way the app calls it by default. `perf/run.sh` starts an Ollama of its own on port 8089 (`PERF_LLM_PORT`) with its models in `.build/llm/models`, one request at a time and a 4096-token context. The model runs on the CPU on every platform, as the gate always has: on Linux and Windows the fetch keeps only Ollama's CPU libraries, leaving out the CUDA and Vulkan ones, and after the pull `perf/run.sh` re-creates the tag through `/api/create` with `num_gpu` 0, the same name and weights with no layers on a GPU. Ollama has no server-wide switch for this, and a runner's virtual GPU can be several times slower than its CPU, which would make the numbers jump between runs. The digest is read before the re-create. CI uploads the server log on every run, so it shows which backend ran. CI gives each request 180 seconds instead of the app's 6, and sends short dictations to the model too, so the prompt is judged on its answers rather than on how fast the runner is.
 3. **Performance report** waits for every Measure job and runs `.github/actions/performance-report` with one input, `target`:
@@ -85,7 +86,7 @@ The jobs run in this order:
    - compares every number with that nightly release and marks changes beyond ±15% (and beyond a small absolute floor);
    - lists scenarios that started or stopped passing;
    - shows every failing scenario, with what was said and what came out;
-   - ends with a JSON summary for tools to read, keyed by stable metric names such as `time_ms` and `llm_p90_ms`.
+   - ends with a JSON summary for tools to read, keyed by hook, then by stable metric names such as `time_ms` and `model_p90_ms`.
 
    The comment shows at most 40 failing rows, with long text shortened, so it stays under GitHub's size limit. The run's job summary has everything.
 
@@ -99,8 +100,8 @@ None of this fails a pull request over a slower number or a worse scenario. The 
 
 `core/defaults.json` holds the models the app starts with and the ones CI measures:
 
-- `speech_model`: the one speech model dictation uses (Parakeet Unified, a streaming model), and the one Transcription measures. There is no setting for it.
-- `cleanup_model`: the Ollama tag for cleanup, which Cleanup and Scenarios use.
+- `speech_model`: the one speech model dictation uses (Parakeet Unified, a streaming model), and the one the transcribe hook is measured with. There is no setting for it.
+- `cleanup_model`: the Ollama tag for cleanup, which the cleanup hook's `model` service and the scenarios use.
 - `teacher_speech_model`: the nightly review's speech model (Whisper large-v3). There is no setting for it either.
 - `teacher_cleanup_model`: the nightly review's cleanup model.
 

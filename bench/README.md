@@ -229,7 +229,7 @@ Use fresh output JSON paths for the revised `format`, `quiet-probe` and
 `latency` joins consecutive clips (350 ms apart) into recordings of about
 SECONDS each and measures how long the user waits after the recording ends.
 `whole` sleeps for the recording, then recognises it in one go, as the app
-did before `live::Live`. `live` plays it in real time and lets `Live`
+did before `pipeline::live::Live`. `live` plays it in real time and lets `Live`
 recognise pieces on 100 ms ticks, as the controller does. `pieces` does the
 same without real time, as if recognition always kept up: use it to tune
 where pieces end (`LIVE_PAUSE_MS`, `LIVE_MIN_PIECE_MS`, `LIVE_SETTLED_MS`,
