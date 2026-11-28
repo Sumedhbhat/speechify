@@ -127,7 +127,12 @@ def model_digest(dest, tag):
     name, _, version = tag.partition(":")
     if "/" not in name:
         name = f"library/{name}"
-    path = dest / "models" / "manifests" / "registry.ollama.ai" / name / (version or "latest")
+    # Ollama keeps manifests in one of two layouts, and moves them to the second when a model is re-created.
+    paths = [
+        dest / "models" / "manifests" / "registry.ollama.ai" / name / (version or "latest"),
+        dest / "models" / "manifests-v2" / "ollama.com" / name / (version or "latest"),
+    ]
+    path = next((candidate for candidate in paths if candidate.exists()), paths[0])
     layers = json.loads(path.read_text(encoding="utf-8"))["layers"]
     layer = next((item for item in layers if item["mediaType"] == "application/vnd.ollama.image.model"), None)
     if layer is None:

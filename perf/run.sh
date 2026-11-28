@@ -68,6 +68,14 @@ if [ "$pulled" != true ]; then
 fi
 PERF_LLM_DIGEST="$("$python" "$(dirname "$0")/fetch-ollama.py" digest "$llm_dir")"
 export PERF_LLM_DIGEST
+# Run the model on the CPU, as the gate always did. Ollama has no server-wide switch, so
+# re-create the tag with no layers on the GPU: same name, same weights, one extra setting.
+# A runner whose virtual GPU is slower than its CPU would otherwise make the numbers jump.
+if ! curl -sSf "$url/api/create" \
+  -d "{\"model\": \"$PERF_LLM_MODEL\", \"from\": \"$PERF_LLM_MODEL\", \"parameters\": {\"num_gpu\": 0}, \"stream\": false}" > /dev/null; then
+  echo "Could not pin $PERF_LLM_MODEL to the CPU" >&2
+  exit 1
+fi
 echo "Measuring $PERF_LLM_MODEL ($PERF_LLM_DIGEST)" >&2
 
 mkdir -p "$(dirname "$output")"
