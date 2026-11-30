@@ -100,9 +100,11 @@ jobs:
       - name: Fetch the speech runtime the app bundles
         if: steps.plan.outputs.fixtures != 'true' && steps.plan.outputs.native == 'true'
         run: ${{ matrix.python }} scripts/fetch-native.py
-      - name: Check the project graph matches Cargo
+      - name: Check the project graph and the boundary probes
         if: runner.os == 'Linux' && steps.plan.outputs.lint == 'true'
-        run: node tools/ci/check-graph.mjs
+        run: |
+          node tools/ci/check-graph.mjs
+          node --test tools/ci/architecture.test.mjs
       - name: Formatting and lints
         if: runner.os == 'Linux' && steps.plan.outputs.lint == 'true'
         run: npx moon run ${{ steps.plan.outputs.lint_tasks }}
@@ -300,7 +302,7 @@ jobs:
         run: |
           cargo install cargo-llvm-cov --version 0.9.1 --locked
           npm ci
-      - name: Require full coverage of the engine, the controller and the interface
+      - name: Require full coverage of the engine, the application and the interface
         if: needs.test-linux.outputs.coverage == 'true'
         run: npx moon run ${{ needs.test-linux.outputs.coverage_tasks }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -9,9 +9,9 @@ import type {
   Status,
   TeacherStatus,
   Update,
-} from "../src/api";
-import type { Api, Deps, Events } from "../src/deps";
-import { createSettingsStore } from "../src/settings";
+} from "../src/shared/api";
+import type { Api, Deps, Events } from "../src/shared/deps";
+import { createSettingsStore } from "../src/shared/settings";
 
 export type FakeApi = { [K in keyof Api]: Mock<Api[K]> };
 

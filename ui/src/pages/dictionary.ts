@@ -1,9 +1,18 @@
 // Dictionary: words to recognise, corrections, and suggested corrections.
 
-import type { Suggestion, Word } from "../api";
-import type { Deps, Page } from "../deps";
-import { plural } from "../format";
-import { emptyState, errorText, h, iconButton, nextId, pageHeader, section, toast } from "../ui";
+import type { Suggestion, Word } from "../shared/api";
+import type { Deps, Page } from "../shared/deps";
+import { plural } from "../shared/format";
+import {
+  emptyState,
+  errorText,
+  h,
+  iconButton,
+  nextId,
+  pageHeader,
+  section,
+  toast,
+} from "../shared/ui";
 
 const SOURCES: Record<string, string> = {
   manual: "Added by you",

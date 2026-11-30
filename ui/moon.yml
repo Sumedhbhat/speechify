@@ -1,10 +1,10 @@
 language: typescript
 layer: library
-tags: ["ui"]
+tags: ["layer/presentation", "scope/desktop"]
 
 tasks:
   lint:
-    command: "npm run format:check"
+    script: "npm run format:check && node tools/ci/check-boundaries.mjs ui"
     inputs:
       - "**/*"
       - "group://npm"

@@ -1,10 +1,25 @@
 // Dictation history on the home page: search, day groups, row actions, edit.
 
-import type { Dictation } from "../api";
-import type { Deps } from "../deps";
-import { categoryLabel, dayKey, dayLabel, OUTCOME_LABELS, timeOfDay, todayKey } from "../format";
-import { modelLine, seconds, stepsLine, wait, waitLine } from "../timing";
-import { confirmButton, debounce, emptyState, errorText, h, iconButton, toast } from "../ui";
+import type { Dictation } from "../../shared/api";
+import type { Deps } from "../../shared/deps";
+import {
+  categoryLabel,
+  dayKey,
+  dayLabel,
+  OUTCOME_LABELS,
+  timeOfDay,
+  todayKey,
+} from "../../shared/format";
+import { modelLine, seconds, stepsLine, wait, waitLine } from "./timing";
+import {
+  confirmButton,
+  debounce,
+  emptyState,
+  errorText,
+  h,
+  iconButton,
+  toast,
+} from "../../shared/ui";
 
 const PAGE = 50;
 

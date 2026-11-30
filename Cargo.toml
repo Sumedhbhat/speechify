@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["core", "controller", "os", "src-tauri", "bench", "perf"]
-default-members = ["core", "controller", "os", "src-tauri"]
+members = ["core", "application", "os", "desktop", "bench", "perf"]
+default-members = ["core", "application", "os", "desktop"]
 
 [workspace.package]
 version = "0.1.0"

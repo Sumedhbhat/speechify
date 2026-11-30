@@ -1,6 +1,6 @@
 [package]
-name = "speechify-controller"
-description = "The dictation state machine: shortcuts, sessions, the controller, the bar's click areas and history statistics"
+name = "speechify-application"
+description = "The use cases behind the desktop: dictation, review, history, vocabulary, settings and models, reached through the platform and engine contracts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

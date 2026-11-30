@@ -2,14 +2,16 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
 mod commands;
-mod desktop;
 mod diagnostics;
 mod models;
+mod platform;
 mod shell;
+mod startup;
 mod updates;
 mod worker;
 
-use speechify_controller::session::Event;
+use speechify_application::app::Bar;
+use speechify_application::session::Event;
 use std::sync::Arc;
 use tauri::{Manager, RunEvent, WindowEvent};
 
@@ -25,13 +27,7 @@ fn main() {
         return;
     }
     let args: Vec<String> = std::env::args().collect();
-    // A short-lived child run by the first start to list compute devices.
-    // Registering GPU backends runs driver code that can crash; doing it here
-    // keeps a broken driver from taking down the app itself.
-    if let Some(at) = args.iter().position(|arg| arg == "--probe-devices") {
-        let dir = std::path::PathBuf::from(args.get(at + 1).cloned().unwrap_or_default());
-        let devices = speechify_core::native::devices(&dir).unwrap_or_default();
-        println!("{}", serde_json::to_string(&devices).unwrap_or_else(|_| "[]".into()));
+    if startup::answer_probe(&args) {
         return;
     }
     let toggle = args.iter().any(|arg| arg == "--toggle");
@@ -121,7 +117,7 @@ fn main() {
             shell::track_bar(app.handle());
             #[cfg(target_os = "macos")]
             shell::bar_never_activates(app.handle());
-            shell::place_bar(app.handle(), &speechify_controller::app::Bar::Idle);
+            shell::place_bar(app.handle(), &Bar::Idle);
             if toggle {
                 shared.send(worker::Msg::StartupToggle);
             }

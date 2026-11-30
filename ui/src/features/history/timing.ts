@@ -1,5 +1,5 @@
-import type { Dictation, Span, Stage } from "./api";
-import { formatNumber } from "./format";
+import type { Dictation, Span, Stage } from "../../shared/api";
+import { formatNumber } from "../../shared/format";
 
 export interface Wait {
   speech: number;

@@ -1,6 +1,6 @@
 language: rust
 layer: library
-tags: ["app"]
+tags: ["layer/platform", "scope/desktop"]
 
 tasks:
   lint:

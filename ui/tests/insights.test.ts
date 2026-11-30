@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendar, histogram, shareList } from "../src/charts";
+import { calendar, histogram, shareList } from "../src/shared/charts";
 import { createInsightsPage } from "../src/pages/insights";
 import { byText, insights, makeDeps } from "./fakes";
 

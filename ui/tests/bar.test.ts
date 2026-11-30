@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { createBar } from "../src/bar-view";
+import { createBar } from "../src/features/bar";
 import { fakeApi, fakeEvents, settle } from "./fakes";
 
 let api: ReturnType<typeof fakeApi>;

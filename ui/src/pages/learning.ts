@@ -1,10 +1,10 @@
 // Learning: the nightly teacher that re-checks dictations with bigger models.
 
-import type { TeacherReport, TeacherStatus } from "../api";
-import { number, select, text, toggle } from "../controls";
-import type { Deps, Page } from "../deps";
-import { dateTime, hourLabel, percent, plural } from "../format";
-import { emptyState, errorText, h, pageHeader, section, toast } from "../ui";
+import type { TeacherReport, TeacherStatus } from "../shared/api";
+import { number, select, text, toggle } from "../shared/controls";
+import type { Deps, Page } from "../shared/deps";
+import { dateTime, hourLabel, percent, plural } from "../shared/format";
+import { emptyState, errorText, h, pageHeader, section, toast } from "../shared/ui";
 
 function report(last: TeacherReport): HTMLElement {
   const item = (label: string, value: string) =>

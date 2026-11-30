@@ -28,7 +28,7 @@ macOS remembers Accessibility access together with the app's *designated require
 
 What it does not change: the certificate is not from Apple, so Gatekeeper still asks people to allow the app (System Settings › Privacy & Security › Open Anyway) the first time they open a downloaded `.dmg`, as it did with ad-hoc signing. Updates installed by the app are not quarantined and open without that prompt. Moving to an Apple Developer ID with notarization later would remove the first-open prompt, and would ask everyone to allow Accessibility one more time.
 
-Updates come from a feed on the `updates` release (a prerelease, so it is never shown as the latest download): `stable.json` for stable builds and `nightly.json` for nightlies. The publish job rewrites its channel's feed only after the versioned release exists. Each feed names one `.app.tar.gz`; the app checks it against the public key in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) before replacing itself, then restarts. Nightlies compare by run number (`0.1.0-nightly.1000` is newer than `0.1.0-nightly.999`), and a stable `0.1.0` is newer than any `0.1.0-nightly.N`.
+Updates come from a feed on the `updates` release (a prerelease, so it is never shown as the latest download): `stable.json` for stable builds and `nightly.json` for nightlies. The publish job rewrites its channel's feed only after the versioned release exists. Each feed names one `.app.tar.gz`; the app checks it against the public key in `desktop/tauri.conf.json` (`plugins.updater.pubkey`) before replacing itself, then restarts. Nightlies compare by run number (`0.1.0-nightly.1000` is newer than `0.1.0-nightly.999`), and a stable `0.1.0` is newer than any `0.1.0-nightly.N`.
 
 ### Secrets
 

@@ -1,11 +1,11 @@
 language: rust
 layer: application
-tags: ["app"]
-dependsOn: ["core", "controller", "os", "ui"]
+tags: ["layer/host", "scope/desktop"]
+dependsOn: ["application", "core", "os", "ui"]
 
 tasks:
   lint:
-    script: "cargo fmt -p speechify --check && cargo clippy -p speechify --all-targets --locked -- -D warnings"
+    script: "node tools/ci/check-boundaries.mjs desktop && cargo fmt -p speechify --check && cargo clippy -p speechify --all-targets --locked -- -D warnings"
     deps: ["ui:build"]
     inputs:
       - "**/*"

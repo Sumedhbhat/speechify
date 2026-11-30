@@ -21,7 +21,7 @@ Windows and macOS need the usual toolchains (MSVC build tools and WebView2 on Wi
 ## Build and run from source
 
 ```
-python3 scripts/fetch-native.py      # speech runtime into src-tauri/resources/native
+python3 scripts/fetch-native.py      # speech runtime into desktop/resources/native
 npm ci
 npm run tauri -- dev                 # Vite dev server plus the app
 ```
@@ -71,12 +71,12 @@ npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --bu
 npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --bundles nsis -- --locked   # Windows
 ```
 
-Output lands in `target/release/bundle/`. The Linux package depends on `libasound2t64`. On macOS, `scripts/macos-package.sh` signs the `.app` with `src-tauri/Entitlements.plist`, wraps it in a `.dmg` and writes the in-app update archive (see [releases.md](releases.md#macos-signing-and-updates)). Without the signing secrets it signs ad hoc, which is fine for trying a build but loses Accessibility access whenever you install another build. Nothing is signed by Apple or Microsoft, so Windows and macOS will warn about an unidentified publisher.
+Output lands in `target/release/bundle/`. The Linux package depends on `libasound2t64`. On macOS, `scripts/macos-package.sh` signs the `.app` with `desktop/Entitlements.plist`, wraps it in a `.dmg` and writes the in-app update archive (see [releases.md](releases.md#macos-signing-and-updates)). Without the signing secrets it signs ad hoc, which is fine for trying a build but loses Accessibility access whenever you install another build. Nothing is signed by Apple or Microsoft, so Windows and macOS will warn about an unidentified publisher.
 
 ## Where things are
 
-- Cargo workspace root: `Cargo.toml` (members `core`, `controller`, `os`, `src-tauri`, `bench`, `perf`). The version lives only here.
+- Cargo workspace root: `Cargo.toml` (members `core`, `application`, `os`, `desktop`, `bench`, `perf`). The version lives only here.
 - moon workspace: `.moon/workspace.yml` lists the projects, `.moon/tasks/all.yml` holds the shared file groups, and each project directory has a `moon.yml`. `npx moon run :lint :test :build` runs every check; see [architecture.md](architecture.md#projects-and-their-gates).
-- Tauri config: `src-tauri/tauri.conf.json`. Windows are `main` (`ui/index.html`) and `bar` (`ui/bar.html`); the built interface is `ui/dist`.
+- Tauri config: `desktop/tauri.conf.json`. Windows are `main` (`ui/index.html`) and `bar` (`ui/bar.html`); the built interface is `ui/dist`.
 - The bundled runtime is listed under `bundle.resources` as `resources/native/**/*`.
 - Dependencies are pinned to exact versions in the manifests and locked in `Cargo.lock` and `package-lock.json`. Use `--locked` and `npm ci`.

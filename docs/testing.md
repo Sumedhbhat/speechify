@@ -7,8 +7,8 @@ bash scripts/fetch-test-fixtures.sh   # speech runtime + two test models (46 MB 
 source .build/test-env.sh
 cargo test --workspace --locked       # Rust tests
 npm test                              # interface tests (Vitest, jsdom)
-bash scripts/coverage.sh              # the coverage gate: core, controller and ui
-bash scripts/coverage.sh controller   # one part of it
+bash scripts/coverage.sh              # the coverage gate: core, application and ui
+bash scripts/coverage.sh application  # one part of it
 npx moon run :lint :test :build --affected --downstream deep   # only what your uncommitted changes reach
 ```
 
@@ -22,7 +22,7 @@ Useful narrower runs:
 
 ```
 cargo test -p speechify-core format        # the formatter
-cargo test -p speechify-controller session
+cargo test -p speechify-application session
 npx vitest run --root ui tests/format.test.ts
 npx vitest                                 # watch mode
 ```
@@ -30,9 +30,10 @@ npx vitest                                 # watch mode
 ## What is tested, and how
 
 - **`core/`**: unit tests sit beside the code. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`core/src/testing.rs`). The SQLite store runs in memory.
-- **`controller/`**: `session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `app.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature.
+- **`application/`**: `session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `app.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature. The interface's operations (`library.rs`, `history.rs`, `review.rs`, `models.rs`, `preview.rs`) run against a database in a scratch folder, and the language model server and download progress against `core`'s local test server and a fake fetch.
+- **`tools/ci/`**: `architecture.test.mjs` (Node's built-in test runner) runs the graph and boundary checks on the real tree and on broken copies of it, including a scratch copy of the moon workspace, so each check is shown to reject what it should and accept what is allowed.
 - **`ui/`**: Vitest with jsdom. `ui/tests/fakes.ts` provides a fake `api` and fake events, so each page and the bar are tested as DOM without Tauri.
-- **`os/` and `src-tauri/`**: compiled and linted, not run in tests. They drive real devices and windows. Their logic is kept small on purpose. Only pure helpers (such as the key-name mapping in `os/src/keys.rs`) have tests.
+- **`os/` and `desktop/`**: compiled and linted, not run in tests. They drive real devices and windows. Their logic is kept small on purpose. Only pure helpers (such as the key-name mapping in `os/src/keys.rs`) have tests.
 
 ## The coverage gate
 
@@ -41,9 +42,9 @@ npx vitest                                 # watch mode
 | Part | Measured by | Requirement |
 | --- | --- | --- |
 | `core/` | `cargo llvm-cov` | Every line run by a test. The script parses the LCOV file and fails listing any line with zero hits |
-| `controller/` | `cargo llvm-cov` | The same, counting only `controller/` lines |
-| `ui/src/` (TypeScript) | Vitest with V8 coverage | 100% of lines, functions, branches and statements (`ui/vitest.config.ts`). `main.ts`, `bar.ts`, `api.ts` and `env.d.ts` are excluded: they only wire real dependencies |
-| `os/`, `src-tauri/` | not measured | compiled and linted only |
+| `application/` | `cargo llvm-cov` | The same, counting only `application/` lines |
+| `ui/src/` (TypeScript) | Vitest with V8 coverage | 100% of lines, functions, branches and statements (`ui/vitest.config.ts`). `main.ts`, `bar.ts`, `shared/api.ts` and `env.d.ts` are excluded: they only wire real dependencies |
+| `os/`, `desktop/` | not measured | compiled and linted only |
 
 `core/src/testing.rs` is excluded from the Rust measurement. Reports are written to `coverage/`.
 
@@ -57,8 +58,8 @@ A habit the code follows: a line that can only run when a test is about to fail 
 
 moon decides what each run checks. The first step of every Test job, `tools/ci/plan.mjs`, runs `moon query affected <base>:HEAD --downstream deep` to find which tasks the pull request reaches, and writes the list and the reason for each task to the job summary. Every later step runs only those tasks, with `npx moon run`. Pushes to `main` and release branches run every task. A pull request that only edits `docs/` or top-level Markdown runs none; one that changes `.moon/`, `tools/ci/` or `ci.yml` runs all of them. See [architecture.md](architecture.md#projects-and-their-gates) for which change reaches which task.
 
-- **Test (ubuntu-24.04, macos-15, windows-2025)**: plans, fetches the runtime and test models only if `core:test` will run, then runs the affected `test` and `build` tasks. On Linux only, it first runs `tools/ci/check-graph.mjs`, which fails if a `dependsOn` in a `moon.yml` no longer matches the crate's path dependencies in `Cargo.toml`, then the affected `lint` and `test-report` tasks: `cargo fmt` and `cargo clippy -D warnings` per crate, Prettier for `ui`, and the report's Python tests. A pull request that changes nothing in a project, such as one that only edits `docs/`, passes without building anything.
-- **Tauri full coverage gate**: runs only after every Test job passed, then runs the affected `coverage` tasks (`scripts/coverage.sh core`, `controller`, and the `ui` Vitest run) and uploads `coverage/` for 14 days.
+- **Test (ubuntu-24.04, macos-15, windows-2025)**: plans, fetches the runtime and test models only if `core:test` will run, then runs the affected `test` and `build` tasks. On Linux only, it first runs `tools/ci/check-graph.mjs`, which fails if a project leaves its layer, tags or allowed edges or a `dependsOn` in a `moon.yml` no longer matches the crate's local dependencies in `Cargo.toml`, and `tools/ci/architecture.test.mjs`, the boundary probes. Then come the affected `lint` and `test-report` tasks: `cargo fmt` and `cargo clippy -D warnings` per crate, the desktop's engine boundary, Prettier and the import direction for `ui`, and the report's Python tests. A pull request that changes nothing in a project, such as one that only edits `docs/`, passes without building anything.
+- **Tauri full coverage gate**: runs only after every Test job passed, then runs the affected `coverage` tasks (`scripts/coverage.sh core`, `application`, and the `ui` Vitest run) and uploads `coverage/` for 14 days.
 
 These three job names are required checks, so they always run; a job with nothing to do passes.
 
@@ -68,7 +69,7 @@ A new pull request run cancels the one it supersedes. Release runs always finish
 
 ## Performance and cleanup scenarios
 
-On pull requests and on pushes to `main`, `ci.yml` also measures performance, but only when the moon task `perf:measure` is affected. That happens when `core/` or `perf/` changes, or the toolchain, the speech runtime pin, the report action, or the CI and moon setup. A change to the interface, the desktop shell, the controller, `os/`, `bench/` or the docs does not run it, and neither does a `Cargo.lock`-only bump. On `main` the comparison is with the commit the newest nightly's `performance.json` was measured at, so a cancelled or failed measurement is made up on the next merge. If that file or commit can't be found, the gate runs. Release branches never run it. The Test job's summary says why the gate ran or why it was skipped. When it is skipped there are no Measure jobs and no comment. The nightly release then gets the previous nightly's `performance.json`, copied unchanged, so it still names the commit it was measured at.
+On pull requests and on pushes to `main`, `ci.yml` also measures performance, but only when the moon task `perf:measure` is affected. That happens when `core/` or `perf/` changes, or the toolchain, the speech runtime pin, the report action, or the CI and moon setup. A change to the interface, the desktop shell, `application/`, `os/`, `bench/` or the docs does not run it, and neither does a `Cargo.lock`-only bump. On `main` the comparison is with the commit the newest nightly's `performance.json` was measured at, so a cancelled or failed measurement is made up on the next merge. If that file or commit can't be found, the gate runs. Release branches never run it. The Test job's summary says why the gate ran or why it was skipped. When it is skipped there are no Measure jobs and no comment. The nightly release then gets the previous nightly's `performance.json`, copied unchanged, so it still names the commit it was measured at.
 
 The jobs run in this order:
 

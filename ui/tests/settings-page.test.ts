@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TAP_MS } from "../src/controls";
+import { TAP_MS } from "../src/shared/controls";
 import { createSettingsPage } from "../src/pages/settings";
 import { byLabel, byText, change, makeDeps, settle, status } from "./fakes";
 

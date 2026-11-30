@@ -1,9 +1,9 @@
 // Notes: a scratchpad to dictate into. Saves itself as you type.
 
-import type { Note } from "../api";
-import type { Deps, Page } from "../deps";
-import { dateTime } from "../format";
-import { confirmButton, debounce, emptyState, errorText, h, iconButton, toast } from "../ui";
+import type { Note } from "../shared/api";
+import type { Deps, Page } from "../shared/deps";
+import { dateTime } from "../shared/format";
+import { confirmButton, debounce, emptyState, errorText, h, iconButton, toast } from "../shared/ui";
 
 const SAVE_MS = 600;
 

@@ -1,19 +1,19 @@
 //! The threads behind the window: one polls the keyboard, one runs dictation.
 
-use crate::desktop::Desktop;
-use crate::models::{Models, SpeechStatus};
-use speechify_controller::app::Controller;
-use speechify_controller::hotkey::{Edge, Key, Tracker};
-use speechify_controller::session::Event;
-use speechify_core::store::Store;
+use crate::models::SpeechStatus;
+use speechify_application::app::Bar;
+use speechify_application::hotkey::{Bind, Edge, Key, Tracker};
+use speechify_application::library::Library;
+use speechify_application::models::Downloads;
+use speechify_application::session::Event;
 use speechify_os::keys::Keyboard;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 pub enum Msg {
     Input(Event),
@@ -39,7 +39,7 @@ struct Queued {
 pub struct Shared {
     tx: Mutex<Sender<Queued>>,
     /// The UI's own database connection (the worker has another).
-    db: Mutex<Store>,
+    pub library: Library,
     tracker: Mutex<Option<Tracker>>,
     binding_revision: AtomicUsize,
     /// Settings is recording a new shortcut: the keys are for it, not for
@@ -55,9 +55,7 @@ pub struct Shared {
     stopped: (Mutex<bool>, Condvar),
     /// Number of queued input messages, so a running review yields.
     wanted: AtomicUsize,
-    /// Cancel flags for model downloads in progress.
-    pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
-    pub data_dir: PathBuf,
+    pub downloads: Downloads,
     pub runtime_dir: PathBuf,
     pub keyboard_available: AtomicBool,
 }
@@ -141,18 +139,6 @@ impl Shared {
         crate::diagnostics::event("app.release_models", if *stopped { "released" } else { "timed out" });
     }
 
-    pub fn db(&self) -> MutexGuard<'_, Store> {
-        lock(&self.db)
-    }
-
-    pub fn models_dir(&self) -> PathBuf {
-        self.data_dir.join("models")
-    }
-
-    pub fn audio_dir(&self) -> PathBuf {
-        self.data_dir.join("audio")
-    }
-
     /// Stops reading shortcuts while Settings records a new one, for up to
     /// `PAUSE_LIMIT`.
     pub fn pause_shortcuts(&self, paused: bool) {
@@ -164,8 +150,8 @@ impl Shared {
     }
 
     /// Rebuilds the shortcut tracker from settings. Called after a save.
-    pub fn rebind(&self) -> speechify_core::Result<()> {
-        let tracker = Tracker::new(&self.db().settings().hotkeys)?;
+    pub fn rebind(&self) -> speechify_application::Result<()> {
+        let tracker = Tracker::new(&self.library.settings().hotkeys)?;
         let old = lock(&self.tracker).replace(tracker);
         // The new tracker waits for held keys to be let go without reporting
         // it, so a shortcut held now must not be left down.
@@ -177,68 +163,8 @@ impl Shared {
     }
 }
 
-/// Where the bundled speech runtime lives. `SPEECHIFY_NATIVE_DIR` overrides
-/// it when running from source.
-fn runtime_dir(app: &AppHandle) -> PathBuf {
-    // Only builds from source honour the override; an installed app always
-    // loads the runtime it shipped with.
-    if let Some(dir) = std::env::var_os("SPEECHIFY_NATIVE_DIR").filter(|_| cfg!(debug_assertions)) {
-        return PathBuf::from(dir);
-    }
-    let bundled = app
-        .path()
-        .resource_dir()
-        .map(|dir| dir.join("resources").join("native"))
-        .unwrap_or_default();
-    // A debug build run from source also finds the runtime in the source
-    // tree. A release build only ever uses its bundled copy; if that is
-    // missing, loading fails and names the bundled path.
-    if bundled.exists() || !cfg!(debug_assertions) {
-        return bundled;
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("resources")
-        .join("native")
-}
-
-/// Lists compute devices in a child process (`speechify --probe-devices`),
-/// so a GPU driver that crashes while registering cannot crash the app. A
-/// probe that fails or hangs reports no devices, which picks the CPU models.
-fn probe_devices(runtime_dir: &std::path::Path) -> Vec<speechify_core::catalog::Device> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
-    let Ok(exe) = std::env::current_exe() else { return vec![] };
-    let spawned = Command::new(exe)
-        .arg("--probe-devices")
-        .arg(runtime_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let Ok(mut child) = spawned else { return vec![] };
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return vec![];
-            }
-        }
-    }
-    let mut out = String::new();
-    if let Some(mut stdout) = child.stdout.take() {
-        let _ = stdout.read_to_string(&mut out);
-    }
-    serde_json::from_str(out.trim()).unwrap_or_default()
-}
-
 pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> {
-    let data_dir = app.path().app_data_dir()?;
-    std::fs::create_dir_all(&data_dir)?;
-    let db_path = data_dir.join("speechify.db");
+    let library = crate::startup::library(&app)?;
     let (tx, rx) = channel();
     // The key reader is tied to the thread that creates it, so this one only
     // answers "can we read keys at all?".
@@ -246,7 +172,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
     crate::diagnostics::event("keyboard.available", if keyboard_available { "yes" } else { "no" });
     let shared = Arc::new(Shared {
         tx: Mutex::new(tx),
-        db: Mutex::new(Store::open(&db_path)?),
+        library,
         tracker: Mutex::new(None),
         binding_revision: AtomicUsize::new(0),
         shortcuts_paused_until: Mutex::new(None),
@@ -256,9 +182,8 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
         exiting: AtomicBool::new(false),
         stopped: (Mutex::new(false), Condvar::new()),
         wanted: AtomicUsize::new(0),
-        downloads: Mutex::new(HashMap::new()),
-        runtime_dir: runtime_dir(&app),
-        data_dir,
+        downloads: Downloads::default(),
+        runtime_dir: crate::startup::runtime_dir(&app),
         keyboard_available: AtomicBool::new(keyboard_available),
     });
     // Unusable shortcuts in a hand-edited database must not stop the app.
@@ -340,8 +265,8 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
     let state = shared.clone();
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let store = match Store::open(&db_path) {
-                Ok(store) => store,
+            let mut controller = match crate::startup::controller(&app, &state) {
+                Ok(controller) => controller,
                 Err(error) => {
                     let mut status = lock(&state.speech);
                     status.ready = false;
@@ -349,17 +274,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     return;
                 }
             };
-            // First start: pick the models this machine runs fast.
-            if store.get("settings").is_none() {
-                let devices = probe_devices(&state.runtime_dir);
-                if let Ok(Some(plan)) = speechify_core::catalog::first_run(&store, &devices) {
-                    let _ = store.set("first_run_plan", &plan.reason);
-                }
-            }
-            let desktop = Desktop::new(app.clone(), state.audio_dir(), state.quitting.clone());
-            let models = Models::new(state.runtime_dir.clone(), state.models_dir(), state.speech.clone());
-            let mut controller = Controller::new(desktop, models, store);
-            let settings = controller.store.settings();
+            let settings = controller.settings();
             controller.engines.preload(&settings);
             if controller.apply_retention() {
                 let _ = app.emit("history-changed", ());
@@ -379,7 +294,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     if controller.apply_retention() {
                         let _ = app.emit("history-changed", ());
                     }
-                    controller.engines.preload(&controller.store.settings());
+                    controller.engines.preload(&controller.settings());
                     reload = false;
                     accept_after = Instant::now();
                 }
@@ -400,17 +315,12 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                             }
                         } else if matches!(
                             event,
-                            Event::BarClick
-                                | Event::Down(
-                                    speechify_controller::hotkey::Bind::PushToTalk
-                                        | speechify_controller::hotkey::Bind::HandsFree
-                                        | speechify_controller::hotkey::Bind::Command
-                                )
+                            Event::BarClick | Event::Down(Bind::PushToTalk | Bind::HandsFree | Bind::Command)
                         ) {
                             crate::diagnostics::event("input.stale", "discarded");
                             crate::shell::show_bar(
                                 &app,
-                                &speechify_controller::app::Bar::Notice {
+                                &Bar::Notice {
                                     message: "Speechify was busy. Try the shortcut again.".into(),
                                     error: false,
                                     undo: false,
@@ -512,7 +422,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
             }
             crate::shell::show_bar(
                 &app,
-                &speechify_controller::app::Bar::Notice {
+                &Bar::Notice {
                     message: message.into(),
                     error: true,
                     undo: false,

@@ -2,11 +2,11 @@
 // The checklist is shown only while a step is left, and comes back if one
 // stops being done (a model removed, Accessibility turned off).
 
-import type { Insights, Settings, Status } from "../api";
-import type { Deps, Page } from "../deps";
-import { formatNumber, greeting, plural } from "../format";
-import { h, icon, type Child } from "../ui";
-import { createHistory } from "./history";
+import type { Insights, Settings, Status } from "../shared/api";
+import type { Deps, Page } from "../shared/deps";
+import { formatNumber, greeting, plural } from "../shared/format";
+import { h, icon, type Child } from "../shared/ui";
+import { createHistory } from "../features/history";
 
 function stat(label: string, value: string, unit = ""): HTMLElement {
   return h("div", { className: "stat" }, [

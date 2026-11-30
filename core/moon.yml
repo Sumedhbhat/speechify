@@ -1,6 +1,6 @@
 language: rust
 layer: library
-tags: ["engine"]
+tags: ["layer/engine", "scope/speech"]
 
 tasks:
   lint:

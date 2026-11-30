@@ -1,11 +1,11 @@
 language: rust
 layer: library
-tags: ["app"]
+tags: ["layer/application", "scope/product"]
 dependsOn: ["core"]
 
 tasks:
   lint:
-    script: "cargo fmt -p speechify-controller --check && cargo clippy -p speechify-controller --all-targets --locked -- -D warnings"
+    script: "cargo fmt -p speechify-application --check && cargo clippy -p speechify-application --all-targets --locked -- -D warnings"
     inputs:
       - "**/*"
       - "project://^?filter=**/*&filter=!**/*.md"
@@ -13,7 +13,7 @@ tasks:
       - "group://workspace"
       - "/rustfmt.toml"
   test:
-    command: "cargo test -p speechify-controller --locked"
+    command: "cargo test -p speechify-application --locked"
     inputs:
       - "**/*"
       - "project://^?filter=**/*&filter=!**/*.md"
@@ -21,7 +21,7 @@ tasks:
       - "group://workspace"
       - "$SPEECHIFY_REQUIRE_NATIVE"
   coverage:
-    command: "bash scripts/coverage.sh controller"
+    command: "bash scripts/coverage.sh application"
     inputs:
       - "**/*"
       - "project://^?filter=**/*&filter=!**/*.md"

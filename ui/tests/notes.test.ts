@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createNotesPage } from "../src/pages/notes";
-import type { Page } from "../src/deps";
+import type { Page } from "../src/shared/deps";
 import { byLabel, byText, makeDeps, settle, toasts, type } from "./fakes";
 
 let ctx: ReturnType<typeof makeDeps>;

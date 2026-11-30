@@ -67,7 +67,7 @@ fn local_day(d: &Dictation) -> i64 {
 }
 
 /// Days since the epoch to a calendar date (Howard Hinnant's algorithm).
-pub fn date(day: i64) -> String {
+fn date(day: i64) -> String {
     let z = day + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -111,7 +111,7 @@ fn percentile(sorted: &[u32], fraction: f64) -> u32 {
     sorted[((sorted.len() - 1) as f64 * fraction).round() as usize]
 }
 
-pub fn compute(dictations: &[Dictation], clock: Clock) -> Insights {
+pub(crate) fn compute(dictations: &[Dictation], clock: Clock) -> Insights {
     let today = (clock.now + clock.offset_min as i64 * 60).div_euclid(86_400);
     let useful: Vec<&Dictation> = dictations
         .iter()

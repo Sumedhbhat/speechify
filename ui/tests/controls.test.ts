@@ -8,8 +8,8 @@ import {
   TAP_MS,
   text,
   toggle,
-} from "../src/controls";
-import type { Settings } from "../src/api";
+} from "../src/shared/controls";
+import type { Settings } from "../src/shared/api";
 import { change, makeDeps, settle } from "./fakes";
 
 let ctx: ReturnType<typeof makeDeps>;

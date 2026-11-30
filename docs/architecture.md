@@ -4,29 +4,53 @@ Speechify is a moon workspace. Each directory below is one moon project, and eac
 
 ```
 speechify/
-  core/        core        speechify-core        the engine: recognition, cleanup, formatting, storage, learning
-  controller/  controller  speechify-controller  shortcuts, the dictation session, the controller, the bar's click areas, insights
-  os/          os          speechify-os          microphone, key state, clipboard, focused window
-  src-tauri/   desktop     speechify             window, tray and threads; the binary
-  ui/          ui          (TypeScript)          main window and floating bar, built with Vite
-  perf/        perf        speechify-perf        the performance gate: speed of the default models and the cleanup scenarios
-  bench/       bench       speechify-bench       offline evaluation of the engine on recorded clips
-  scripts/     fetch-native.py, coverage.sh, Linux bootstrap helpers
-  tools/       ci/plan.mjs (what CI runs), ci/check-graph.mjs (moon's edges match Cargo)
-  .moon/       workspace.yml (the project list), tasks/all.yml (shared file groups)
+  core/         core         speechify-core         the engine: recognition, cleanup, formatting, storage, learning
+  application/  application  speechify-application  dictation, review, history, vocabulary, settings and models: what the app does for its user
+  os/           os           speechify-os           microphone, key state, clipboard, focused window
+  desktop/      desktop      speechify              the Tauri process: windows, tray, threads, commands, service wiring; the binary
+  ui/           ui           (TypeScript)           main window and floating bar, built with Vite
+  perf/         perf         speechify-perf         the performance gate: speed of the default models and the cleanup scenarios
+  bench/        bench        speechify-bench        offline evaluation of the engine on recorded clips
+  scripts/      fetch-native.py, coverage.sh, Linux bootstrap helpers
+  tools/        ci/plan.mjs (what CI runs), ci/architecture.mjs and the checks below (the layers and boundaries)
+  .moon/        workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups)
 ```
 
-The arrows go one way. `perf` and `bench` use `core` only, so nothing in `controller`, `os`, `desktop` or `ui` can change what they measure, and the compiler enforces it.
+The arrows go one way. `perf` and `bench` use `core` only, so nothing in `application`, `os`, `desktop` or `ui` can change what they measure, and the compiler enforces it.
 
 ```
-ui ─────────────┐
-os ─────────────┼──▶ desktop
-controller ─────┤
-core ──┬────────┘
-       ├──▶ controller
+ui ──────────────┐
+os ──────────────┼──▶ desktop
+application ─────┤
+core ──┬─────────┘   (startup and model wiring only)
+       ├──▶ application
        ├──▶ perf
        └──▶ bench
 ```
+
+## Layers
+
+Each project has a moon `layer` and two tags. The `layer/*` tag is its role and sets what it may depend on; the `scope/*` tag only groups related projects and grants nothing.
+
+| Project | moon layer | Role | Scope | May depend on |
+| --- | --- | --- | --- | --- |
+| `desktop` | `application` | `layer/host` | `scope/desktop` | `application`, `os`, `ui` (bundling), `core` (startup and model wiring only) |
+| `ui` | `library` | `layer/presentation` | `scope/desktop` | nothing in the workspace |
+| `application` | `library` | `layer/application` | `scope/product` | `core` |
+| `os` | `library` | `layer/platform` | `scope/desktop` | nothing in the workspace |
+| `core` | `library` | `layer/engine` | `scope/speech` | `foundation`, if one is ever split out |
+| `bench`, `perf` | `tool` | `layer/tooling` | `scope/quality` | `core` |
+
+`application` never reaches `os`. It states what it needs from the operating system as the `Platform` trait, and `desktop` hands it the concrete adapters. There is no `foundation` crate yet: nothing below the engine is stable and shared enough to earn one. The table keeps a row for it (`layer/foundation`, `scope/shared`, depended on only by `core`) so splitting one out is a policy change, not a new design. A split also needs its files added to the inputs of `core`'s tasks and of `perf:release` and `perf:measure`. moon's `project://^` input covers direct dependencies only, so without them a change to `foundation` would not run the performance gate.
+
+Four checks hold these lines, each where the others cannot see:
+
+- **moon** (`.moon/workspace.yml`): `enforceLayerRelationships` and `tagRelationships` reject, for example, `application` → `os`, `core` → `os`, `bench` → `application` and any library depending on `desktop`. moon lets a project depend on another with its own tag, and a role with no allowed targets is not a leaf to it, so these alone would let `ui` → `os` through.
+- **`tools/ci/check-graph.mjs`** checks every project's layer and tags against the table in `tools/ci/architecture.mjs`, checks each `dependsOn` against the exact allowed edges, and checks that `dependsOn` matches the local dependencies in each `Cargo.toml` (normal, dev and build, by path, so a renamed dependency counts too; a workspace crate taken from a registry is rejected).
+- **`tools/ci/check-boundaries.mjs desktop`** (part of `desktop:lint`): only `desktop/src/startup.rs`, `models.rs` and `platform.rs` may name `speechify_core`, or any alias Cargo gives it. Everything else, the commands included, goes through `speechify-application`. The wiring modules may not re-export (`pub use`, `pub type`) or define Tauri commands, and no module may use `#[path]` or `include!`.
+- **`tools/ci/check-boundaries.mjs ui`** (part of `ui:lint`): see [the interface](#the-interface).
+
+`node --test tools/ci/architecture.test.mjs` runs each check on the real tree and on broken copies of it: an aliased upward Cargo edge, an illegal edge in a scratch copy of the moon workspace, a command module that imports or fully qualifies the engine, and upward UI imports by value, by type and by re-export. CI runs it with `check-graph.mjs` on Linux.
 
 ## Projects and their gates
 
@@ -37,9 +61,9 @@ The edges are `dependsOn` in each `moon.yml`. moon does not read Cargo, so `tool
 | Project | Targets | Runs when |
 | --- | --- | --- |
 | `core` | `lint`, `test`, `coverage` | `core/` changes, or `Cargo.lock`, the toolchain, or the CI and moon setup |
-| `controller` | `lint`, `test`, `coverage` | `controller/` or `core/` changes, or the shared Rust files above |
+| `application` | `lint`, `test`, `coverage` | `application/` or `core/` changes, or the shared Rust files above |
 | `os` | `lint`, `test` | `os/` changes, or the shared Rust files |
-| `desktop` | `lint`, `test`, `build` | anything it is built from: `src-tauri/`, `controller`, `core`, `os`, or the `ui` build |
+| `desktop` | `lint`, `test`, `build` | anything it is built from: `desktop/`, `application`, `core`, `os`, or the `ui` build |
 | `ui` | `lint`, `test`, `build`, `coverage` | `ui/`, `package.json` or `package-lock.json` changes |
 | `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `perf/` or `core/` changes, or the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone |
 | `bench` | `lint`, `test` | `bench/` or `core/` changes |
@@ -57,26 +81,33 @@ echo '{"files":["core/src/llm.rs"]}' | npx moon query affected --downstream deep
 npx moon query projects                                    # projects and their edges
 ```
 
-## Why the logic lives in `core` and `controller`
+## Why the logic lives in `core` and `application`
 
-Dictation touches a microphone, global key state, the clipboard and other people's windows. None of that can run in a headless test. So neither crate touches any of it. The controller asks for what it needs through two traits in `controller/src/app.rs`, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `controller`'s tests turn on.
+Dictation touches a microphone, global key state, the clipboard and other people's windows. None of that can run in a headless test. So neither crate touches any of it. The controller asks for what it needs through two traits in `application/src/app.rs`, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `application`'s tests turn on.
 
 - **`Platform`** is the operating system: start and stop capture, report the focused app and whether it takes text, read the selection, paste, copy, press Enter, play a chime, mute audio, show the bar, save and load WAV files, and tell the time.
 - **`Engines`** is the loaded models: the everyday recogniser and rewriter, the teacher's larger pair, and a `warm` hook.
 
 `Controller<P: Platform, E: Engines>` owns the state machine and drives the pipeline. Its tests run whole dictations ("hold, speak, paste") with a fake `Platform` and fake engines, so the behaviour of the app is tested without a screen. The clock is also passed in (`Clock { now, offset_min }`), so nothing in `core` reads the time itself.
 
-This is why the coverage gate can demand every line of `core` and `controller`. The other crates are kept thin on purpose.
+The commands the interface calls are use cases too. `Library` in `application/src/library.rs` holds the interface's database connection and builds the worker's `Controller` on a connection of its own, choosing the first run's models. The operations behind the pages live beside it: history, editing and learning from a correction, deleting dictations with their recordings (`history.rs`), the nightly review's status and training export (`review.rs`), the model catalog, downloads and the language model server (`models.rs`), the Style page's preview (`preview.rs`), and saving settings, which checks the shortcuts, then sets the login item, then stores. Each Tauri command in `desktop/src/commands.rs` translates its request into one of these calls and its result into the reply or event the interface expects.
 
-`os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `src-tauri` joins them: `desktop.rs` implements `Platform` with the `os` adapters, and `models.rs` implements `Engines` with the real runtime and Ollama client.
+This is why the coverage gate can demand every line of `core` and `application`. The other crates are kept thin on purpose.
+
+`os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `desktop` joins them. Three modules are its wiring, and the only ones that may use `core` directly: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `platform.rs` implements `Platform` with the `os` adapters, converting capture to the engine's 16 kHz samples and WAV; and `models.rs` implements `Engines` with the real runtime and Ollama client.
 
 ## Modules
 
-`controller`:
+`application`:
 
 | Module | Role |
 | --- | --- |
 | `app` | `Controller`, `Platform`, `Engines`, the `Bar` states |
+| `library` | `Library`: the interface's database connection; settings, dictionary, suggestions, snippets, notes and rules |
+| `history` | History, edits and what they teach, deleting with recordings, statistics |
+| `review` | The nightly review's status and training export |
+| `models` | Speech model catalog, downloads and deletion; the language model server's status and pulls |
+| `preview` | The Style page's formatting preview (private; an operation on `Library`) |
 | `session` | The state machine: hold, tap, double-tap lock, cancel, limits |
 | `hotkey` | Parses shortcuts, tracks chords over raw key state |
 | `pointer` | Which parts of the bar take clicks |
@@ -102,9 +133,9 @@ This is why the coverage gate can demand every line of `core` and `controller`. 
 
 ## Threads
 
-Three threads matter, all started in `src-tauri/src/worker.rs`.
+Three threads matter, all started in `desktop/src/worker.rs`.
 
-1. **UI thread.** Tauri's event loop and webviews. Commands from the UI (`src-tauri/src/commands.rs`, mirrored one-to-one by `ui/src/api.ts`) run here or on Tauri's async pool, and use the UI's own database connection (`Shared::db`).
+1. **UI thread.** Tauri's event loop and webviews. Commands from the UI (`desktop/src/commands.rs`, mirrored one-to-one by `ui/src/shared/api.ts`) run here or on Tauri's async pool, and use the UI's own database connection (`Shared::library`).
 2. **Keyboard thread.** Polls the key state every 12 ms. When it changes, the `Tracker` turns it into `Down`, `Up` and `Released` edges and sends them to the worker. Polling state instead of listening for events means a missed key-up cannot leave dictation stuck on. It does not read keys at all on Wayland.
 3. **Worker thread.** Owns the microphone, the models and the `Controller`, with its own database connection. It waits on a channel for input events, settings reloads and "run the teacher". With nothing to do it sends a `Tick` (every 100 ms while recording or processing) to drive tap timeouts and the 20-minute limit, and once a minute checks whether the nightly review is due.
 
@@ -204,7 +235,7 @@ Streaming took 2.6 to 3.5 s of CPU per second of audio, so on this CPU it cannot
 
 ## Speech recognition
 
-`core/src/native.rs` loads the transcribe.cpp runtime with `libloading`, from the directory `src-tauri/resources/native` (bundled into the installer), or `SPEECHIFY_NATIVE_DIR` when set. It declares the C structs the runtime uses, with spare space at the end of each, and checks the ABI at load time. That way one binary uses the CPU, Vulkan or Metal backend depending on the machine, and the app needs no C++ toolchain. `scripts/fetch-native.py` downloads the pinned wheel (version 0.4.1) for the platform and verifies its SHA-256 before unpacking.
+`core/src/native.rs` loads the transcribe.cpp runtime with `libloading`, from the directory `desktop/resources/native` (bundled into the installer), or `SPEECHIFY_NATIVE_DIR` when set. It declares the C structs the runtime uses, with spare space at the end of each, and checks the ABI at load time. That way one binary uses the CPU, Vulkan or Metal backend depending on the machine, and the app needs no C++ toolchain. `scripts/fetch-native.py` downloads the pinned wheel (version 0.4.1) for the platform and verifies its SHA-256 before unpacking.
 
 The device setting is "auto", "cpu", "vulkan", "metal" or "cuda". With "auto" the runtime picks its preferred device. If that turns out to be a virtual-machine Metal device ("paravirtual"), which produces garbage, the model is reloaded on the CPU. The runtime registers its backends once per process, so switching from CPU to a graphics device needs a restart of the app; the error says so.
 
@@ -230,7 +261,14 @@ When the run ends, the teacher's models are released. `learn_from_edit` is the s
 
 ## The interface
 
-`ui/src/` is plain TypeScript with no framework: `app.ts` is the shell with the sidebar and the page host, `pages/*.ts` are the nine pages (Home with History, Insights, Dictionary, Snippets, Style, Notes, Models, Learning, Settings), and `bar-view.ts` draws the floating bar. `api.ts` is the contract with the Rust side: one function per Tauri command and one listener per event. Everything else receives `api` through `deps.ts`, so the tests give it fakes (`ui/tests/fakes.ts`).
+`ui/src/` is plain TypeScript with no framework, in four kinds of module:
+
+- **Shell**, the files directly in `ui/src/`: the entry points `main.ts` and `bar.ts`, and `app.ts`, the sidebar and page host.
+- **Pages**, `pages/*.ts`: the nine pages (Home, Insights, Dictionary, Snippets, Style, Notes, Models, Learning, Settings).
+- **Features**, `features/<name>/`: parts with their own state that a page or the shell uses. `features/history` is the history list on Home (with `timing.ts`, its timing lines), and `features/bar` draws the floating bar. Others use a feature through its `index.ts`.
+- **Shared**, `shared/`: `api.ts`, the contract with the Rust side (one function per Tauri command and one listener per event); `deps.ts`, through which everything else receives `api`, so the tests give it fakes (`ui/tests/fakes.ts`); the settings store; and the controls, charts, formatting and DOM helpers.
+
+Imports go down only: shell → pages → features → shared. A page uses a feature's `index.ts`, not its other files, and no other page. A feature uses only itself and `shared/`. `shared/` uses only `shared/`. Only `shared/api.ts` imports `@tauri-apps/*`. `tools/ci/check-boundaries.mjs ui` checks this for value and type imports, re-exports, `import()` types and `require`.
 
 The bar is its own window (`ui/bar.html`), transparent, always on top, not focusable. Its size follows its state so it never covers more of the screen than it needs: 220 by 48 at rest, taller for notices and the copy card. It is placed at the bottom centre of the monitor's work area.
 

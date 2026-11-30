@@ -1,9 +1,9 @@
 // Settings: shortcuts, microphone, behaviour, privacy, appearance.
 
-import type { Settings } from "../api";
-import { select, shortcut, toggle, type Binding } from "../controls";
-import type { Api, Deps, Page } from "../deps";
-import { errorText, h, pageHeader, section } from "../ui";
+import type { Settings } from "../shared/api";
+import { select, shortcut, toggle, type Binding } from "../shared/controls";
+import type { Api, Deps, Page } from "../shared/deps";
+import { errorText, h, pageHeader, section } from "../shared/ui";
 
 type Hotkey = keyof Settings["hotkeys"];
 

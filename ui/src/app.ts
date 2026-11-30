@@ -1,8 +1,8 @@
 // The main window shell: sidebar navigation, live status line, page host.
 
-import type { Deps, Page } from "./deps";
-import { createSettingsStore } from "./settings";
-import { emptyState, errorText, flashSaved, h, icon, toast, type IconName } from "./ui";
+import type { Deps, Page } from "./shared/deps";
+import { createSettingsStore } from "./shared/settings";
+import { emptyState, errorText, flashSaved, h, icon, toast, type IconName } from "./shared/ui";
 import { createHomePage } from "./pages/home";
 import { createInsightsPage } from "./pages/insights";
 import { createDictionaryPage } from "./pages/dictionary";

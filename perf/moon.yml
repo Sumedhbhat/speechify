@@ -1,6 +1,6 @@
 language: rust
 layer: tool
-tags: ["engine", "gate"]
+tags: ["layer/tooling", "scope/quality"]
 dependsOn: ["core"]
 
 tasks:

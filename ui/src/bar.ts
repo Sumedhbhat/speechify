@@ -1,6 +1,6 @@
 import "./bar.css";
-import { api, events } from "./api";
-import { createBar } from "./bar-view";
+import { api, events } from "./shared/api";
+import { createBar } from "./features/bar";
 
 const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 createBar(document.getElementById("bar")!, {

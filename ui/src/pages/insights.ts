@@ -1,10 +1,17 @@
 // Insights: totals, activity calendar, where and when you dictate, speed.
 
-import type { Insights } from "../api";
-import { calendar, histogram, shareList } from "../charts";
-import type { Deps, Page } from "../deps";
-import { categoryLabel, formatNumber, formatSeconds, hourLabel, percent, plural } from "../format";
-import { emptyState, h, pageHeader, section } from "../ui";
+import type { Insights } from "../shared/api";
+import { calendar, histogram, shareList } from "../shared/charts";
+import type { Deps, Page } from "../shared/deps";
+import {
+  categoryLabel,
+  formatNumber,
+  formatSeconds,
+  hourLabel,
+  percent,
+  plural,
+} from "../shared/format";
+import { emptyState, h, pageHeader, section } from "../shared/ui";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RewriteStatus, Status } from "../src/api";
+import type { RewriteStatus, Status } from "../src/shared/api";
 import { createModelsPage, HEARTBEAT_MS, ollamaHas } from "../src/pages/models";
-import type { Page } from "../src/deps";
+import type { Page } from "../src/shared/deps";
 import { byLabel, byText, change, makeDeps, model, settle, status, toasts, type } from "./fakes";
 
 const UP: RewriteStatus = { reachable: true, models: ["qwen2.5:1.5b", "llama3.2:3b"] };

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Dictation } from "../src/api";
+import type { Dictation } from "../src/shared/api";
 import { createHomePage } from "../src/pages/home";
 import {
   byLabel,

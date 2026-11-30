@@ -12,7 +12,7 @@ import {
   pageHeader,
   section,
   toast,
-} from "../src/ui";
+} from "../src/shared/ui";
 import { toasts } from "./fakes";
 
 describe("h", () => {

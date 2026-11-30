@@ -15,7 +15,7 @@ import {
   shortDate,
   timeOfDay,
   todayKey,
-} from "../src/format";
+} from "../src/shared/format";
 
 describe("format", () => {
   it("formats sizes, durations, numbers and shares", () => {

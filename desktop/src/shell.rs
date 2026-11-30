@@ -1,10 +1,10 @@
 //! Windows and tray: where the bar sits and what the tray menu does.
 
 use crate::worker::{Msg, Shared};
-use speechify_controller::app::Bar;
-use speechify_controller::hotkey::Bind;
-use speechify_controller::pointer::{self, Seen};
-use speechify_controller::session::Event;
+use speechify_application::app::Bar;
+use speechify_application::hotkey::Bind;
+use speechify_application::pointer::{self, Seen};
+use speechify_application::session::Event;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -63,7 +63,7 @@ pub fn place_bar(app: &AppHandle, bar: &Bar) {
     };
     let always = app
         .try_state::<Arc<Shared>>()
-        .is_none_or(|shared| shared.db().settings().show_bar_always);
+        .is_none_or(|shared| shared.library.settings().show_bar_always);
     if *bar == Bar::Idle && !always {
         bar_visible(&window, false);
         return;

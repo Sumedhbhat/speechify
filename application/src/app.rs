@@ -129,7 +129,7 @@ pub struct Controller<P: Platform, E: Engines> {
     draft: Draft,
     pub platform: P,
     pub engines: E,
-    pub store: Store,
+    pub(crate) store: Store,
     session: Session,
     target: Target,
     command: bool,
@@ -151,7 +151,7 @@ pub struct Controller<P: Platform, E: Engines> {
 }
 
 impl<P: Platform, E: Engines> Controller<P, E> {
-    pub fn new(platform: P, engines: E, store: Store) -> Self {
+    pub(crate) fn new(platform: P, engines: E, store: Store) -> Self {
         let rewrite_settings = store.settings().rewrite;
         // Until a piece has been timed, the last dictation says how slow the
         // recogniser is, so even the first recording cannot block for long.
@@ -176,6 +176,10 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             rewrite_circuit: RewriteCircuit::default(),
             rewrite_settings,
         }
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.store.settings()
     }
 
     pub fn is_idle(&self) -> bool {
@@ -623,7 +627,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     pub fn review_if_due(&mut self, force: bool, keep_going: &dyn Fn() -> bool) -> Option<Result<teacher::Report>> {
         let settings = self.store.settings();
         let clock = self.platform.clock();
-        let last_run = self.store.get("teacher_last_run").and_then(|value| value.parse().ok());
+        let last_run = crate::review::last_run(&self.store);
         if !self.is_idle()
             || settings.retention == Retention::Never
             || !(force || teacher::due(&settings, last_run, clock))
@@ -632,7 +636,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         }
         // A day with nothing to review should not load the large models.
         if self.store.pending_review(1).unwrap_or_default().is_empty() {
-            let _ = self.store.set("teacher_last_run", &clock.now.to_string());
+            crate::review::finished(&self.store, clock.now);
             return Some(Ok(teacher::Report::default()));
         }
         let platform = &self.platform;
@@ -649,12 +653,9 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         });
         if let Ok(report) = &result {
             if keep_going() {
-                let _ = self.store.set("teacher_last_run", &clock.now.to_string());
+                crate::review::finished(&self.store, clock.now);
             }
-            let _ = self.store.set(
-                "teacher_last_report",
-                &serde_json::to_string(report).unwrap_or_default(),
-            );
+            crate::review::save_report(&self.store, report);
         }
         Some(result)
     }
@@ -822,6 +823,39 @@ mod tests {
             },
             store,
         )
+    }
+
+    #[test]
+    fn the_library_plans_the_first_run_then_builds_the_controller() {
+        let library = crate::library::tests::library("first-run");
+        let models = || Models {
+            asr: Fixed::new(&[]),
+            llm: None,
+            shared: None,
+            sharing: None,
+            teacher_asr: Fixed::new(&[]),
+            broken: None,
+            warmed: 0,
+        };
+        let probes = std::cell::Cell::new(0);
+        let probe = || {
+            probes.set(probes.get() + 1);
+            Vec::new()
+        };
+        let first = library.controller(Fake::default(), models(), probe).unwrap();
+        assert!(!first.settings().rewrite.enabled, "no graphics card: rules only");
+        assert!(first.store.get("first_run_plan").is_some());
+
+        let mut settings = library.settings();
+        settings.sounds = false;
+        library.save_settings(&settings, |_| Ok(())).unwrap();
+        let again = library.controller(Fake::default(), models(), probe).unwrap();
+        assert!(!again.settings().sounds);
+        assert_eq!(probes.get(), 1, "only the first start probes devices");
+
+        std::fs::remove_file(library.data_dir().join("speechify.db")).unwrap();
+        std::fs::create_dir(library.data_dir().join("speechify.db")).unwrap();
+        assert!(library.controller(Fake::default(), models(), probe).is_err());
     }
 
     fn dictate(app: &mut Controller<Fake, Models>) {

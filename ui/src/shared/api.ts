@@ -1,5 +1,6 @@
 // The contract between the UI and the Rust shell. Every type here mirrors a
-// serde type in `core/` or `src-tauri/`; every function is one Tauri command.
+// serde type in `core/`, `application/` or `desktop/`; every function is one
+// Tauri command.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";

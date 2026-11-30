@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Span } from "../src/api";
-import { modelLine, stepsLine, wait, waitLine } from "../src/timing";
+import type { Span } from "../src/shared/api";
+import { modelLine, stepsLine, wait, waitLine } from "../src/features/history/timing";
 import { dictation } from "./fakes";
 
 const trace: Span[] = [

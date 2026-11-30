@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createSettingsStore } from "../src/settings";
+import { createSettingsStore } from "../src/shared/settings";
 import { fakeApi, settings } from "./fakes";
 
 describe("settings store", () => {

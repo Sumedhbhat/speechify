@@ -1,10 +1,10 @@
 // Models: the two speech models to download, the device, the language model.
 
-import type { Progress, RewriteStatus, Settings, SpeechModel, Status } from "../api";
-import { number, select, text, toggle } from "../controls";
-import type { Deps, Page } from "../deps";
-import { formatBytes } from "../format";
-import { confirmButton, errorText, h, icon, pageHeader, section, toast } from "../ui";
+import type { Progress, RewriteStatus, Settings, SpeechModel, Status } from "../shared/api";
+import { number, select, text, toggle } from "../shared/controls";
+import type { Deps, Page } from "../shared/deps";
+import { formatBytes } from "../shared/format";
+import { confirmButton, errorText, h, icon, pageHeader, section, toast } from "../shared/ui";
 
 /** How often the open Models page asks the language-model server again. */
 export const HEARTBEAT_MS = 10_000;
