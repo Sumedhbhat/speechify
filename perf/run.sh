@@ -5,7 +5,7 @@ llm_dir="$1"
 output="$2"
 head_perf="$3"
 main_perf="${4:-}"
-rounds="${PERF_ROUNDS:-3}"
+rounds="${PERF_ROUNDS:-5}"
 port="${PERF_LLM_PORT:-8089}"
 python="${PYTHON:-python3}"
 source "$llm_dir/env.sh"
@@ -86,6 +86,8 @@ mkdir -p "$output/head"
 if [ -n "$main_perf" ]; then
   mkdir -p "$output/main"
 fi
+echo "Warming up" >&2
+PERF_LLM_URL="$url" "$head_perf" "$scenarios" "$llm_dir/warmup.json" > /dev/null
 for round in $(seq 1 "$rounds"); do
   if [ -z "$main_perf" ]; then
     order=(head)
