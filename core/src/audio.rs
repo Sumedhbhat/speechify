@@ -189,7 +189,24 @@ pub fn loudness_span(samples: &[f32]) -> Option<std::ops::Range<usize>> {
     loudness(samples).map(|(span, _, _)| span)
 }
 
-fn loudness(samples: &[f32]) -> Option<(std::ops::Range<usize>, u64, f32)> {
+pub fn loud_stretches(samples: &[f32]) -> Vec<std::ops::Range<usize>> {
+    if loudness(samples).is_none() {
+        return Vec::new();
+    }
+    let (energies, threshold, _) = frames(samples);
+    let mut stretches: Vec<std::ops::Range<usize>> = Vec::new();
+    for (index, _) in energies.iter().enumerate().filter(|(_, energy)| **energy > threshold) {
+        let start = index.saturating_sub(10) * FRAME;
+        let end = ((index + 15) * FRAME).min(samples.len());
+        match stretches.last_mut() {
+            Some(last) if last.end >= start => last.end = end,
+            _ => stretches.push(start..end),
+        }
+    }
+    stretches
+}
+
+fn frames(samples: &[f32]) -> (Vec<f32>, f32, f32) {
     let energies: Vec<f32> = samples.chunks(FRAME).map(rms).collect();
     let mut sorted = energies.clone();
     sorted.sort_by(|a, b| a.total_cmp(b));
@@ -198,6 +215,11 @@ fn loudness(samples: &[f32]) -> Option<(std::ops::Range<usize>, u64, f32)> {
     // Quiet speech needs contrast with the room, not a fixed microphone gain.
     // Retain the ceiling for recordings spoken throughout at normal volume.
     let threshold = (noise * 3.0).min(0.03).max(peak * 0.12).max(1e-6);
+    (energies, threshold, peak)
+}
+
+fn loudness(samples: &[f32]) -> Option<(std::ops::Range<usize>, u64, f32)> {
+    let (energies, threshold, peak) = frames(samples);
     let speech: Vec<usize> = (0..energies.len()).filter(|i| energies[*i] > threshold).collect();
     let speech_ms = speech.len() as u64 * 20;
     let (first, last) = (speech.first()?, speech.last()?);

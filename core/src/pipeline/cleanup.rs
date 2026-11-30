@@ -77,6 +77,7 @@ impl Context {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Text {
     pub heard: String,
+    pub spoken: usize,
     pub text: String,
     pub edits: Edits,
     pub fixes: u32,
@@ -105,6 +106,7 @@ pub fn run(services: &[&dyn CleanupService], heard: &str, context: &Context) -> 
     let mut text = Text {
         heard: heard.trim().to_string(),
         text: heard.trim().to_string(),
+        spoken: heard.split_whitespace().count(),
         ..Text::default()
     };
     for service in services {
@@ -128,6 +130,7 @@ impl CleanupService for Rules {
         };
         if last && settings.press_enter && PRESS_ENTER.is_match(&text.heard) {
             text.heard = PRESS_ENTER.replace(&text.heard, "").trim().to_string();
+            text.spoken = text.heard.split_whitespace().count();
             text.press_enter = true;
         }
         if text.heard.is_empty() {
@@ -169,7 +172,7 @@ impl Model<'_> {
             Part::Whole => 0,
             Part::Block { said, .. } => said,
         };
-        let spoken = text.heard.split_whitespace().count() + said;
+        let spoken = text.spoken + said;
         // A block counts the words before it: the threshold is for the dictation.
         !text.heard.is_empty() && rewrite.enabled && rewrite.level != Cleanup::None && spoken >= rewrite.min_words
     }
@@ -221,6 +224,7 @@ impl CleanupService for Model<'_> {
             // Pure filler comes back as nothing, which leaves nothing to type.
             Ok(Some(answer)) if answer.is_empty() => {
                 text.text.clear();
+                text.fired.clear();
                 text.press_enter = false;
             }
             Ok(Some(answer)) => {

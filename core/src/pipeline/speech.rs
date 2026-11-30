@@ -119,6 +119,7 @@ impl VoiceGate {
                     .iter()
                     .map(|region| region.start.saturating_sub(pre_roll)..region.end + self.hangover),
             )
+            .chain(audio::loud_stretches(&self.window))
             .collect();
         let kept = (self.context..end)
             .filter(|index| keep.iter().any(|range| range.contains(index)))
@@ -361,5 +362,15 @@ mod tests {
         assert!(reborrow(&mut detector).unwrap().speech(&[0.0], 0.5).unwrap().is_empty());
         let mut none: Option<&mut dyn VoiceDetector> = None;
         assert!(reborrow(&mut none).is_none());
+    }
+
+    #[test]
+    fn a_short_quiet_word_the_detector_missed_is_kept() {
+        let word = tone(150, 0.02);
+        let recording = [silence(1000), word, silence(1500), tone(1000, 0.3), silence(1000)].concat();
+        let detector = Answering::new((0..40).map(|_| Ok(vec![])).collect());
+        let mut deaf: Vec<Box<dyn SpeechService + Send>> = vec![Box::new(VoiceGate::new(Box::new(detector)))];
+        let heard = chunked(&mut deaf, &recording, false);
+        assert!(ms(crate::testing::sounding(&heard).iter().map(Range::len).sum()) >= 1100);
     }
 }

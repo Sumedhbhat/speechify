@@ -233,6 +233,7 @@ fn paste_form(text: &str, category: Category) -> String {
 /// was spoken, and joins them, in the destination's style.
 fn finish_blocks(
     done: Vec<(String, Composed)>,
+    said: usize,
     rest: &[String],
     to: &Destination,
     circuit: (&mut RewriteCircuit, u64),
@@ -249,7 +250,7 @@ fn finish_blocks(
         circuit,
         Part::Block {
             before,
-            said: done.iter().map(|(raw, _)| raw.split_whitespace().count()).sum(),
+            said,
             last: true,
         },
     );
@@ -486,7 +487,11 @@ impl Pipeline {
             let composed = if used == 0 || whole || heard.revised || format::reaches_back(&rest.join(" ")) {
                 compose_part(&raw, &to, (circuit, now_ms), Part::Whole)
             } else {
-                finish_blocks(done, rest, &to, (circuit, now_ms))
+                let said = heard.parts[..used.min(heard.parts.len())]
+                    .iter()
+                    .map(|part| part.split_whitespace().count())
+                    .sum();
+                finish_blocks(done, said, rest, &to, (circuit, now_ms))
             };
             let (composed, asked) = composed;
             if let Some(asked) = asked {
@@ -1105,7 +1110,7 @@ mod tests {
         let filler = format!("{}um.", "um uh ".repeat(20));
         let mut asr = Fixed::new(&[&filler, "git status"]);
         let mut draft = drafted(&mut asr, &audio);
-        let llm = Scripted::new(vec![Ok("EMPTY".into())]);
+        let llm = Scripted::new(vec![Ok("EMPTY".into()), Ok("git status".into())]);
         let mut circuit = RewriteCircuit::default();
         let to = Destination {
             target: &target,
@@ -1125,11 +1130,12 @@ mod tests {
             (&mut circuit, 0),
         ));
         assert_eq!(paste, "git status");
-        assert!(!record.rewritten);
+        assert!(record.rewritten);
+        assert_eq!(llm.seen.borrow().len(), 2);
         // Everything came to nothing: nothing is typed.
         let mut asr = Fixed::new(&[&filler, "um"]);
         let mut draft = drafted(&mut asr, &audio);
-        let llm = Scripted::new(vec![Ok("EMPTY".into())]);
+        let llm = Scripted::new(vec![Ok("EMPTY".into()), Ok("EMPTY".into())]);
         let to = Destination {
             rewriter: Some(&llm),
             category: Category::Other,
@@ -1682,5 +1688,46 @@ mod tests {
         assert_eq!(block.fallback.as_deref(), Some("The work stopped unexpectedly"));
         assert!(!block.rewritten && block.text.starts_with("So the plan"));
         assert_eq!((circuit.failures(), Vanishing.model()), (1, "vanishing"));
+    }
+
+    #[test]
+    fn literal_blocks_never_break_a_line() {
+        assert_eq!(
+            join_blocks(
+                [("echo ready", "echo ready"), ("1. echo next", "1. echo next")].into_iter(),
+                true
+            ),
+            "echo ready 1. echo next"
+        );
+    }
+
+    #[test]
+    fn the_model_minimum_counts_the_words_said_before_restarts_are_repaired() {
+        let store = Store::memory();
+        let mut settings = Settings::default();
+        settings.rewrite.min_words = 7;
+        let llm = Scripted::new(vec![Ok("Run the unit tests.".into())]);
+        let composed = compose(
+            "run the tests, run the unit tests",
+            &Target::default(),
+            Category::Work,
+            &settings,
+            &store,
+            Some(&llm),
+        )
+        .unwrap();
+        assert!(composed.rewritten);
+    }
+
+    #[test]
+    fn nothing_typed_counts_no_dictionary_hits() {
+        let store = Store::memory();
+        store.add_word("um", "erm", "manual", NOW).unwrap();
+        let mut settings = Settings::default();
+        settings.rewrite.min_words = 1;
+        let llm = Scripted::new(vec![Ok("EMPTY".into())]);
+        let composed = compose("um", &Target::default(), Category::Code, &settings, &store, Some(&llm));
+        assert!(composed.is_none());
+        assert_eq!(store.dictionary().unwrap()[0].hits, 0);
     }
 }

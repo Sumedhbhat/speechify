@@ -105,6 +105,7 @@ pub struct Models {
     everyday: Option<(String, Shared<Diagnosed>)>,
     speech: Vec<Box<dyn SpeechService + Send>>,
     detector: Option<DiagnosedDetector>,
+    hooks_for: Option<(String, bool)>,
     chat: Option<(String, DiagnosedChat)>,
     teacher: Option<Diagnosed>,
     teacher_chat: Option<DiagnosedChat>,
@@ -120,6 +121,7 @@ impl Models {
             everyday: None,
             speech: Vec::new(),
             detector: None,
+            hooks_for: None,
             chat: None,
             teacher: None,
             teacher_chat: None,
@@ -149,6 +151,11 @@ impl Models {
     }
 
     fn load_hooks(&mut self, speech: &speechify_core::settings::Speech) {
+        let wanted = (speech.device.clone(), speech.voice_gate);
+        if self.hooks_for.as_ref() == Some(&wanted) {
+            return;
+        }
+        self.hooks_for = Some(wanted);
         self.detector = self.open_detector(&speech.device).map(DiagnosedDetector);
         self.speech.clear();
         if speech.voice_gate {
@@ -172,6 +179,7 @@ impl Models {
         self.everyday = None;
         self.speech.clear();
         self.detector = None;
+        self.hooks_for = None;
         let loaded = if speech.remote_url.trim().is_empty() {
             let opened = self.open(&catalog::dictation(), &speech.device);
             if opened.is_ok() {
@@ -289,10 +297,8 @@ impl Engines for Models {
         if self.teacher.is_none() {
             // The teacher runs on the same device as live dictation.
             self.teacher = Some(self.open(&catalog::teacher(), &settings.speech.device)?.0);
-            if self.detector.is_none() {
-                self.load_hooks(&settings.speech);
-            }
         }
+        self.load_hooks(&settings.speech);
         // The larger language model may take a while per dictation; nobody is waiting.
         let teacher_chat = chat(settings, &settings.teacher.rewrite_model, Duration::from_secs(180));
         let available = settings.rewrite.enabled

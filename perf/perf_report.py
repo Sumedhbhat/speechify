@@ -49,7 +49,7 @@ def speech(platform):
     return [
         ("time_ms", "Time over the recording", s["time_ms"], ms, "time", 5.0),
         ("realtime", "Speed", s["realtime"], times, "rate", 5.0),
-        ("kept_s", f"Audio kept, of {s['audio_s']:.0f} s", s["kept_s"], seconds, "count", 0.5),
+        ("kept_s", f"Audio kept, of {s['audio_s']:.0f} s", s["kept_s"], seconds, "time", 0.5),
         ("wer", "Words wrong after it", s["wer"], percent, "error", 0.005),
     ]
 

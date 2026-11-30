@@ -83,6 +83,15 @@ class Render(unittest.TestCase):
         self.assertIn("| Audio kept, of 17 s | 12.0 s | 12.0 s | 12.0 s |", body)
         self.assertIn("| rules: every scenario once |", body)
 
+    def test_audio_kept_needs_a_relative_change_too(self):
+        current = everywhere()
+        for p in current.values():
+            p["hooks"]["speech"]["kept_s"] = 13.0
+        self.assertIn("| Audio kept, of 17 s | 13.0 s (+8%) |", perf_report.render(current, doc(everywhere()), "", ""))
+        for p in current.values():
+            p["hooks"]["speech"]["kept_s"] = 15.0
+        self.assertIn("15.0 s (+25% ⚠️)", perf_report.render(current, doc(everywhere()), "", ""))
+
     def test_without_a_baseline(self):
         body = perf_report.render(everywhere(), None, "", "")
         self.assertIn("No nightly release has performance results yet", body)

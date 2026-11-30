@@ -183,8 +183,13 @@ pub(super) fn join<'a>(blocks: impl Iterator<Item = (&'a str, &'a str)>, literal
     for (raw, block) in blocks.filter(|(_, block)| !block.is_empty()) {
         if !out.is_empty() {
             let previous = out.lines().last().unwrap_or_default();
-            let spoken = if literal { None } else { format::leading_break(raw) };
-            out.push_str(spoken.unwrap_or(if ITEM.is_match(block) || ITEM.is_match(previous) { "\n" } else { " " }));
+            let between = match (literal, format::leading_break(raw)) {
+                (true, _) => " ",
+                (false, Some(spoken)) => spoken,
+                (false, None) if ITEM.is_match(block) || ITEM.is_match(previous) => "\n",
+                (false, None) => " ",
+            };
+            out.push_str(between);
         }
         out.push_str(block);
     }

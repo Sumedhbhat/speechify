@@ -216,7 +216,10 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     }
 
     pub fn handle_ago(&mut self, event: Event, ago_ms: u64) {
-        let settings = self.store.settings();
+        let mut settings = self.store.settings();
+        if self.session.is_recording() {
+            settings.speech = self.cost_for.clone();
+        }
         let unsure = matches!(event, Event::Down(bind) if bind.unsure(&settings.hotkeys));
         let mut started = false;
         let at = self.platform.now_ms().saturating_sub(ago_ms);
@@ -761,6 +764,7 @@ mod tests {
         /// Finds speech exactly, wherever the samples are not silent.
         detects: bool,
         sounding: Sounding,
+        gates: Vec<bool>,
         asr: Fixed,
         llm: Option<Scripted>,
         /// Used instead of `asr` and `llm` when set: they work on threads of their own.
@@ -772,7 +776,8 @@ mod tests {
     }
 
     impl Engines for Models {
-        fn everyday(&mut self, _: &Settings) -> Result<Services<'_>> {
+        fn everyday(&mut self, settings: &Settings) -> Result<Services<'_>> {
+            self.gates.push(settings.speech.voice_gate);
             if let Some(error) = &self.broken {
                 return Err(error.clone());
             }
@@ -824,6 +829,7 @@ mod tests {
                 speech: Vec::new(),
                 detects: false,
                 sounding: Sounding,
+                gates: Vec::new(),
                 asr: Fixed::new(heard),
                 llm: None,
                 shared: None,
@@ -846,6 +852,20 @@ mod tests {
         let mut settings = app.store.settings();
         change(&mut settings);
         app.store.save_settings(&settings).unwrap();
+    }
+
+    #[test]
+    fn a_recording_keeps_the_speech_settings_it_started_with() {
+        let mut app = app(&["all of it", "and again"]);
+        app.handle(Event::Down(Bind::PushToTalk));
+        set(&mut app, |s| s.speech.voice_gate = false);
+        app.platform.now += 1000;
+        app.handle(Event::Tick);
+        app.platform.now += 1000;
+        app.handle(Event::Up(Bind::PushToTalk));
+        assert!(!app.engines.gates.is_empty() && app.engines.gates.iter().all(|gate| *gate));
+        dictate(&mut app);
+        assert_eq!(app.engines.gates.last(), Some(&false));
     }
 
     #[test]
@@ -1012,6 +1032,7 @@ mod tests {
                 speech: Vec::new(),
                 detects: false,
                 sounding: Sounding,
+                gates: Vec::new(),
                 asr: Fixed::new(&[]),
                 llm: None,
                 shared: None,

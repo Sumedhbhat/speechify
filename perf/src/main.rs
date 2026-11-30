@@ -143,6 +143,7 @@ fn recognised(
     detector: &mut Detector,
     speech: &mut speech_hook::Services,
     pcm: &[f32],
+    silent_ok: bool,
 ) -> Result<String> {
     let request = Request {
         audio: pcm,
@@ -159,6 +160,7 @@ fn recognised(
     };
     match pipeline::run(&request, &settings(), &Store::memory(), services)? {
         Outcome::Text { record, .. } => Ok(record.raw),
+        Outcome::Silent | Outcome::Nothing if silent_ok => Ok(String::new()),
         other => Err(format!("The test clip gave {other:?}")),
     }
 }
@@ -175,7 +177,7 @@ fn speech_hook(runtime: &Path, engine: &mut Engine, detector: &mut Detector) -> 
         kept = speech_hook::clean(&mut speech, &pcm, false).len();
         runs.push(ms(start));
     }
-    let text = recognised(engine, detector, &mut speech, &pcm)?;
+    let text = recognised(engine, detector, &mut speech, &pcm, true)?;
     let audio_s = pcm.len() as f64 / 16_000.0;
     let time_ms = median(&runs);
     Ok(json!({
@@ -194,7 +196,7 @@ fn transcribe_hook(engine: &mut Engine, detector: &mut Detector, load_ms: f64) -
     let pcm = clip()?;
     let mut once = || -> Result<(f64, String)> {
         let start = Instant::now();
-        let text = recognised(engine, detector, &mut [], &pcm)?;
+        let text = recognised(engine, detector, &mut [], &pcm, false)?;
         Ok((ms(start), text))
     };
     let (first_ms, text) = once()?;
