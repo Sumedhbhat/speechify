@@ -127,7 +127,7 @@ def change(now, before, kind, floor, apart=True):
     return text.replace(")", " ⚠️)" if worse else " 🟢)"), "worse" if worse else "better"
 
 
-def metric_table(section, current, baseline, flags, unsure):
+def metric_table(section, current, baseline, flags, unsure, ref="main"):
     columns = [(key, label) for key, label in PLATFORMS if key in current]
     order = {}
     for key, _ in columns:
@@ -144,7 +144,7 @@ def metric_table(section, current, baseline, flags, unsure):
                 continue
             _, _, value, show, kind, floor, *basis = now
             if old and list(old[6:]) != basis:
-                cells.append(f"{show(value)} (main: {old[3](old[2])})")
+                cells.append(f"{show(value)} ({ref}: {old[3](old[2])})")
                 continue
             apart = separate(
                 current[key].get("round_values", {}).get(metric),
@@ -304,8 +304,8 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
     missing = [label for key, label in PLATFORMS if key not in current]
     flags = []
     unsure = []
-    transcription_rows = metric_table(transcription, current, baseline, flags, unsure)
-    cleanup_rows = metric_table(cleanup, current, baseline, flags, unsure)
+    transcription_rows = metric_table(transcription, current, baseline, flags, unsure, ref)
+    cleanup_rows = metric_table(cleanup, current, baseline, flags, unsure, ref)
     changed = flips(current, baseline)
     worse = [flip for flip in changed if not flip[2]]
     if not baseline:

@@ -112,6 +112,15 @@ class Render(unittest.TestCase):
         body = perf_report.render(everywhere(), doc(baseline), "")
         self.assertIn("different answers between rounds to scenarios (`main`: 2 on macOS)", body)
 
+    def test_a_stacked_base_is_named_when_call_counts_differ(self):
+        baseline = dict(doc(everywhere()), ref="feature-parent")
+        current = everywhere()
+        for p in current.values():
+            p["cleanup"]["llm"].update(calls=3, rejected=1)
+        body = perf_report.render(current, baseline, "")
+        self.assertIn("1/3 (feature-parent: 0/2)", body)
+        self.assertNotIn("(main:", body)
+
     def test_a_stacked_base_is_named_for_its_branch(self):
         baseline = dict(doc(everywhere(time_ms=500.0)), ref="feature-parent")
         body = perf_report.render(everywhere(), baseline, "")
