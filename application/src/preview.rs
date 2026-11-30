@@ -33,7 +33,7 @@ impl Library {
 
 #[cfg(test)]
 mod tests {
-    use crate::library::tests::library;
+    use crate::library::tests::{library, with_missing_data_dir};
 
     #[test]
     fn formats_with_the_users_settings() {
@@ -44,8 +44,7 @@ mod tests {
         assert_eq!(library.try_format("um hello there", "Slack"), "Hello there");
         assert_eq!(library.try_format("", "Slack"), "");
 
-        std::fs::remove_file(library.data_dir().join("speechify.db")).unwrap();
-        std::fs::create_dir(library.data_dir().join("speechify.db")).unwrap();
+        let library = with_missing_data_dir(library);
         assert_eq!(library.try_format("hello", "Slack"), "", "no database, no preview");
     }
 }

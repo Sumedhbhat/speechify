@@ -146,6 +146,11 @@ pub(crate) mod tests {
         Library::open(&speechify_core::testing::temp_dir(name), clock).unwrap()
     }
 
+    pub fn with_missing_data_dir(mut library: Library) -> Library {
+        library.data_dir = library.data_dir.join("missing");
+        library
+    }
+
     #[test]
     fn opens_its_folders_and_a_second_connection() {
         let dir = speechify_core::testing::temp_dir("library-open").join("nested");

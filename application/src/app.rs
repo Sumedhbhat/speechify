@@ -853,8 +853,7 @@ mod tests {
         assert!(!again.settings().sounds);
         assert_eq!(probes.get(), 1, "only the first start probes devices");
 
-        std::fs::remove_file(library.data_dir().join("speechify.db")).unwrap();
-        std::fs::create_dir(library.data_dir().join("speechify.db")).unwrap();
+        let library = crate::library::tests::with_missing_data_dir(library);
         assert!(library.controller(Fake::default(), models(), probe).is_err());
     }
 
