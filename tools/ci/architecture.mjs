@@ -337,16 +337,14 @@ function kindOf(file) {
 
 const moduleExtensions = [".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"];
 
-function resolve(from, file, files) {
-  const base = file.startsWith("/src/")
-    ? file.slice("/src/".length)
-    : path.posix.normalize(path.posix.join(path.posix.dirname(from), file));
+function resolveUiPath(base, files) {
   const tsFile = base.replace(/\.([cm]?)js(x?)$/, ".$1ts$2");
   const candidates = [base, tsFile];
   if (base.endsWith(".js")) candidates.push(`${base.slice(0, -3)}.tsx`);
+  const index = path.posix.join(base, "index");
   candidates.push(
     ...moduleExtensions.map((ext) => `${base}${ext}`),
-    ...moduleExtensions.map((ext) => `${base}/index${ext}`),
+    ...moduleExtensions.map((ext) => `${index}${ext}`),
   );
   return candidates.find((candidate) => files.has(candidate));
 }
@@ -367,8 +365,7 @@ export function uiProblems(files, src = "ui/src") {
     for (const { line, message } of parsed.problems) problems.push(`${where(line)}: ${message}`);
     for (const { spec, line } of parsed.references) {
       const pathname = spec.split(/[?#]/, 1)[0];
-      const modulePath = pathname.startsWith("/") ? path.posix.normalize(pathname) : pathname;
-      if (!modulePath.startsWith(".") && !modulePath.startsWith("/src/")) {
+      if (!pathname.startsWith(".") && !pathname.startsWith("/")) {
         if (spec.startsWith("@tauri-apps/") && file !== "shared/api.ts") {
           problems.push(
             `${where(line)}: only shared/api.ts talks to Tauri; use the typed api instead of ${spec}`,
@@ -376,7 +373,12 @@ export function uiProblems(files, src = "ui/src") {
         }
         continue;
       }
-      const target = resolve(file, modulePath, files);
+      const modulePath = path.posix.resolve("/src", path.posix.dirname(file), pathname);
+      if (modulePath !== "/src" && !modulePath.startsWith("/src/")) {
+        problems.push(`${where(line)}: ${spec} resolves outside ${src}`);
+        continue;
+      }
+      const target = resolveUiPath(modulePath.slice("/src/".length), files);
       if (!target) {
         problems.push(`${where(line)}: ${spec} does not resolve to a file in ${src}`);
         continue;

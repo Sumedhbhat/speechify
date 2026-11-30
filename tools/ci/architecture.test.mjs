@@ -392,6 +392,25 @@ describe("ui source boundary", () => {
     );
   });
 
+  test("checks root-relative directory indexes and paths that leave UI source", () => {
+    const copy = new Map(files);
+    copy.set("index.ts", `export const marker = "shell";`);
+    for (const spec of ["/src", "/src/", "/src/.?worker"]) {
+      copy.set("shared/path-probe.ts", `import "${spec}";`);
+      expectProblem(
+        uiProblems(copy),
+        /shared\/path-probe\.ts:1: shared modules may not import shell/,
+      );
+    }
+    for (const spec of ["/src/../outside.ts?worker", "../../outside.ts", "/outside.ts"]) {
+      copy.set("shared/path-probe.ts", `import "${spec}";`);
+      expectProblem(uiProblems(copy), /shared\/path-probe\.ts:1: .* resolves outside ui\/src/);
+    }
+    copy.delete("shared/path-probe.ts");
+    copy.set("path-probe.ts", `import "/src/.";`);
+    assert.deepEqual(uiProblems(copy), []);
+  });
+
   test("rejects a feature importing a page or another feature", () => {
     expectProblem(
       changed(
