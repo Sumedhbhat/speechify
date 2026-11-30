@@ -225,8 +225,40 @@ export function stripRust(source) {
 
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 
-function rustAttribute(pattern) {
-  return new RegExp(String.raw`#\s*\[\s*(?:(?:r#)?cfg_attr\s*\([^\[\]]*?,\s*)?${pattern}`, "g");
+function* rustAttributeItems(code, start, skipPredicate = false) {
+  let depth = 0;
+  let itemStart = start;
+  for (let index = start; index < code.length; index++) {
+    const token = code[index];
+    if ("([{".includes(token)) {
+      depth++;
+      continue;
+    }
+    const closes = ")]}".includes(token);
+    if (closes && depth > 0) {
+      depth--;
+      continue;
+    }
+    if (depth > 0 || (!closes && token !== ",")) continue;
+
+    if (skipPredicate) {
+      skipPredicate = false;
+    } else {
+      const item = code.slice(itemStart, index).trimStart();
+      const offset = index - item.length;
+      const conditional = /^(?:r#)?cfg_attr\s*\(/.exec(item);
+      if (conditional) yield* rustAttributeItems(code, offset + conditional[0].length, true);
+      else yield { item, offset };
+    }
+    if (closes) return;
+    itemStart = index + 1;
+  }
+}
+
+function* rustAttributes(code) {
+  for (const match of code.matchAll(/#\s*\[/g)) {
+    yield* rustAttributeItems(code, match.index + match[0].length);
+  }
 }
 
 export function desktopProblems(files, coreCrates, wiring = DESKTOP_WIRING) {
@@ -236,32 +268,28 @@ export function desktopProblems(files, coreCrates, wiring = DESKTOP_WIRING) {
   }
   const names = coreCrates.map((name) => name.replace(/[^\w]/g, "")).filter(Boolean);
   const core = names.length ? new RegExp(`\\b(?:${names.join("|")})\\b`, "g") : null;
-  const rules = [
-    [
-      rustAttribute(String.raw`(?:r#)?path\s*=`),
-      "#[path] may not move modules between the boundary's files",
-    ],
-    [/\binclude\s*!/g, "include! may not pull code past the boundary"],
-  ];
-  const wiringRules = [
-    [
-      rustAttribute(String.raw`(?:::\s*)?(?:r#)?tauri\s*::\s*(?:r#)?command\b`),
-      "Tauri commands belong outside the wiring modules",
-    ],
-    [
-      /\bpub\s*(?:\([^)]*\)\s*)?(?:use|type|extern\s+crate)\b/g,
-      "wiring modules may not re-export (pub use, pub type or pub extern crate)",
-    ],
-  ];
   for (const [file, source] of files) {
     const code = stripRust(source);
+    const isWiring = wiring.includes(file);
+    const report = (offset, message) =>
+      problems.push(`${file}:${lineOf(code, offset)}: ${message}`);
     const found = (pattern, message) => {
-      for (const match of code.matchAll(pattern))
-        problems.push(`${file}:${lineOf(code, match.index)}: ${message}`);
+      for (const match of code.matchAll(pattern)) report(match.index, message);
     };
-    for (const [pattern, message] of rules) found(pattern, message);
-    if (wiring.includes(file)) {
-      for (const [pattern, message] of wiringRules) found(pattern, message);
+    for (const { item, offset } of rustAttributes(code)) {
+      if (/^(?:r#)?path\s*=/.test(item)) {
+        report(offset, "#[path] may not move modules between the boundary's files");
+      }
+      if (isWiring && /^(?:::\s*)?(?:r#)?tauri\s*::\s*(?:r#)?command\b/.test(item)) {
+        report(offset, "Tauri commands belong outside the wiring modules");
+      }
+    }
+    found(/\binclude\s*!/g, "include! may not pull code past the boundary");
+    if (isWiring) {
+      found(
+        /\bpub\s*(?:\([^)]*\)\s*)?(?:use|type|extern\s+crate)\b/g,
+        "wiring modules may not re-export (pub use, pub type or pub extern crate)",
+      );
     } else if (core) {
       found(
         core,

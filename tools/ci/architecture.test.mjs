@@ -330,6 +330,33 @@ describe("desktop source boundary", () => {
       [],
     );
   });
+
+  test("balances conditional attribute arguments and ignores the predicate", () => {
+    expectProblem(
+      changed(
+        "desktop/src/main.rs",
+        (source) =>
+          `${source}\n#[cfg_attr(all(), doc = stringify!([help]), path = "models.rs")] mod again;\n`,
+      ),
+      /main\.rs:\d+: #\[path\] may not move modules/,
+    );
+    expectProblem(
+      changed(
+        "desktop/src/startup.rs",
+        (source) =>
+          `${source}\n#[cfg_attr(all(), cfg_attr(all(), doc = stringify!({[help]}), tauri::command))] fn command() {}\n`,
+      ),
+      /startup\.rs:\d+: Tauri commands belong outside the wiring modules/,
+    );
+    assert.deepEqual(
+      changed(
+        "desktop/src/startup.rs",
+        (source) =>
+          `${source}\n#[cfg_attr(any(unix, path = "desktop"), allow(dead_code))] fn helper() {}\n`,
+      ),
+      [],
+    );
+  });
 });
 
 describe("ui source boundary", () => {
