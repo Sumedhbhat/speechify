@@ -1,5 +1,6 @@
 import argparse
 import json
+import statistics
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,7 +9,7 @@ from string import Template
 SCHEMA = 2
 PLATFORMS = [("linux", "Linux"), ("macos", "macOS"), ("windows", "Windows")]
 KINDS = ["corrections", "repetition", "lists", "paragraphs", "fillers", "formatting", "keep as said"]
-NOISE = 0.15
+NOISE = 0.10
 COMMENT_LIMIT = 60_000
 FAILURE_ROWS = 40
 CELL_CHARS = 300
@@ -16,12 +17,42 @@ TEMPLATE = Path(__file__).with_name("perf_comment.md")
 
 
 def load_platforms(directory):
-    found = {}
-    for path in sorted(Path(directory).rglob("*.json")):
+    rounds = {"head": {}, "main": {}}
+    for path in sorted(Path(directory).rglob("*.json"), key=lambda p: (str(p.parent), len(p.name), p.name)):
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("schema") == SCHEMA and "platform" in data:
-            found[data["platform"]] = data
-    return found
+            side = "main" if path.parent.name == "main" else "head"
+            rounds[side].setdefault(data["platform"], []).append(data)
+    return {side: {key: combine(runs) for key, runs in found.items()} for side, found in rounds.items()}
+
+
+def median(values):
+    first = values[0]
+    if isinstance(first, dict):
+        return {
+            key: median([v[key] for v in values if isinstance(v, dict) and key in v]) for key, value in first.items()
+        }
+    numbers = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    if isinstance(first, bool) or not isinstance(first, (int, float)) or len(numbers) != len(values):
+        return first
+    return statistics.median_low(numbers)
+
+
+def answers(run):
+    return {s["id"]: (s.get("llm") or {}).get("answer") for s in run.get("scenarios", [])}
+
+
+def combine(runs):
+    combined = median(runs)
+    first = answers(runs[0])
+    combined["rounds"] = len(runs)
+    combined["round_values"] = {
+        row[0]: [r[2] for r in rows]
+        for row, *rows in zip(*[transcription(run) + cleanup(run) for run in [combined, *runs]])
+        if all(r[0] == row[0] for r in rows)
+    }
+    combined["unsteady"] = sorted(id for id in first if any(answers(r).get(id) != first[id] for r in runs[1:]))
+    return combined
 
 
 def ms(value):
@@ -71,7 +102,13 @@ def cleanup(platform):
     return rows
 
 
-def change(now, before, kind, floor):
+def separate(now, before):
+    if not now or not before or len(now) < 2 or len(before) < 2:
+        return True
+    return min(now) > max(before) or max(now) < min(before)
+
+
+def change(now, before, kind, floor, apart=True):
     if before is None:
         return "", None
     worse = {"time": now > before, "rate": now < before, "error": now > before, "count": now > before}[kind]
@@ -85,10 +122,12 @@ def change(now, before, kind, floor):
         flagged = abs(ratio) > NOISE and abs(now - before) > floor
     if not flagged or now == before:
         return (text if now != before else ""), None
+    if not apart:
+        return text.replace(")", " ~)"), "unsure"
     return text.replace(")", " ⚠️)" if worse else " 🟢)"), "worse" if worse else "better"
 
 
-def metric_table(section, current, baseline, flags):
+def metric_table(section, current, baseline, flags, unsure, ref="main"):
     columns = [(key, label) for key, label in PLATFORMS if key in current]
     order = {}
     for key, _ in columns:
@@ -105,11 +144,17 @@ def metric_table(section, current, baseline, flags):
                 continue
             _, _, value, show, kind, floor, *basis = now
             if old and list(old[6:]) != basis:
-                cells.append(f"{show(value)} (main: {old[3](old[2])})")
+                cells.append(f"{show(value)} ({ref}: {old[3](old[2])})")
                 continue
-            text, flag = change(value, old[2] if old else None, kind, floor)
+            apart = separate(
+                current[key].get("round_values", {}).get(metric),
+                baseline.get(key, {}).get("round_values", {}).get(metric),
+            )
+            text, flag = change(value, old[2] if old else None, kind, floor, apart)
             if flag == "worse":
                 flags.append(f"{name} on {label}")
+            elif flag == "unsure":
+                unsure.append(f"{name} on {label}")
             cells.append(show(value) + text)
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
@@ -233,49 +278,74 @@ def block(*lines):
     return "\n".join(["", *lines]) if lines else ""
 
 
-def render(current, baseline_doc, run_url, release, skipped_schema=None, limit=None, with_json=True, head_sha=""):
+def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=""):
     baseline = (baseline_doc or {}).get("platforms", {})
-    if baseline_doc:
-        sha = (baseline_doc.get("head_sha") or "")[:7]
+    sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
+    ref = (baseline_doc or {}).get("ref") or "main"
+    rounds = max((p.get("rounds", 1) for p in current.values()), default=1)
+    if baseline:
         comparison = (
-            f"Compared with `main` at `{sha}`, taken from the nightly release `{release}`. "
-            "If this branch is behind `main`, changes merged since then show up here too."
+            f"Compared with `{ref}` at `{sha}`, measured in the same job on the same runner as this branch, "
+            f"taking turns over {rounds} round{'' if rounds == 1 else 's'} each. A faster or slower runner slows both alike, so the difference is the code."
         )
-    elif skipped_schema is not None:
+        uncompared = [label for key, label in PLATFORMS if key in current and key not in baseline]
+        if uncompared:
+            comparison += (
+                f" Not compared on {', '.join(uncompared)}: `{ref}` could not be built or measured there, "
+                "or wrote results in another format."
+            )
+    elif sha:
         comparison = (
-            f"Not compared: the nightly release `{release}` has results in format {skipped_schema}, "
-            f"and this run writes format {SCHEMA}. The next merge to `main` that changes the engine records results in the new format."
+            f"Not compared: `{ref}` at `{sha}` could not be built or measured on any platform, "
+            "or wrote results in another format."
         )
     else:
-        comparison = "No nightly release has performance results yet. The next merge to `main` that changes the engine records them."
+        comparison = "Not compared: no build of `main` was measured in this run."
     missing = [label for key, label in PLATFORMS if key not in current]
     flags = []
-    transcription_rows = metric_table(transcription, current, baseline, flags)
-    cleanup_rows = metric_table(cleanup, current, baseline, flags)
+    unsure = []
+    transcription_rows = metric_table(transcription, current, baseline, flags, unsure, ref)
+    cleanup_rows = metric_table(cleanup, current, baseline, flags, unsure, ref)
     changed = flips(current, baseline)
     worse = [flip for flip in changed if not flip[2]]
-    if not baseline_doc:
+    if not baseline:
         verdict = ["Nothing to compare with yet."]
     elif not flags and not worse:
         verdict = ["No regressions beyond the noise margin."]
     else:
         verdict = []
         if flags:
-            verdict.append(f"Worse than main: {'; '.join(flags)}.")
+            verdict.append(f"Worse than {ref}: {'; '.join(flags)}.")
         if worse:
-            verdict.append(f"{len(worse)} scenario result(s) got worse; see Changes from main.")
+            verdict.append(f"{len(worse)} scenario result(s) got worse; see Changes from {ref}.")
+    if baseline and unsure:
+        verdict.append(f"Too noisy to tell from {ref}, because the rounds overlap: {'; '.join(unsure)}.")
     failing = failures(current, limit)
     used = models(current)
     footer = (
         f"Models are the defaults in `core/defaults.json`: speech `{used.get('speech')}`, "
         f"language model `{used.get('cleanup')}`."
     )
+    unsteady = []
+    for build, platforms in (("this branch", current), (f"`{ref}`", baseline)):
+        counts = [
+            f"{len(platforms[key]['unsteady'])} on {label}"
+            for key, label in PLATFORMS
+            if platforms.get(key, {}).get("unsteady")
+        ]
+        if counts:
+            unsteady.append(f"{build}: {', '.join(counts)}")
+    if unsteady:
+        footer += (
+            f" The language model gave different answers between rounds to scenarios ({'; '.join(unsteady)}), "
+            "so those results can change without a code change."
+        )
     before = models(baseline)
-    if baseline_doc and before and (before.get("speech"), before.get("cleanup_digest")) != (
+    if baseline and before and (before.get("speech"), before.get("cleanup_digest")) != (
         used.get("speech"),
         used.get("cleanup_digest"),
     ):
-        footer += f" `main` was measured with speech `{before.get('speech')}`, language model `{before.get('cleanup')}`."
+        footer += f" `{ref}` was measured with speech `{before.get('speech')}`, language model `{before.get('cleanup')}`."
     values = {
         "commit": head_sha[:7] or "this branch",
         "comparison": comparison,
@@ -285,7 +355,7 @@ def render(current, baseline_doc, run_url, release, skipped_schema=None, limit=N
         "transcription": "\n".join(transcription_rows),
         "cleanup": "\n".join(cleanup_rows),
         "scenarios": "\n".join(scenario_table(current, baseline)),
-        "changes": block("", "#### Changes from main", "", *[flip_line(*flip) for flip in changed]) if changed else "",
+        "changes": block("", f"#### Changes from {ref}", "", *[flip_line(*flip) for flip in changed]) if changed else "",
         "verdict": "\n".join(verdict),
         "failures": block(
             "", "<details><summary>Scenarios that fail on this branch</summary>", "", *failing, "", "</details>"
@@ -315,9 +385,9 @@ def render(current, baseline_doc, run_url, release, skipped_schema=None, limit=N
     return "\n".join(lines).strip("\n") + "\n"
 
 
-def comment(current, baseline_doc, run_url, release, skipped_schema, head_sha=""):
+def comment(current, baseline_doc, run_url, head_sha=""):
     for limit, with_json in ((FAILURE_ROWS, True), (FAILURE_ROWS, False), (0, False)):
-        body = render(current, baseline_doc, run_url, release, skipped_schema, limit, with_json, head_sha)
+        body = render(current, baseline_doc, run_url, limit, with_json, head_sha)
         if len(body) <= COMMENT_LIMIT:
             break
     return body
@@ -326,8 +396,8 @@ def comment(current, baseline_doc, run_url, release, skipped_schema, head_sha=""
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("results")
-    parser.add_argument("--baseline")
-    parser.add_argument("--baseline-release", default="")
+    parser.add_argument("--main-sha", default="")
+    parser.add_argument("--main-ref", default="main")
     parser.add_argument("--pr", type=int)
     parser.add_argument("--complete", action="store_true")
     parser.add_argument("--head-sha", required=True)
@@ -336,18 +406,14 @@ def main():
     parser.add_argument("--out-md", required=True)
     parser.add_argument("--out-summary")
     args = parser.parse_args()
-    current = load_platforms(args.results)
+    sides = load_platforms(args.results)
+    current = sides["head"]
     missing = [label for key, label in PLATFORMS if key not in current]
     if args.complete and missing:
         sys.exit(f"No results from {', '.join(missing)}")
-    baseline = None
-    skipped_schema = None
-    if args.baseline and Path(args.baseline).is_file():
-        loaded = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-        if loaded.get("schema") == SCHEMA:
-            baseline = loaded
-        else:
-            skipped_schema = loaded.get("schema")
+    baseline = (
+        {"head_sha": args.main_sha, "ref": args.main_ref, "platforms": sides["main"]} if args.main_sha else None
+    )
     record = {
         "schema": SCHEMA,
         "pr": args.pr,
@@ -357,12 +423,9 @@ def main():
         "platforms": current,
     }
     Path(args.out_json).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    release = args.baseline_release
-    Path(args.out_md).write_text(comment(current, baseline, args.run_url, release, skipped_schema, args.head_sha), encoding="utf-8")
+    Path(args.out_md).write_text(comment(current, baseline, args.run_url, args.head_sha), encoding="utf-8")
     if args.out_summary:
-        Path(args.out_summary).write_text(
-            render(current, baseline, args.run_url, release, skipped_schema, head_sha=args.head_sha), encoding="utf-8"
-        )
+        Path(args.out_summary).write_text(render(current, baseline, args.run_url, head_sha=args.head_sha), encoding="utf-8")
 
 
 if __name__ == "__main__":

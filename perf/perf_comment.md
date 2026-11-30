@@ -1,7 +1,7 @@
 ## Performance for `$commit`
 
 $comparison
-Timings come from shared GitHub runners: changes within ±$noise are usually noise, so only larger ones are marked (⚠️ worse, 🟢 better).
+Changes within ±$noise are treated as noise, so only larger ones are marked (⚠️ worse, 🟢 better), and only when every round of one build beat every round of the other. A larger change whose rounds overlap is shown with ~: the runner was too noisy to tell it apart from noise.
 $missing
 
 ### 1. Transcription

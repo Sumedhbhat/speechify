@@ -62,6 +62,8 @@ moon decides what each run checks. The first step of every Test job, `tools/ci/p
 
 These three job names are required checks, so they always run; a job with nothing to do passes.
 
+On a pull request, each Test job first checks that the branch contains the latest commit of its base branch, and fails with "This branch is behind main" if not. Rebase onto the latest base and push again. The `main` ruleset also requires a branch to be up to date before it merges, so a branch that falls behind after its checks passed has to be rebased again too. Stacked pull requests are checked against the branch they are based on, and their performance comment compares with that branch's tip and names it.
+
 A new pull request run cancels the one it supersedes. Release runs always finish.
 
 ## Performance and cleanup scenarios
@@ -70,28 +72,30 @@ On pull requests and on pushes to `main`, `ci.yml` also measures performance, bu
 
 The jobs run in this order:
 
-1. **Test (ubuntu-24.04, macos-15, windows-2025)** also builds the `perf` binary (`perf/src/main.rs`, `moon run perf:release`) in release mode and uploads it.
-2. **Measure (linux, macos, windows)** starts as soon as the Test job of its own platform passes, without waiting for the other platforms. Each platform is its own pair of jobs (`test-linux` then `measure-linux`, and so on) rather than one matrix, because a matrix job waits for every entry of the matrix before the next job starts. The pairs share their steps through YAML anchors. Each Measure job takes the binary built on its own platform and runs `perf/run.sh`, which measures three things:
+1. **Test (ubuntu-24.04, macos-15, windows-2025)** also builds the `perf` binary (`perf/src/main.rs`, `moon run perf:release`) in release mode. On a pull request it builds `perf` a second time from the commit on `main` that the pull request is merged onto (the first parent of GitHub's merge commit), in a git worktree with the same target folder, and caches that build by commit and platform. If that build fails, the Test job still passes and the comment says `main` was not compared. Both binaries are uploaded.
+2. **Measure (linux, macos, windows)** starts as soon as the Test job of its own platform passes, without waiting for the other platforms. Each platform is its own pair of jobs (`test-linux` then `measure-linux`, and so on) rather than one matrix, because a matrix job waits for every entry of the matrix before the next job starts. The pairs share their steps through YAML anchors. Each Measure job takes the binaries built on its own platform and runs `perf/run.sh`. It starts one Ollama and runs the pull request's build once to warm up, discarding the result, so neither build pays for the cold start. Then it runs the pull request's build and `main`'s build in turns, 5 rounds each (`PERF_ROUNDS`): main then branch, branch then main, and so on. Both get the pull request's `scenarios.json`. Each run measures three things:
    - **Transcription**: speech to raw text on `jfk.wav` with the default speech model. It reports the load time, the median time to text over 3 warm runs, the speed relative to real time, and the share of words wrong.
    - **Cleanup**: raw text to the typed text. It reports the rule formatter's time over every scenario, and the language model's typical and slowest call times. It also counts how many of the model's answers the app rejected, using the rules instead.
    - **Scenarios**: each case in `perf/scenarios.json` runs through the rules alone and through the default language model, with the real system prompt (`core/src/prompts/cleanup.txt`), vetting and fallback. Results are grouped by `kind`: corrections, repetition, lists, paragraphs, fillers, formatting, and keep as said.
 
    The language model runs under Ollama `v0.40.19`, which `perf/fetch-ollama.py` pins by SHA-256, and is called through Ollama's own `/api/chat` with thinking off, the way the app calls it by default. `perf/run.sh` starts an Ollama of its own on port 8089 (`PERF_LLM_PORT`) with its models in `.build/llm/models`, one request at a time and a 4096-token context. The model runs on the CPU on every platform, as the gate always has: on Linux and Windows the fetch keeps only Ollama's CPU libraries, leaving out the CUDA and Vulkan ones, and after the pull `perf/run.sh` re-creates the tag through `/api/create` with `num_gpu` 0, the same name and weights with no layers on a GPU. Ollama has no server-wide switch for this, and a runner's virtual GPU can be several times slower than its CPU, which would make the numbers jump between runs. The digest is read before the re-create. CI uploads the server log on every run, so it shows which backend ran. CI gives each request 180 seconds instead of the app's 6, and sends short dictations to the model too, so the prompt is judged on its answers rather than on how fast the runner is.
 3. **Performance report** waits for every Measure job and runs `.github/actions/performance-report` with one input, `target`:
-   - `branch` (pull requests): downloads `performance.json` from the newest nightly release that has one, and adds a new comment to the pull request on every run, headed with the commit it measured, so the comments read as a timeline of what each push changed. The layout is the template `perf/perf_comment.md`; `perf_report.py` fills in its `$name` fields, so a wording or order change goes in the template, not the script.
+   - `branch` (pull requests): compares the pull request with `main` measured in the same Measure jobs, and adds a new comment to the pull request on every run, headed with the commit it measured, so the comments read as a timeline of what each push changed. The layout is the template `perf/perf_comment.md`; `perf_report.py` fills in its `$name` fields, so a wording or order change goes in the template, not the script.
    - `main` (pushes to `main`): saves the three platforms as the `performance-baseline` artifact, only when all three were measured. `release.yml` attaches it to the nightly release as `performance.json`. When there is none, because the gate was skipped or a platform was missing, `release.yml` copies `performance.json` from the newest earlier nightly that has one.
 
    The comment:
-   - compares every number with that nightly release and marks changes beyond ±15% (and beyond a small absolute floor);
+   - compares every number with `main` from the same job and runner, using the median of each side's rounds, and marks changes beyond ±10% (and beyond a small absolute floor) only when every round of one build beat every round of the other. With 5 rounds each, unchanged code does that by chance one time in 126 for a given direction. With 3 it was one in 20, and that showed up: one run marked macOS 17% faster on identical code. macOS runners can vary 4× within one job, so a larger change whose rounds overlap is shown with ~ and listed in the verdict as too noisy to tell;
    - lists scenarios that started or stopped passing;
    - shows every failing scenario, with what was said and what came out;
    - ends with a JSON summary for tools to read, keyed by stable metric names such as `time_ms` and `llm_p90_ms`.
 
    The comment shows at most 40 failing rows, with long text shortened, so it stays under GitHub's size limit. The run's job summary has everything.
 
-   Rows are named for what they measure, not for a model, so changing a default keeps them comparable. The footer names the models, and says when `main` was measured with different ones. Results carry a format number, `SCHEMA` in `perf.rs` and in `perf_report.py`, and a test checks that the two match. Bump both when the results JSON changes shape. Until a nightly has results in the new format, pull requests say the baseline is in an older format instead of comparing.
+   Comparing with a nightly measured on another runner did not work: GitHub's shared runners come in faster and slower hardware, and on one Linux runner swap with no change to inference the rules pass took 2.0× as long, transcription 2.3× and the language model 3.0×. The runner's speed affects both builds in one job alike, so it drops out of the comparison.
 
-   Nothing is committed. The results live only on releases, so CI never pushes to a pull request branch and never starts runs that wait for approval. A merge with `[no-release]` publishes no nightly, so the next pull request compares with the release before it.
+   Rows are named for what they measure, not for a model, so changing a default keeps them comparable. The footer names the models, and says when `main` was measured with different ones. `main`'s build uses its own default speech model but the pull request's cleanup model, because `perf/run.sh` serves only that one. The footer also says when the language model gave a scenario different answers between rounds of the same build, and which build. Counts and word error rates follow the same rule as timings: a change is marked only when the rounds of the two builds do not overlap. At temperature 0 on one machine that should not happen, so it means those results can change without a code change. Results carry a format number, `SCHEMA` in `perf.rs` and in `perf_report.py`, and a test checks that the two match. Bump both when the results JSON changes shape. A pull request that changes the format, or that adds a scenario check `main`'s `perf` does not know, is not compared, and the comment says so.
+
+   Nothing is committed. The nightly's `performance.json` is a history of `main` and is no longer what pull requests compare with; `main` records the median of its rounds, with `rounds` and `unsteady` (scenarios whose answers changed between rounds) on each platform.
 
 None of this fails a pull request over a slower number or a worse scenario. The comment reports them. On `main`, Measure and Performance report may fail without failing the release.
 
@@ -113,11 +117,11 @@ Each scenario needs an `id`, a `kind`, the `raw` text and at least one check. `p
 To run it locally (Linux or macOS):
 
 ```
-npx moon run perf:measure          # perf/measure.sh: fetches, builds and writes .build/perf/local.json
-python3 perf/perf_report.py .build/perf --head-sha local --out-json .build/perf/record.json --out-md .build/perf/comment.md
+npx moon run perf:measure          # perf/measure.sh: fetches, builds and writes .build/perf/local/head/1.json, 2.json, 3.json
+python3 perf/perf_report.py .build/perf/local --head-sha local --out-json .build/perf/record.json --out-md .build/perf/comment.md
 ```
 
-`perf/measure.sh` runs `fetch-test-fixtures.sh`, `perf/fetch-ollama.py .build/llm`, the release build, and `perf/run.sh`, which needs port 8089 free; set `PERF_LLM_PORT` to use another. It never uses an Ollama you already run. Without `PERF_LLM_URL`, `target/release/perf perf/scenarios.json OUT.json` skips the cleanup model and runs everything else.
+`perf/measure.sh` runs `fetch-test-fixtures.sh`, `perf/fetch-ollama.py .build/llm`, the release build, and `perf/run.sh`, which needs port 8089 free. To compare with another build, set `PERF_MAIN_BIN` to its `perf` binary and add `--main-sha <commit>` to the report; set `PERF_LLM_PORT` to use another. It never uses an Ollama you already run. Without `PERF_LLM_URL`, `target/release/perf perf/scenarios.json OUT.json` skips the cleanup model and runs everything else.
 
 Tests: `npx moon run perf:test` (`cargo test -p speechify-perf`) covers the scenario checker and validation, and `npx moon run perf:test-report` (`python3 -m unittest discover -s perf -p 'test_*.py'`) covers the report. CI runs the first on every platform and the second on Linux, whenever `perf/` is affected.
 
