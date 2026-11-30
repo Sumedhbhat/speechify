@@ -127,7 +127,7 @@ pub struct Controller<P: Platform, E: Engines> {
     /// Declared first so that it is dropped first: work it left running
     /// elsewhere is told to stop before the engines are dropped.
     draft: Draft,
-    pub platform: P,
+    platform: P,
     pub engines: E,
     pub(crate) store: Store,
     session: Session,

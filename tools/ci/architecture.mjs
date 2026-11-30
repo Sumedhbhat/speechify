@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { parseSync, Visitor } from "vite";
 
 export const root = path.resolve(import.meta.dirname, "../..");
 
@@ -76,7 +77,7 @@ export function graphProblems(projects, packages, base = root) {
   const crates = new Map(packages.map((pkg) => [dirOf(path.dirname(pkg.manifest_path)), pkg]));
   const crateNames = new Set(packages.map((pkg) => pkg.name));
   const crateProjects = new Set(
-    [...crates.keys()].map((dir) => bySource.get(dir)?.id).filter(Boolean),
+    [...crates.keys()].map((dir) => bySource.get(dir)?.id).filter((id) => id && id !== "ui"),
   );
 
   for (const [id, policy] of Object.entries(PROJECTS)) {
@@ -111,6 +112,10 @@ export function graphProblems(projects, packages, base = root) {
       problems.push(`${dir}/Cargo.toml has no moon.yml listed in .moon/workspace.yml`);
       continue;
     }
+    if (project.id === "ui") {
+      problems.push(`${dir}/Cargo.toml: ui may not define a Cargo package`);
+      continue;
+    }
     const cargo = new Set();
     for (const dep of pkg.dependencies) {
       if (!dep.path) {
@@ -125,6 +130,12 @@ export function graphProblems(projects, packages, base = root) {
       if (!target) {
         problems.push(
           `${dir}/Cargo.toml: ${dep.rename ?? dep.name} points at ${dirOf(dep.path)}, which is not a moon project`,
+        );
+        continue;
+      }
+      if (target.id === "ui") {
+        problems.push(
+          `${dir}/Cargo.toml: ${dep.rename ?? dep.name} points at ui; the desktop-to-ui edge is for bundling`,
         );
         continue;
       }
@@ -228,8 +239,8 @@ export function desktopProblems(files, coreCrates, wiring = DESKTOP_WIRING) {
   const wiringRules = [
     [/#\s*\[\s*tauri\s*::\s*command\b/g, "Tauri commands belong outside the wiring modules"],
     [
-      /\bpub\s*(?:\([^)]*\)\s*)?(?:use|type)\b/g,
-      "wiring modules may not re-export (pub use or pub type)",
+      /\bpub\s*(?:\([^)]*\)\s*)?(?:use|type|extern\s+crate)\b/g,
+      "wiring modules may not re-export (pub use, pub type or pub extern crate)",
     ],
   ];
   for (const [file, source] of files) {
@@ -251,54 +262,62 @@ export function desktopProblems(files, coreCrates, wiring = DESKTOP_WIRING) {
   return problems;
 }
 
-export function stripTs(source) {
-  let out = "";
-  let i = 0;
-  while (i < source.length) {
-    const c = source[i];
-    const d = source[i + 1];
-    if (c === "/" && d === "/") {
-      const end = source.indexOf("\n", i);
-      i = end < 0 ? source.length : end;
-      continue;
+function uiReferences(file, source) {
+  const { program, comments, errors } = parseSync(file, source);
+  const references = [];
+  const problems = errors.map((error) => ({
+    line: lineOf(source, error.labels[0]?.start ?? 0),
+    message: error.message,
+  }));
+  if (problems.length) return { references, problems };
+  const add = (node, target) => {
+    const line = lineOf(source, node.start);
+    if (target?.type === "Literal" && typeof target.value === "string") {
+      references.push({ spec: target.value, line });
+    } else if (target?.type === "TemplateLiteral" && target.expressions.length === 0) {
+      references.push({ spec: target.quasis[0].value.cooked, line });
+    } else {
+      problems.push({
+        line,
+        message: "use a literal module path so the UI boundary can be checked",
+      });
     }
-    if (c === "/" && d === "*") {
-      const end = source.indexOf("*/", i + 2);
-      const stop = end < 0 ? source.length : end + 2;
-      out += blank(source.slice(i, stop));
-      i = stop;
-      continue;
+  };
+  for (const comment of comments) {
+    const reference = /^\/\s*<reference\s+path\s*=\s*(["'])([^"']+)\1/.exec(comment.value);
+    if (comment.type === "Line" && reference) {
+      references.push({ spec: reference[2], line: lineOf(source, comment.start) });
     }
-    if (c === '"' || c === "'" || c === "`") {
-      const start = i++;
-      while (i < source.length && source[i] !== c) i += source[i] === "\\" ? 2 : 1;
-      i++;
-      out += source.slice(start, i);
-      continue;
-    }
-    out += source[i++];
   }
-  return out;
-}
-
-const SPECIFIERS = [
-  /\b(?:import|export)\b[^;"'`]*?\bfrom\s*(["'])([^"'\n]+)\1/g,
-  /\bimport\s*(["'])([^"'\n]+)\1/g,
-  /\bimport\s*\(\s*(["'])([^"'\n]+)\1\s*\)/g,
-  /\brequire\s*\(\s*(["'])([^"'\n]+)\1\s*\)/g,
-];
-
-export function specifiers(source) {
-  const found = [];
-  for (const match of source.matchAll(/^\s*\/\/\/\s*<reference\s+path\s*=\s*(["'])([^"']+)\1/gm)) {
-    found.push({ spec: match[2], line: lineOf(source, match.index) });
-  }
-  const code = stripTs(source);
-  for (const pattern of SPECIFIERS) {
-    for (const match of code.matchAll(pattern))
-      found.push({ spec: match[2], line: lineOf(code, match.index) });
-  }
-  return found;
+  new Visitor({
+    ImportDeclaration: (node) => add(node, node.source),
+    ExportAllDeclaration: (node) => add(node, node.source),
+    ExportNamedDeclaration: (node) => {
+      if (node.source) add(node, node.source);
+    },
+    ImportExpression: (node) => add(node, node.source),
+    TSImportType: (node) => add(node, node.source),
+    TSExternalModuleReference: (node) => add(node, node.expression),
+    CallExpression(node) {
+      const { callee } = node;
+      if (callee.type === "Identifier" && callee.name === "require") {
+        add(node, node.arguments[0]);
+      }
+      if (
+        callee.type === "MemberExpression" &&
+        callee.object.type === "MetaProperty" &&
+        callee.object.meta.name === "import" &&
+        (callee.property.name === "glob" || callee.property.value === "glob")
+      ) {
+        problems.push({
+          line: lineOf(source, node.start),
+          message:
+            "use explicit imports so the UI boundary can be checked instead of import.meta.glob",
+        });
+      }
+    },
+  }).visit(program);
+  return { references, problems };
 }
 
 function kindOf(file) {
@@ -317,7 +336,10 @@ function kindOf(file) {
 }
 
 function resolve(from, spec, files) {
-  const base = path.posix.normalize(path.posix.join(path.posix.dirname(from), spec));
+  const file = spec.split(/[?#]/, 1)[0];
+  const base = file.startsWith("/src/")
+    ? path.posix.normalize(file.slice("/src/".length))
+    : path.posix.normalize(path.posix.join(path.posix.dirname(from), file));
   const stem = base.replace(/\.js$/, "");
   return [base, `${stem}.ts`, `${stem}.tsx`, `${stem}/index.ts`].find((candidate) =>
     files.has(candidate),
@@ -336,8 +358,10 @@ export function uiProblems(files, src = "ui/src") {
       );
       continue;
     }
-    for (const { spec, line } of specifiers(source)) {
-      if (!spec.startsWith(".")) {
+    const parsed = uiReferences(file, source);
+    for (const { line, message } of parsed.problems) problems.push(`${where(line)}: ${message}`);
+    for (const { spec, line } of parsed.references) {
+      if (!spec.startsWith(".") && !spec.startsWith("/src/")) {
         if (spec.startsWith("@tauri-apps/") && file !== "shared/api.ts") {
           problems.push(
             `${where(line)}: only shared/api.ts talks to Tauri; use the typed api instead of ${spec}`,

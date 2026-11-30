@@ -77,13 +77,25 @@ describe("workspace graph", () => {
     expectProblem(graphProblems(projects, changed), /must be a path dependency/);
   });
 
-  test("rejects the edges Moon's own constraints let through", () => {
+  test("rejects dependencies between UI and OS", () => {
     const changed = clone(projects);
     (project(changed, "ui").dependencies ??= []).push({ id: "os" });
     (project(changed, "os").dependencies ??= []).push({ id: "ui" });
     const problems = graphProblems(changed, packages);
     expectProblem(problems, /ui may not depend on os/);
     expectProblem(problems, /os may not depend on ui/);
+  });
+
+  test("rejects a Cargo package or dependency at the UI bundling edge", () => {
+    const changed = clone(packages);
+    crate(changed, "desktop").dependencies.push(pathDep("ui", { rename: "frontend" }));
+    expectProblem(graphProblems(projects, changed), /frontend points at ui.*bundling/);
+    changed.push({
+      name: "speechify-ui",
+      manifest_path: path.join(root, "ui", "Cargo.toml"),
+      dependencies: [],
+    });
+    expectProblem(graphProblems(projects, changed), /ui may not define a Cargo package/);
   });
 
   test("rejects a project whose layer or tags drift", () => {
@@ -167,9 +179,6 @@ describe("Moon's native constraints with the real configuration", () => {
     test(`rejects ${source} -> ${target}`, () =>
       withEdge(source, target, (output) => assert.match(output, reason)));
   }
-
-  test("lets ui -> os through, which the graph check rejects", () =>
-    withEdge("ui", "os", (output) => assert.equal(output, "")));
 });
 
 describe("desktop source boundary", () => {
@@ -215,13 +224,21 @@ describe("desktop source boundary", () => {
   });
 
   test("rejects the engine under a Cargo alias", () => {
+    const packages = cargoPackages();
+    packages
+      .find((pkg) => pkg.name === "speechify")
+      .dependencies.push({
+        name: "speechify-core",
+        path: path.join(root, "core"),
+        rename: "engine",
+      });
     const copy = new Map(files);
     copy.set(
       "desktop/src/shell.rs",
       `${files.get("desktop/src/shell.rs")}\nfn f() { engine::catalog::models(); }\n`,
     );
     expectProblem(
-      desktopProblems(copy, [...crates, "engine"]),
+      desktopProblems(copy, desktopCoreCrates(packages)),
       /desktop\/src\/shell\.rs:\d+: the speech engine/,
     );
     assert.deepEqual(desktopProblems(copy, crates), []);
@@ -245,6 +262,13 @@ describe("desktop source boundary", () => {
       changed(
         "desktop/src/startup.rs",
         (source) => `pub(crate) type Engine = speechify_core::store::Store;\n${source}`,
+      ),
+      /startup\.rs:1: wiring modules may not re-export/,
+    );
+    expectProblem(
+      changed(
+        "desktop/src/startup.rs",
+        (source) => `pub extern crate speechify_core as engine;\n${source}`,
       ),
       /startup\.rs:1: wiring modules may not re-export/,
     );
@@ -304,6 +328,11 @@ describe("ui source boundary", () => {
     ],
     ["a re-export", `export * from "../pages/home";`, /shared modules may not import page modules/],
     [
+      "a re-export with a string name",
+      `export { createHomePage as "home-page" } from "../pages/home";`,
+      /shared modules may not import page modules/,
+    ],
+    [
       "a type re-export",
       `export type { Dictation } from "../features/history/timing";`,
       /may not import feature history/,
@@ -311,6 +340,16 @@ describe("ui source boundary", () => {
     [
       "an inline type import",
       `type Home = typeof import("../pages/home");`,
+      /shared modules may not import page modules/,
+    ],
+    [
+      "a dynamic import with a template path",
+      "export const home = import(`../pages/home`);",
+      /shared modules may not import page modules/,
+    ],
+    [
+      "a Vite root-relative import",
+      `import "/src/pages/home.ts";`,
       /shared modules may not import page modules/,
     ],
     [
@@ -367,11 +406,14 @@ describe("ui source boundary", () => {
     );
   });
 
-  test("ignores imports in comments and rejects ones that do not resolve", () => {
+  test("ignores imports in comments and strings and rejects unresolved imports", () => {
     assert.deepEqual(
       changed(
         "shared/format.ts",
-        (s) => `// import "../pages/home";\n/* export * from "../app"; */\n${s}`,
+        (s) =>
+          '// import "../pages/home";\n/* export * from "../app"; */\n' +
+          'export const example = `import "../pages/home";`;\n' +
+          s,
       ),
       [],
     );
@@ -382,6 +424,30 @@ describe("ui source boundary", () => {
     expectProblem(
       changed("widgets/thing.ts", () => `export const x = 1;\n`),
       /widgets\/thing\.ts: put it in ui\/src itself/,
+    );
+  });
+
+  test("requires dynamic imports to have a determinable target", () => {
+    expectProblem(
+      changed(
+        "shared/format.ts",
+        (s) => "export const page = (name: string) => import(`../pages/${name}.ts`);\n" + s,
+      ),
+      /shared\/format\.ts:1: use a literal module path/,
+    );
+    expectProblem(
+      changed(
+        "shared/format.ts",
+        (s) => 'export const pages = import.meta.glob("../pages/*.ts");\n' + s,
+      ),
+      /shared\/format\.ts:1: use explicit imports/,
+    );
+    assert.deepEqual(
+      changed(
+        "pages/notes.ts",
+        (s) => "export const loadHistory = () => import(`../features/history`);\n" + s,
+      ),
+      [],
     );
   });
 
