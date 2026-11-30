@@ -84,7 +84,7 @@ The jobs run in this order:
    - `main` (pushes to `main`): saves the three platforms as the `performance-baseline` artifact, only when all three were measured. `release.yml` attaches it to the nightly release as `performance.json`. When there is none, because the gate was skipped or a platform was missing, `release.yml` copies `performance.json` from the newest earlier nightly that has one.
 
    The comment:
-   - compares every number with `main` from the same job and runner, using the median of each side's rounds, and marks changes beyond ±10% (and beyond a small absolute floor);
+   - compares every number with `main` from the same job and runner, using the median of each side's rounds, and marks changes beyond ±10% (and beyond a small absolute floor) only when every round of one build beat every round of the other. With 3 rounds each, unchanged code does that by chance one time in 20 for a given direction. macOS runners can vary 4× within one job, so a larger change whose rounds overlap is shown with ~ and listed in the verdict as too noisy to tell;
    - lists scenarios that started or stopped passing;
    - shows every failing scenario, with what was said and what came out;
    - ends with a JSON summary for tools to read, keyed by stable metric names such as `time_ms` and `llm_p90_ms`.

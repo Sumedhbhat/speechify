@@ -46,6 +46,11 @@ def combine(runs):
     combined = median(runs)
     first = answers(runs[0])
     combined["rounds"] = len(runs)
+    combined["round_values"] = {
+        row[0]: [r[2] for r in rows]
+        for row, *rows in zip(*[transcription(run) + cleanup(run) for run in [combined, *runs]])
+        if row[4] in ("time", "rate") and all(r[0] == row[0] for r in rows)
+    }
     combined["unsteady"] = sorted(id for id in first if any(answers(r).get(id) != first[id] for r in runs[1:]))
     return combined
 
@@ -97,7 +102,13 @@ def cleanup(platform):
     return rows
 
 
-def change(now, before, kind, floor):
+def separate(now, before):
+    if not now or not before or len(now) < 2 or len(before) < 2:
+        return True
+    return min(now) > max(before) or max(now) < min(before)
+
+
+def change(now, before, kind, floor, apart=True):
     if before is None:
         return "", None
     worse = {"time": now > before, "rate": now < before, "error": now > before, "count": now > before}[kind]
@@ -111,10 +122,12 @@ def change(now, before, kind, floor):
         flagged = abs(ratio) > NOISE and abs(now - before) > floor
     if not flagged or now == before:
         return (text if now != before else ""), None
+    if not apart:
+        return text.replace(")", " ~)"), "unsure"
     return text.replace(")", " ⚠️)" if worse else " 🟢)"), "worse" if worse else "better"
 
 
-def metric_table(section, current, baseline, flags):
+def metric_table(section, current, baseline, flags, unsure):
     columns = [(key, label) for key, label in PLATFORMS if key in current]
     order = {}
     for key, _ in columns:
@@ -133,9 +146,15 @@ def metric_table(section, current, baseline, flags):
             if old and list(old[6:]) != basis:
                 cells.append(f"{show(value)} (main: {old[3](old[2])})")
                 continue
-            text, flag = change(value, old[2] if old else None, kind, floor)
+            apart = separate(
+                current[key].get("round_values", {}).get(metric),
+                baseline.get(key, {}).get("round_values", {}).get(metric),
+            )
+            text, flag = change(value, old[2] if old else None, kind, floor, apart)
             if flag == "worse":
                 flags.append(f"{name} on {label}")
+            elif flag == "unsure":
+                unsure.append(f"{name} on {label}")
             cells.append(show(value) + text)
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
@@ -283,8 +302,9 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
         comparison = "Not compared: no build of `main` was measured in this run."
     missing = [label for key, label in PLATFORMS if key not in current]
     flags = []
-    transcription_rows = metric_table(transcription, current, baseline, flags)
-    cleanup_rows = metric_table(cleanup, current, baseline, flags)
+    unsure = []
+    transcription_rows = metric_table(transcription, current, baseline, flags, unsure)
+    cleanup_rows = metric_table(cleanup, current, baseline, flags, unsure)
     changed = flips(current, baseline)
     worse = [flip for flip in changed if not flip[2]]
     if not baseline:
@@ -297,6 +317,8 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
             verdict.append(f"Worse than main: {'; '.join(flags)}.")
         if worse:
             verdict.append(f"{len(worse)} scenario result(s) got worse; see Changes from main.")
+    if baseline and unsure:
+        verdict.append(f"Too noisy to tell from main, because the rounds overlap: {'; '.join(unsure)}.")
     failing = failures(current, limit)
     used = models(current)
     footer = (

@@ -264,6 +264,24 @@ class Command(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("could not be built or measured on any platform", body)
 
+    def test_rounds_that_overlap_are_not_marked(self):
+        main = {"macos": [platform("macos", time_ms=t) for t in (1800.0, 1950.0, 1760.0)]}
+        head = {"macos": [platform("macos", time_ms=t) for t in (3750.0, 3200.0, 1010.0)]}
+        out, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(record["platforms"]["macos"]["round_values"]["time_ms"], [3750.0, 3200.0, 1010.0])
+        self.assertIn("3200 ms (+78% ~)", body)
+        self.assertIn("No regressions beyond the noise margin.", body)
+        self.assertIn("Too noisy to tell from main, because the rounds overlap: Time to text on macOS", body)
+
+    def test_rounds_that_separate_are_marked(self):
+        main = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1010.0, 990.0)]}
+        head = {"linux": [platform("linux", time_ms=t) for t in (1150.0, 1140.0, 1160.0)]}
+        out, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("1150 ms (+15% ⚠️)", body)
+        self.assertNotIn("Too noisy", body)
+
 
 if __name__ == "__main__":
     unittest.main()
