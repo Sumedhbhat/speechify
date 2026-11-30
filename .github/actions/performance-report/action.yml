@@ -41,6 +41,7 @@ runs:
       env:
         TARGET: ${{ inputs.target }}
         MAIN_SHA: ${{ inputs.main-sha }}
+        MAIN_REF: ${{ github.event.pull_request.base.ref || 'main' }}
         PR: ${{ github.event.pull_request.number }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -50,7 +51,7 @@ runs:
         if [ "$TARGET" = branch ]; then
           args+=(--pr "$PR")
           if [ -n "$MAIN_SHA" ]; then
-            args+=(--main-sha "$MAIN_SHA")
+            args+=(--main-sha "$MAIN_SHA" --main-ref "$MAIN_REF")
           fi
         else
           args+=(--complete)

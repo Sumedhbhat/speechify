@@ -104,7 +104,20 @@ class Render(unittest.TestCase):
         current = everywhere()
         current["linux"]["unsteady"] = ["filler-short"]
         body = perf_report.render(current, doc(everywhere()), "")
-        self.assertIn("different answers between rounds to scenarios (1 on Linux)", body)
+        self.assertIn("different answers between rounds to scenarios (this branch: 1 on Linux)", body)
+
+    def test_unsteady_answers_on_main_are_named(self):
+        baseline = everywhere()
+        baseline["macos"]["unsteady"] = ["filler-short", "list-counted"]
+        body = perf_report.render(everywhere(), doc(baseline), "")
+        self.assertIn("different answers between rounds to scenarios (`main`: 2 on macOS)", body)
+
+    def test_a_stacked_base_is_named_for_its_branch(self):
+        baseline = dict(doc(everywhere(time_ms=500.0)), ref="feature-parent")
+        body = perf_report.render(everywhere(), baseline, "")
+        self.assertIn("Compared with `feature-parent` at `abcdef1`", body)
+        self.assertIn("Worse than feature-parent: Time to text on Linux", body)
+        self.assertNotIn("main", body.split("### Verdict")[1].split("<details>")[0])
 
     def test_missing_platform_is_named(self):
         current = everywhere()
@@ -273,6 +286,19 @@ class Command(unittest.TestCase):
         self.assertIn("3200 ms (+78% ~)", body)
         self.assertIn("No regressions beyond the noise margin.", body)
         self.assertIn("Too noisy to tell from main, because the rounds overlap: Time to text on macOS", body)
+
+    def test_counts_whose_rounds_overlap_are_not_marked(self):
+        def rejecting(n):
+            p = platform("linux")
+            p["cleanup"]["llm"].update(calls=10, rejected=n)
+            return p
+
+        main = {"linux": [rejecting(n) for n in (0, 1, 2)]}
+        head = {"linux": [rejecting(n) for n in (1, 2, 3)]}
+        out, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("2/10 (+1 ~)", body)
+        self.assertIn("Too noisy to tell from main, because the rounds overlap: Answers rejected", body)
 
     def test_rounds_that_separate_are_marked(self):
         main = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1010.0, 990.0)]}

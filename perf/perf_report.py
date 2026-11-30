@@ -49,7 +49,7 @@ def combine(runs):
     combined["round_values"] = {
         row[0]: [r[2] for r in rows]
         for row, *rows in zip(*[transcription(run) + cleanup(run) for run in [combined, *runs]])
-        if row[4] in ("time", "rate") and all(r[0] == row[0] for r in rows)
+        if all(r[0] == row[0] for r in rows)
     }
     combined["unsteady"] = sorted(id for id in first if any(answers(r).get(id) != first[id] for r in runs[1:]))
     return combined
@@ -281,21 +281,22 @@ def block(*lines):
 def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=""):
     baseline = (baseline_doc or {}).get("platforms", {})
     sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
+    ref = (baseline_doc or {}).get("ref") or "main"
     rounds = max((p.get("rounds", 1) for p in current.values()), default=1)
     if baseline:
         comparison = (
-            f"Compared with `main` at `{sha}`, measured in the same job on the same runner as this branch, "
+            f"Compared with `{ref}` at `{sha}`, measured in the same job on the same runner as this branch, "
             f"taking turns over {rounds} round{'' if rounds == 1 else 's'} each. A faster or slower runner slows both alike, so the difference is the code."
         )
         uncompared = [label for key, label in PLATFORMS if key in current and key not in baseline]
         if uncompared:
             comparison += (
-                f" Not compared on {', '.join(uncompared)}: `main` could not be built or measured there, "
+                f" Not compared on {', '.join(uncompared)}: `{ref}` could not be built or measured there, "
                 "or wrote results in another format."
             )
     elif sha:
         comparison = (
-            f"Not compared: `main` at `{sha}` could not be built or measured on any platform, "
+            f"Not compared: `{ref}` at `{sha}` could not be built or measured on any platform, "
             "or wrote results in another format."
         )
     else:
@@ -314,22 +315,26 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
     else:
         verdict = []
         if flags:
-            verdict.append(f"Worse than main: {'; '.join(flags)}.")
+            verdict.append(f"Worse than {ref}: {'; '.join(flags)}.")
         if worse:
-            verdict.append(f"{len(worse)} scenario result(s) got worse; see Changes from main.")
+            verdict.append(f"{len(worse)} scenario result(s) got worse; see Changes from {ref}.")
     if baseline and unsure:
-        verdict.append(f"Too noisy to tell from main, because the rounds overlap: {'; '.join(unsure)}.")
+        verdict.append(f"Too noisy to tell from {ref}, because the rounds overlap: {'; '.join(unsure)}.")
     failing = failures(current, limit)
     used = models(current)
     footer = (
         f"Models are the defaults in `core/defaults.json`: speech `{used.get('speech')}`, "
         f"language model `{used.get('cleanup')}`."
     )
-    unsteady = [
-        f"{len(current[key]['unsteady'])} on {label}"
-        for key, label in PLATFORMS
-        if current.get(key, {}).get("unsteady")
-    ]
+    unsteady = []
+    for build, platforms in (("this branch", current), (f"`{ref}`", baseline)):
+        counts = [
+            f"{len(platforms[key]['unsteady'])} on {label}"
+            for key, label in PLATFORMS
+            if platforms.get(key, {}).get("unsteady")
+        ]
+        if counts:
+            unsteady.append(f"{build}: {', '.join(counts)}")
     if unsteady:
         footer += (
             f" The language model gave different answers between rounds to scenarios ({'; '.join(unsteady)}), "
@@ -340,7 +345,7 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
         used.get("speech"),
         used.get("cleanup_digest"),
     ):
-        footer += f" `main` was measured with speech `{before.get('speech')}`, language model `{before.get('cleanup')}`."
+        footer += f" `{ref}` was measured with speech `{before.get('speech')}`, language model `{before.get('cleanup')}`."
     values = {
         "commit": head_sha[:7] or "this branch",
         "comparison": comparison,
@@ -350,7 +355,7 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
         "transcription": "\n".join(transcription_rows),
         "cleanup": "\n".join(cleanup_rows),
         "scenarios": "\n".join(scenario_table(current, baseline)),
-        "changes": block("", "#### Changes from main", "", *[flip_line(*flip) for flip in changed]) if changed else "",
+        "changes": block("", f"#### Changes from {ref}", "", *[flip_line(*flip) for flip in changed]) if changed else "",
         "verdict": "\n".join(verdict),
         "failures": block(
             "", "<details><summary>Scenarios that fail on this branch</summary>", "", *failing, "", "</details>"
@@ -392,6 +397,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("results")
     parser.add_argument("--main-sha", default="")
+    parser.add_argument("--main-ref", default="main")
     parser.add_argument("--pr", type=int)
     parser.add_argument("--complete", action="store_true")
     parser.add_argument("--head-sha", required=True)
@@ -405,7 +411,9 @@ def main():
     missing = [label for key, label in PLATFORMS if key not in current]
     if args.complete and missing:
         sys.exit(f"No results from {', '.join(missing)}")
-    baseline = {"head_sha": args.main_sha, "platforms": sides["main"]} if args.main_sha else None
+    baseline = (
+        {"head_sha": args.main_sha, "ref": args.main_ref, "platforms": sides["main"]} if args.main_sha else None
+    )
     record = {
         "schema": SCHEMA,
         "pr": args.pr,
