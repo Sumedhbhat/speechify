@@ -335,21 +335,26 @@ function kindOf(file) {
   return { kind: "unknown" };
 }
 
-function resolve(from, spec, files) {
-  const file = spec.split(/[?#]/, 1)[0];
+const moduleExtensions = [".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"];
+
+function resolve(from, file, files) {
   const base = file.startsWith("/src/")
-    ? path.posix.normalize(file.slice("/src/".length))
+    ? file.slice("/src/".length)
     : path.posix.normalize(path.posix.join(path.posix.dirname(from), file));
-  const stem = base.replace(/\.js$/, "");
-  return [base, `${stem}.ts`, `${stem}.tsx`, `${stem}/index.ts`].find((candidate) =>
-    files.has(candidate),
+  const tsFile = base.replace(/\.([cm]?)js(x?)$/, ".$1ts$2");
+  const candidates = [base, tsFile];
+  if (base.endsWith(".js")) candidates.push(`${base.slice(0, -3)}.tsx`);
+  candidates.push(
+    ...moduleExtensions.map((ext) => `${base}${ext}`),
+    ...moduleExtensions.map((ext) => `${base}/index${ext}`),
   );
+  return candidates.find((candidate) => files.has(candidate));
 }
 
 export function uiProblems(files, src = "ui/src") {
   const problems = [];
   for (const [file, source] of files) {
-    if (!/\.tsx?$/.test(file)) continue;
+    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(file)) continue;
     const from = kindOf(file);
     const where = (line) => `${src}/${file}:${line}`;
     if (from.kind === "unknown") {
@@ -361,7 +366,9 @@ export function uiProblems(files, src = "ui/src") {
     const parsed = uiReferences(file, source);
     for (const { line, message } of parsed.problems) problems.push(`${where(line)}: ${message}`);
     for (const { spec, line } of parsed.references) {
-      if (!spec.startsWith(".") && !spec.startsWith("/src/")) {
+      const pathname = spec.split(/[?#]/, 1)[0];
+      const modulePath = pathname.startsWith("/") ? path.posix.normalize(pathname) : pathname;
+      if (!modulePath.startsWith(".") && !modulePath.startsWith("/src/")) {
         if (spec.startsWith("@tauri-apps/") && file !== "shared/api.ts") {
           problems.push(
             `${where(line)}: only shared/api.ts talks to Tauri; use the typed api instead of ${spec}`,
@@ -369,7 +376,7 @@ export function uiProblems(files, src = "ui/src") {
         }
         continue;
       }
-      const target = resolve(file, spec, files);
+      const target = resolve(file, modulePath, files);
       if (!target) {
         problems.push(`${where(line)}: ${spec} does not resolve to a file in ${src}`);
         continue;

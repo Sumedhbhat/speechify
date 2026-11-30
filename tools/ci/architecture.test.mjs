@@ -353,6 +353,11 @@ describe("ui source boundary", () => {
       /shared modules may not import page modules/,
     ],
     [
+      "a root-relative worker import with a dot segment and query",
+      `import HomeWorker from "/./src/pages/home.ts?worker";`,
+      /shared modules may not import page modules/,
+    ],
+    [
       "a feature entry",
       `import { createHistory } from "../features/history";`,
       /may not import feature history/,
@@ -370,6 +375,22 @@ describe("ui source boundary", () => {
       );
     });
   }
+
+  test("checks imports inside JavaScript shims that TypeScript can load", () => {
+    const copy = new Map(files);
+    copy.set("shared/format.ts", `import "./shim";\n${files.get("shared/format.ts")}`);
+    copy.set("shared/shim.js", `import "./ui";`);
+    assert.deepEqual(uiProblems(copy), []);
+    copy.set("shared/shim.js", `import "../pages/home";`);
+    expectProblem(uiProblems(copy), /shared\/shim\.js:1: shared modules may not import page/);
+  });
+
+  test("checks type-only re-exports in MTS modules", () => {
+    expectProblem(
+      changed("shared/shim.mts", () => `export type { Page } from "../pages/home";`),
+      /shared\/shim\.mts:1: shared modules may not import page/,
+    );
+  });
 
   test("rejects a feature importing a page or another feature", () => {
     expectProblem(
