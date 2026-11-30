@@ -297,6 +297,39 @@ describe("desktop source boundary", () => {
       /platform\.rs: listed as a wiring module but missing/,
     );
   });
+
+  test("applies desktop rules to conditional Rust attributes", () => {
+    expectProblem(
+      changed(
+        "desktop/src/main.rs",
+        (source) => `${source}\n#[cfg_attr(all(), path = "models.rs")] mod again;\n`,
+      ),
+      /main\.rs:\d+: #\[path\] may not move modules/,
+    );
+    expectProblem(
+      changed(
+        "desktop/src/main.rs",
+        (source) =>
+          `${source}\n#[cfg_attr(all(), cfg_attr(all(), r#path = "models.rs"))] mod again;\n`,
+      ),
+      /main\.rs:\d+: #\[path\] may not move modules/,
+    );
+    expectProblem(
+      changed(
+        "desktop/src/startup.rs",
+        (source) =>
+          `${source}\n#[cfg_attr(all(), cfg_attr(all(), ::tauri::command))] fn command() {}\n`,
+      ),
+      /startup\.rs:\d+: Tauri commands belong outside the wiring modules/,
+    );
+    assert.deepEqual(
+      changed(
+        "desktop/src/startup.rs",
+        (source) => `${source}\n#[cfg_attr(unix, allow(dead_code))] fn helper() {}\n`,
+      ),
+      [],
+    );
+  });
 });
 
 describe("ui source boundary", () => {
@@ -389,6 +422,32 @@ describe("ui source boundary", () => {
     expectProblem(
       changed("shared/shim.mts", () => `export type { Page } from "../pages/home";`),
       /shared\/shim\.mts:1: shared modules may not import page/,
+    );
+  });
+
+  test("checks Vite Worker and SharedWorker entry points", () => {
+    for (const worker of ["Worker", "SharedWorker"]) {
+      expectProblem(
+        changed(
+          "shared/worker-probe.ts",
+          () => `new ${worker}(new URL("../pages/home.ts", import.meta.url), { type: "module" });`,
+        ),
+        /shared\/worker-probe\.ts:1: shared modules may not import page modules/,
+      );
+    }
+    assert.deepEqual(
+      changed(
+        "shared/worker-probe.ts",
+        () => 'new Worker(new URL("ui.ts", import.meta.url), { type: "module" });',
+      ),
+      [],
+    );
+    assert.deepEqual(
+      changed(
+        "shared/worker-probe.ts",
+        () => 'new Worker(new URL("example.js", "https://example.com"));',
+      ),
+      [],
     );
   });
 

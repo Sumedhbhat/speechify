@@ -225,6 +225,10 @@ export function stripRust(source) {
 
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 
+function rustAttribute(pattern) {
+  return new RegExp(String.raw`#\s*\[\s*(?:(?:r#)?cfg_attr\s*\([^\[\]]*?,\s*)?${pattern}`, "g");
+}
+
 export function desktopProblems(files, coreCrates, wiring = DESKTOP_WIRING) {
   const problems = [];
   for (const file of wiring) {
@@ -233,11 +237,17 @@ export function desktopProblems(files, coreCrates, wiring = DESKTOP_WIRING) {
   const names = coreCrates.map((name) => name.replace(/[^\w]/g, "")).filter(Boolean);
   const core = names.length ? new RegExp(`\\b(?:${names.join("|")})\\b`, "g") : null;
   const rules = [
-    [/#\s*\[\s*path\s*=/g, "#[path] may not move modules between the boundary's files"],
+    [
+      rustAttribute(String.raw`(?:r#)?path\s*=`),
+      "#[path] may not move modules between the boundary's files",
+    ],
     [/\binclude\s*!/g, "include! may not pull code past the boundary"],
   ];
   const wiringRules = [
-    [/#\s*\[\s*tauri\s*::\s*command\b/g, "Tauri commands belong outside the wiring modules"],
+    [
+      rustAttribute(String.raw`(?:::\s*)?(?:r#)?tauri\s*::\s*(?:r#)?command\b`),
+      "Tauri commands belong outside the wiring modules",
+    ],
     [
       /\bpub\s*(?:\([^)]*\)\s*)?(?:use|type|extern\s+crate)\b/g,
       "wiring modules may not re-export (pub use, pub type or pub extern crate)",
@@ -262,6 +272,8 @@ export function desktopProblems(files, coreCrates, wiring = DESKTOP_WIRING) {
   return problems;
 }
 
+const isImportMeta = (node) => node?.type === "MetaProperty" && node.meta.name === "import";
+
 function uiReferences(file, source) {
   const { program, comments, errors } = parseSync(file, source);
   const references = [];
@@ -270,12 +282,12 @@ function uiReferences(file, source) {
     message: error.message,
   }));
   if (problems.length) return { references, problems };
-  const add = (node, target) => {
+  const add = (node, target, resolveFromImporter = false) => {
     const line = lineOf(source, node.start);
     if (target?.type === "Literal" && typeof target.value === "string") {
-      references.push({ spec: target.value, line });
+      references.push({ spec: target.value, line, resolveFromImporter });
     } else if (target?.type === "TemplateLiteral" && target.expressions.length === 0) {
-      references.push({ spec: target.quasis[0].value.cooked, line });
+      references.push({ spec: target.quasis[0].value.cooked, line, resolveFromImporter });
     } else {
       problems.push({
         line,
@@ -298,6 +310,26 @@ function uiReferences(file, source) {
     ImportExpression: (node) => add(node, node.source),
     TSImportType: (node) => add(node, node.source),
     TSExternalModuleReference: (node) => add(node, node.expression),
+    NewExpression(node) {
+      const [url] = node.arguments;
+      if (
+        node.callee.type !== "Identifier" ||
+        !["Worker", "SharedWorker"].includes(node.callee.name) ||
+        url?.type !== "NewExpression" ||
+        url.callee.type !== "Identifier" ||
+        url.callee.name !== "URL"
+      )
+        return;
+      const [target, base] = url.arguments;
+      if (
+        base?.type === "MemberExpression" &&
+        !base.computed &&
+        isImportMeta(base.object) &&
+        base.property.name === "url"
+      ) {
+        add(node, target, true);
+      }
+    },
     CallExpression(node) {
       const { callee } = node;
       if (callee.type === "Identifier" && callee.name === "require") {
@@ -305,8 +337,7 @@ function uiReferences(file, source) {
       }
       if (
         callee.type === "MemberExpression" &&
-        callee.object.type === "MetaProperty" &&
-        callee.object.meta.name === "import" &&
+        isImportMeta(callee.object) &&
         (callee.property.name === "glob" || callee.property.value === "glob")
       ) {
         problems.push({
@@ -363,9 +394,9 @@ export function uiProblems(files, src = "ui/src") {
     }
     const parsed = uiReferences(file, source);
     for (const { line, message } of parsed.problems) problems.push(`${where(line)}: ${message}`);
-    for (const { spec, line } of parsed.references) {
+    for (const { spec, line, resolveFromImporter } of parsed.references) {
       const pathname = spec.split(/[?#]/, 1)[0];
-      if (!pathname.startsWith(".") && !pathname.startsWith("/")) {
+      if (!resolveFromImporter && !pathname.startsWith(".") && !pathname.startsWith("/")) {
         if (spec.startsWith("@tauri-apps/") && file !== "shared/api.ts") {
           problems.push(
             `${where(line)}: only shared/api.ts talks to Tauri; use the typed api instead of ${spec}`,
