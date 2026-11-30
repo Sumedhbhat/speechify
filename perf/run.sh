@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-perf="$1"
-llm_dir="$2"
-output="$3"
+llm_dir="$1"
+output="$2"
+head_perf="$3"
+main_perf="${4:-}"
+rounds="${PERF_ROUNDS:-3}"
 port="${PERF_LLM_PORT:-8089}"
 python="${PYTHON:-python3}"
 source "$llm_dir/env.sh"
@@ -78,5 +80,28 @@ if ! curl -sSf "$url/api/create" \
 fi
 echo "Measuring $PERF_LLM_MODEL ($PERF_LLM_DIGEST)" >&2
 
-mkdir -p "$(dirname "$output")"
-PERF_LLM_URL="$url" "$perf" "$(dirname "$0")/scenarios.json" "$output"
+scenarios="$(dirname "$0")/scenarios.json"
+rm -rf "$output"
+mkdir -p "$output/head"
+if [ -n "$main_perf" ]; then
+  mkdir -p "$output/main"
+fi
+for round in $(seq 1 "$rounds"); do
+  if [ -z "$main_perf" ]; then
+    order=(head)
+  elif [ $((round % 2)) -eq 1 ]; then
+    order=(main head)
+  else
+    order=(head main)
+  fi
+  for side in "${order[@]}"; do
+    echo "Round $round of $rounds: $side" >&2
+    if [ "$side" = head ]; then
+      PERF_LLM_URL="$url" "$head_perf" "$scenarios" "$output/head/$round.json"
+    elif ! PERF_LLM_URL="$url" "$main_perf" "$scenarios" "$output/main/$round.json"; then
+      echo "::warning::The build of main could not be measured, so this run is not compared with main"
+      rm -rf "$output/main"
+      main_perf=""
+    fi
+  done
+done

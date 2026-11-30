@@ -49,11 +49,23 @@ jobs:
       measure: ${{ steps.plan.outputs.measure }}
       coverage: ${{ steps.plan.outputs.coverage }}
       coverage_tasks: ${{ steps.plan.outputs.coverage_tasks }}
+      main_sha: ${{ steps.main.outputs.sha }}
     steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Require the branch to be up to date with its base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"; then
+            echo "::error::This branch is behind $BASE_REF. Rebase it onto the latest $BASE_REF and push again."
+            exit 1
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.21.0'
@@ -101,12 +113,36 @@ jobs:
           npx moon run ${{ steps.plan.outputs.test_tasks }}
       - name: Build the performance binary
         if: steps.plan.outputs.measure == 'true'
-        run: npx moon run perf:release
+        run: |
+          npx moon run perf:release
+          mkdir -p .build/perf-bin/head
+          cp "target/release/perf${{ matrix.exe }}" .build/perf-bin/head/
+      - name: Find the commit on main to compare with
+        id: main
+        if: steps.plan.outputs.measure == 'true' && github.event_name == 'pull_request'
+        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: main-cache
+        if: steps.main.outputs.sha
+        with:
+          path: .build/perf-bin/main
+          key: perf-main-${{ matrix.platform }}-${{ steps.main.outputs.sha }}
+      - name: Build the performance binary from main
+        if: steps.main.outputs.sha && steps.main-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          MAIN_SHA: ${{ steps.main.outputs.sha }}
+        run: |
+          git worktree add --detach .build/main-src "$MAIN_SHA"
+          (cd .build/main-src && cargo build --release --locked -p speechify-perf --bin perf --target-dir ../../target)
+          mkdir -p .build/perf-bin/main
+          cp "target/release/perf${{ matrix.exe }}" .build/perf-bin/main/
+          git worktree remove --force .build/main-src
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.plan.outputs.measure == 'true'
         with:
           name: perf-bin-${{ matrix.platform }}
-          path: target/release/perf${{ matrix.exe }}
+          path: .build/perf-bin
           retention-days: 3
           overwrite: true
 
@@ -186,14 +222,17 @@ jobs:
           PERF_MODELS_DIR: .build/default-models
           PYTHON: ${{ matrix.python }}
         run: |
-          chmod +x ".build/perf-bin/perf${{ matrix.exe }}"
+          chmod +x .build/perf-bin/*/perf${{ matrix.exe }}
+          main=""
+          if [ -f ".build/perf-bin/main/perf${{ matrix.exe }}" ]; then
+            main=".build/perf-bin/main/perf${{ matrix.exe }}"
+          fi
           source .build/test-env.sh
-          mkdir -p .build/perf
-          bash perf/run.sh ".build/perf-bin/perf${{ matrix.exe }}" .build/llm ".build/perf/${{ matrix.platform }}.json"
+          bash perf/run.sh .build/llm ".build/perf/${{ matrix.platform }}" ".build/perf-bin/head/perf${{ matrix.exe }}" "$main"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-result-${{ matrix.platform }}
-          path: .build/perf/${{ matrix.platform }}.json
+          path: .build/perf/${{ matrix.platform }}
           retention-days: 30
           overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -288,3 +327,4 @@ jobs:
       - uses: ./.github/actions/performance-report
         with:
           target: ${{ github.event_name == 'pull_request' && 'branch' || 'main' }}
+          main-sha: ${{ needs.test-linux.outputs.main_sha }}

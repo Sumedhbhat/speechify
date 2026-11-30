@@ -53,7 +53,7 @@ class Render(unittest.TestCase):
             extra = copy.deepcopy(p["scenarios"][0])
             extra["id"] = "filler-new"
             p["scenarios"].append(extra)
-        body = perf_report.render(current, baseline, "", "")
+        body = perf_report.render(current, baseline, "")
         self.assertIn("| Fillers | 2/2 (was 1/1) / 2/2 (was 1/1) |", body)
         self.assertNotIn("(+1)", body)
 
@@ -62,43 +62,65 @@ class Render(unittest.TestCase):
         current = everywhere()
         for p in current.values():
             p["cleanup"]["llm"].update(calls=3, rejected=1)
-        body = perf_report.render(current, baseline, "", "")
+        body = perf_report.render(current, baseline, "")
         self.assertIn("1/3 (main: 0/2)", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_comment_names_the_commit_and_fills_the_template(self):
-        body = perf_report.render(everywhere(), None, "https://run", "", head_sha="0123456789abc")
+        body = perf_report.render(everywhere(), None, "https://run", head_sha="0123456789abc")
         self.assertTrue(body.startswith("## Performance for `0123456`\n"))
         self.assertNotIn("$", body)
         self.assertNotIn("\n\n\n", body)
         self.assertTrue(body.endswith("[Run](https://run)\n"))
 
-    def test_without_a_baseline(self):
-        body = perf_report.render(everywhere(), None, "", "")
-        self.assertIn("No nightly release has performance results yet", body)
+    def test_without_a_build_of_main(self):
+        body = perf_report.render(everywhere(), None, "")
+        self.assertIn("Not compared: no build of `main` was measured in this run.", body)
         self.assertIn("Nothing to compare with yet.", body)
         self.assertNotIn("⚠️)", body)
 
-    def test_old_format_is_reported_not_hidden(self):
-        body = perf_report.render(everywhere(), None, "", "v1-nightly.3", skipped_schema=1)
-        self.assertIn("Not compared", body)
-        self.assertIn("`v1-nightly.3` has results in format 1", body)
+    def test_main_that_could_not_be_measured_is_reported_not_hidden(self):
+        body = perf_report.render(everywhere(), doc({}), "")
+        self.assertIn("Not compared: `main` at `abcdef1` could not be built or measured on any platform", body)
+        self.assertIn("Nothing to compare with yet.", body)
+
+    def test_comparison_names_the_same_runner_and_rounds(self):
+        current = {key: dict(p, rounds=3) for key, p in everywhere().items()}
+        body = perf_report.render(current, doc(everywhere()), "")
+        self.assertIn("Compared with `main` at `abcdef1`, measured in the same job on the same runner", body)
+        self.assertIn("over 3 rounds each", body)
+
+    def test_one_round_is_singular(self):
+        body = perf_report.render(everywhere(), doc(everywhere()), "")
+        self.assertIn("over 1 round each", body)
+
+    def test_platform_without_main_is_named(self):
+        baseline = everywhere()
+        del baseline["windows"]
+        body = perf_report.render(everywhere(), doc(baseline), "")
+        self.assertIn("Not compared on Windows", body)
+
+    def test_unsteady_answers_are_named(self):
+        current = everywhere()
+        current["linux"]["unsteady"] = ["filler-short"]
+        body = perf_report.render(current, doc(everywhere()), "")
+        self.assertIn("different answers between rounds to scenarios (1 on Linux)", body)
 
     def test_missing_platform_is_named(self):
         current = everywhere()
         del current["macos"]
-        body = perf_report.render(current, None, "", "")
+        body = perf_report.render(current, None, "")
         self.assertIn("No results from macOS", body)
         self.assertNotIn("| macOS", body)
 
     def test_slower_beyond_noise_is_flagged(self):
-        body = perf_report.render(everywhere(time_ms=1300.0), doc(everywhere()), "", "v1-nightly.4")
+        body = perf_report.render(everywhere(time_ms=1300.0), doc(everywhere()), "")
         self.assertIn("1300 ms (+30% ⚠️)", body)
         self.assertIn("Worse than main: Time to text on Linux", body)
 
     def test_small_changes_are_noise(self):
-        body = perf_report.render(everywhere(time_ms=1100.0), doc(everywhere()), "", "v1-nightly.4")
-        self.assertIn("1100 ms (+10%)", body)
+        body = perf_report.render(everywhere(time_ms=1050.0), doc(everywhere()), "")
+        self.assertIn("1050 ms (+5%)", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_rows_compare_by_key_not_label(self):
@@ -110,13 +132,13 @@ class Render(unittest.TestCase):
 
         try:
             perf_report.transcription = renamed
-            body = perf_report.render(everywhere(), baseline, "", "")
+            body = perf_report.render(everywhere(), baseline, "")
         finally:
             perf_report.transcription = original
         self.assertIn("1000 ms (+100% ⚠️)", body)
 
     def test_scenario_that_stops_passing(self):
-        body = perf_report.render(everywhere(passed=False, text="Okay!"), doc(everywhere()), "", "")
+        body = perf_report.render(everywhere(passed=False, text="Okay!"), doc(everywhere()), "")
         self.assertIn("❌ `filler-short` now fails with the language model on Linux, macOS, Windows", body)
         self.assertIn("1 scenario result(s) got worse", body)
         self.assertIn("| fillers | `filler-short` | with model | Linux, macOS, Windows | Erm. Okay | Okay! |", body)
@@ -125,7 +147,7 @@ class Render(unittest.TestCase):
         baseline = doc(everywhere())
         for p in baseline["platforms"].values():
             p["models"] = {"speech": "speech-b", "cleanup": "clean-b", "cleanup_digest": "sha256:2"}
-        body = perf_report.render(everywhere(), baseline, "", "")
+        body = perf_report.render(everywhere(), baseline, "")
         self.assertIn("`main` was measured with speech `speech-b`, language model `clean-b`", body)
 
 
@@ -143,14 +165,14 @@ class Comment(unittest.TestCase):
         return current
 
     def test_long_failure_tables_are_cut(self):
-        body = perf_report.comment(self.failing(30, "x"), None, "", "", None)
+        body = perf_report.comment(self.failing(30, "x"), None, "")
         self.assertIn(f"…and {90 - perf_report.FAILURE_ROWS} more in the run's job summary.", body)
         self.assertLessEqual(len(body), perf_report.COMMENT_LIMIT)
 
     def test_comment_stays_under_the_limit(self):
         current = self.failing(200, "y" * 5000)
-        self.assertGreater(len(perf_report.render(current, None, "", "")), perf_report.COMMENT_LIMIT)
-        body = perf_report.comment(current, None, "", "", None)
+        self.assertGreater(len(perf_report.render(current, None, "")), perf_report.COMMENT_LIMIT)
+        body = perf_report.comment(current, None, "")
         self.assertLessEqual(len(body), perf_report.COMMENT_LIMIT)
         self.assertIn("### Verdict", body)
 
@@ -160,13 +182,15 @@ class Comment(unittest.TestCase):
 
 
 class Command(unittest.TestCase):
-    def run_report(self, platforms, *extra):
+    def run_report(self, platforms, *extra, main=None):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            for key, p in platforms.items():
-                folder = tmp / "in" / f"perf-result-{key}"
-                folder.mkdir(parents=True)
-                (folder / f"{key}.json").write_text(json.dumps(p))
+            for side, found in (("head", platforms), ("main", main or {})):
+                for key, runs in found.items():
+                    folder = tmp / "in" / f"perf-result-{key}" / side
+                    folder.mkdir(parents=True)
+                    for i, p in enumerate(runs if isinstance(runs, list) else [runs], 1):
+                        (folder / f"{i}.json").write_text(json.dumps(p))
             out = subprocess.run(
                 [
                     sys.executable,
@@ -184,10 +208,11 @@ class Command(unittest.TestCase):
                 text=True,
             )
             record = json.loads((tmp / "record.json").read_text()) if out.returncode == 0 else None
-            return out, record
+            body = (tmp / "comment.md").read_text() if out.returncode == 0 else ""
+            return out, record, body
 
     def test_record_is_written(self):
-        out, record = self.run_report(everywhere(), "--complete")
+        out, record, _ = self.run_report(everywhere(), "--complete")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(record["schema"], perf_report.SCHEMA)
         self.assertIsNone(record["pr"])
@@ -196,9 +221,48 @@ class Command(unittest.TestCase):
     def test_complete_refuses_a_missing_platform(self):
         current = everywhere()
         del current["windows"]
-        out, _ = self.run_report(current, "--complete")
+        out, _, _ = self.run_report(current, "--complete")
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("No results from Windows", out.stderr)
+
+    def test_rounds_are_combined_by_their_median(self):
+        rounds = {key: [platform(key, time_ms=t) for t in (900.0, 5000.0, 1000.0)] for key, _ in perf_report.PLATFORMS}
+        out, record, _ = self.run_report(rounds, "--complete")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        linux = record["platforms"]["linux"]
+        self.assertEqual(linux["transcription"]["time_ms"], 1000.0)
+        self.assertEqual(linux["rounds"], 3)
+        self.assertEqual(linux["unsteady"], [])
+
+    def test_ten_rounds_keep_the_first_rounds_scenarios(self):
+        rounds = [platform("linux", text="first")] + [platform("linux", text=f"later {i}") for i in range(9)]
+        out, record, _ = self.run_report({"linux": rounds})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(record["platforms"]["linux"]["scenarios"][0]["llm"]["text"], "first")
+
+    def test_answers_that_change_between_rounds_are_listed(self):
+        steady, changed = platform("linux"), platform("linux")
+        steady["scenarios"][0]["llm"]["answer"] = "Okay."
+        changed["scenarios"][0]["llm"]["answer"] = "Okay!"
+        out, record, _ = self.run_report({"linux": [steady, changed]})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(record["platforms"]["linux"]["unsteady"], ["filler-short"])
+
+    def test_main_from_the_same_job_is_the_comparison(self):
+        main = {key: [platform(key, time_ms=t) for t in (1000.0, 1010.0, 990.0)] for key, _ in perf_report.PLATFORMS}
+        head = {key: [platform(key, time_ms=t) for t in (1300.0, 1290.0, 1310.0)] for key, _ in perf_report.PLATFORMS}
+        out, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("Compared with `main` at `feedfac`", body)
+        self.assertIn("1300 ms (+30% ⚠️)", body)
+        self.assertEqual(record["platforms"]["linux"]["transcription"]["time_ms"], 1300.0)
+
+    def test_main_in_another_format_is_not_compared(self):
+        old = platform("linux")
+        old["schema"] = perf_report.SCHEMA - 1
+        out, _, body = self.run_report({"linux": platform("linux")}, "--main-sha", "feedface99", main={"linux": old})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("could not be built or measured on any platform", body)
 
 
 if __name__ == "__main__":
