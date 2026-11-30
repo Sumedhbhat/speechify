@@ -373,4 +373,22 @@ mod tests {
         let heard = chunked(&mut deaf, &recording, false);
         assert!(ms(crate::testing::sounding(&heard).iter().map(Range::len).sum()) >= 1100);
     }
+
+    #[test]
+    fn a_word_shorter_than_any_stretch_of_speech_is_kept_too() {
+        let recording = [
+            silence(1000),
+            tone(120, 0.02),
+            silence(1500),
+            tone(1000, 0.3),
+            silence(1000),
+        ]
+        .concat();
+        let deaf = Answering::new((0..40).map(|_| Ok(vec![])).collect());
+        let mut services: Vec<Box<dyn SpeechService + Send>> = vec![Box::new(VoiceGate::new(Box::new(deaf)))];
+        let kept = chunked(&mut services, &recording, false);
+        let heard = crate::testing::sounding(&kept);
+        assert_eq!(heard.len(), 2, "{heard:?}");
+        assert!(ms(heard[0].len()) >= 100);
+    }
 }

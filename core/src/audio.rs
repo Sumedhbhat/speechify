@@ -190,9 +190,6 @@ pub fn loudness_span(samples: &[f32]) -> Option<std::ops::Range<usize>> {
 }
 
 pub fn loud_stretches(samples: &[f32]) -> Vec<std::ops::Range<usize>> {
-    if loudness(samples).is_none() {
-        return Vec::new();
-    }
     let (energies, threshold, _) = frames(samples);
     let mut stretches: Vec<std::ops::Range<usize>> = Vec::new();
     for (index, _) in energies.iter().enumerate().filter(|(_, energy)| **energy > threshold) {
