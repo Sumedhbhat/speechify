@@ -20,8 +20,11 @@ constraints:
   enforceLayerRelationships: true
   tagRelationships:
     "layer/host": ["layer/application", "layer/engine", "layer/platform", "layer/presentation"]
+    "layer/presentation": ["layer/presentation"]
     "layer/application": ["layer/engine"]
+    "layer/platform": ["layer/platform"]
     "layer/engine": ["layer/foundation"]
-    "layer/tooling": ["layer/engine"]
+    "layer/benchmark": ["layer/engine"]
+    "layer/performance": ["layer/engine"]
 
 telemetry: false

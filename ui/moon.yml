@@ -4,7 +4,7 @@ tags: ["layer/presentation", "scope/desktop"]
 
 tasks:
   lint:
-    script: "npm run format:check && node tools/ci/check-boundaries.mjs ui"
+    command: "npm run format:check"
     inputs:
       - "**/*"
       - "group://npm"

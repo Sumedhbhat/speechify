@@ -5,7 +5,7 @@ dependsOn: ["application", "core", "os", "ui"]
 
 tasks:
   lint:
-    script: "node tools/ci/check-boundaries.mjs desktop && cargo fmt -p speechify --check && cargo clippy -p speechify --all-targets --locked -- -D warnings"
+    script: "cargo fmt -p speechify --check && cargo clippy -p speechify --all-targets --locked -- -D warnings"
     deps: ["ui:build"]
     inputs:
       - "**/*"

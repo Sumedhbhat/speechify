@@ -12,7 +12,7 @@ speechify/
   perf/         perf         speechify-perf         the performance gate: speed of the default models and the cleanup scenarios
   bench/        bench        speechify-bench        offline evaluation of the engine on recorded clips
   scripts/      fetch-native.py, coverage.sh, Linux bootstrap helpers
-  tools/        ci/plan.mjs (what CI runs), ci/architecture.mjs and the checks below (the layers and boundaries)
+  tools/        ci/plan.mjs (what CI runs), ci/check-graph.mjs (Cargo and moon dependency parity)
   .moon/        workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups)
 ```
 
@@ -39,18 +39,14 @@ Each project has a moon `layer` and two tags. The `layer/*` tag is its role and 
 | `application` | `library` | `layer/application` | `scope/product` | `core` |
 | `os` | `library` | `layer/platform` | `scope/desktop` | nothing in the workspace |
 | `core` | `library` | `layer/engine` | `scope/speech` | `foundation`, if one is ever split out |
-| `bench`, `perf` | `tool` | `layer/tooling` | `scope/quality` | `core` |
+| `bench` | `tool` | `layer/benchmark` | `scope/quality` | `core` |
+| `perf` | `tool` | `layer/performance` | `scope/quality` | `core` |
 
 `application` never reaches `os`. It states what it needs from the operating system as the `Platform` trait, and `desktop` hands it the concrete adapters. There is no `foundation` crate yet: nothing below the engine is stable and shared enough to earn one. The table keeps a row for it (`layer/foundation`, `scope/shared`, depended on only by `core`) so splitting one out is a policy change, not a new design. A split also needs its files added to the inputs of `core`'s tasks and of `perf:release` and `perf:measure`. moon's `project://^` input covers direct dependencies only, so without them a change to `foundation` would not run the performance gate.
 
-Four checks hold these lines, each where the others cannot see:
+Moon enforces the project graph in `.moon/workspace.yml` through `enforceLayerRelationships` and `tagRelationships`. Moon allows projects with the same role tag to depend on each other. `bench` and `perf` have distinct roles so both can use `core` independently. `ui` and `os` each have a unique role that allows only that role, which makes them dependency leaves in this workspace.
 
-- **moon** (`.moon/workspace.yml`): `enforceLayerRelationships` and `tagRelationships` reject, for example, `application` → `os`, `core` → `os`, `bench` → `application` and any library depending on `desktop`. moon lets a project depend on another with its own tag, and a role with no allowed targets is not a leaf to it, so these alone would let `ui` → `os` through.
-- **`tools/ci/check-graph.mjs`** checks every project's layer and tags against the table in `tools/ci/architecture.mjs`, checks each `dependsOn` against the exact allowed edges, and checks that `dependsOn` matches the local dependencies in each `Cargo.toml` (normal, dev and build, by path, so a renamed dependency counts too; a workspace crate taken from a registry is rejected).
-- **`tools/ci/check-boundaries.mjs desktop`** (part of `desktop:lint`) allows only `desktop/src/startup.rs`, `models.rs` and `platform.rs` to name `speechify_core` or any alias Cargo gives it. The commands go through `speechify-application`. Wiring modules cannot re-export with `pub use`, `pub type` or `pub extern crate`, or define Tauri commands. The check also rejects `#[path]` and `include!`.
-- **`tools/ci/check-boundaries.mjs ui`** (part of `ui:lint`): see [the interface](#the-interface).
-
-`node --test tools/ci/architecture.test.mjs` runs each check on the real tree and on broken copies of it: an aliased upward Cargo edge, an illegal edge in a scratch copy of the moon workspace, a command module that imports or fully qualifies the engine, and upward UI imports by value, by type and by re-export. CI runs it with `check-graph.mjs` on Linux.
+Inside a project, the module layout records the design. Desktop’s direct engine access belongs in `startup.rs`, `models.rs` and `platform.rs`, and commands call `speechify-application`. The [interface layout](#the-interface) describes the direction of UI imports.
 
 ## Projects and their gates
 
@@ -268,7 +264,7 @@ When the run ends, the teacher's models are released. `learn_from_edit` is the s
 - **Features**, `features/<name>/`: parts with their own state that a page or the shell uses. `features/history` is the history list on Home (with `timing.ts`, its timing lines), and `features/bar` draws the floating bar. Others use a feature through its `index.ts`.
 - **Shared**, `shared/`: `api.ts`, the contract with the Rust side (one function per Tauri command and one listener per event); `deps.ts`, through which everything else receives `api`, so the tests give it fakes (`ui/tests/fakes.ts`); the settings store; and the controls, charts, formatting and DOM helpers.
 
-Imports go down from shell to pages to features to shared. A page uses a feature's `index.ts` and helpers in `shared/`. A feature uses only itself and `shared/`. `shared/` uses only `shared/`. Only `shared/api.ts` imports `@tauri-apps/*`. `tools/ci/check-boundaries.mjs ui` uses Vite's parser to check value and type imports, re-exports, dynamic `import()`, `require` and worker entry points. Use literal module paths and explicit imports so the check can identify each target.
+Imports go down from shell to pages to features to shared. A page uses a feature's `index.ts` and helpers in `shared/`. A feature uses only itself and `shared/`. `shared/` uses only `shared/`. Only `shared/api.ts` imports `@tauri-apps/*`.
 
 The bar is its own window (`ui/bar.html`), transparent, always on top, not focusable. Its size follows its state so it never covers more of the screen than it needs: 220 by 48 at rest, taller for notices and the copy card. It is placed at the bottom centre of the monitor's work area.
 

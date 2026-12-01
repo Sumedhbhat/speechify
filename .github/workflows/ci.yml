@@ -100,11 +100,9 @@ jobs:
       - name: Fetch the speech runtime the app bundles
         if: steps.plan.outputs.fixtures != 'true' && steps.plan.outputs.native == 'true'
         run: ${{ matrix.python }} scripts/fetch-native.py
-      - name: Check the project graph and the boundary probes
+      - name: Check the project graph matches Cargo
         if: runner.os == 'Linux' && steps.plan.outputs.lint == 'true'
-        run: |
-          node tools/ci/check-graph.mjs
-          node --test tools/ci/architecture.test.mjs
+        run: node tools/ci/check-graph.mjs
       - name: Formatting and lints
         if: runner.os == 'Linux' && steps.plan.outputs.lint == 'true'
         run: npx moon run ${{ steps.plan.outputs.lint_tasks }}

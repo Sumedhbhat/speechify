@@ -1,6 +1,6 @@
 language: rust
 layer: tool
-tags: ["layer/tooling", "scope/quality"]
+tags: ["layer/benchmark", "scope/quality"]
 dependsOn: ["core"]
 
 tasks:
