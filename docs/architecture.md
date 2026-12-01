@@ -30,6 +30,8 @@ core ──┬─────────┘   (startup and model wiring only)
 
 ## Layers
 
+See the [layer dependency matrix](layers.md) for the allowed direct dependencies at a glance.
+
 Each project has a moon `layer` and two tags. The `layer/*` tag is its role and sets what it may depend on; the `scope/*` tag only groups related projects and grants nothing.
 
 | Project | moon layer | Role | Scope | May depend on |
@@ -42,7 +44,7 @@ Each project has a moon `layer` and two tags. The `layer/*` tag is its role and 
 | `bench` | `tool` | `layer/benchmark` | `scope/quality` | `core` |
 | `perf` | `tool` | `layer/performance` | `scope/quality` | `core` |
 
-`application` never reaches `os`. It states what it needs from the operating system as the `Platform` trait, and `desktop` hands it the concrete adapters. There is no `foundation` crate yet: nothing below the engine is stable and shared enough to earn one. The table keeps a row for it (`layer/foundation`, `scope/shared`, depended on only by `core`) so splitting one out is a policy change, not a new design. A split also needs its files added to the inputs of `core`'s tasks and of `perf:release` and `perf:measure`. moon's `project://^` input covers direct dependencies only, so without them a change to `foundation` would not run the performance gate.
+`application` describes what it needs from the operating system through the `Platform` trait, and `desktop` supplies the concrete adapters. The Moon configuration reserves `layer/foundation` for a future project that `core` could use. A split also needs its files added to the inputs of `core`'s tasks and of `perf:release` and `perf:measure`. Moon's `project://^` input covers direct dependencies only, so a change to `foundation` would otherwise miss the performance gate.
 
 Moon enforces the project graph in `.moon/workspace.yml` through `enforceLayerRelationships` and `tagRelationships`. Moon allows projects with the same role tag to depend on each other. `bench` and `perf` have distinct roles so both can use `core` independently. `ui` and `os` each have a unique role that allows only that role, which makes them dependency leaves in this workspace.
 

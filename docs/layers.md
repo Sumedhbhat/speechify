@@ -1,0 +1,33 @@
+# Speechify layers
+
+Each row shows what a project can depend on directly. Read from the importing project on the left to the dependency across the top. The matrix covers the seven current Moon projects.
+
+| Importing project ↓ | `desktop` | `ui` | `application` | `os` | `core` | `bench` | `perf` |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| `desktop` | Self | Build | Yes | Yes | Wiring | — | — |
+| `ui` | — | Self | — | — | — | — | — |
+| `application` | — | — | Self | — | Yes | — | — |
+| `os` | — | — | — | Self | — | — | — |
+| `core` | — | — | — | — | Self | — | — |
+| `bench` | — | — | — | — | Yes | Self | — |
+| `perf` | — | — | — | — | Yes | — | Self |
+
+- **Yes** allows a direct code dependency.
+- **Build** means `desktop` embeds the built `ui` assets. At runtime, the UI calls desktop commands through Tauri IPC.
+- **Wiring** allows a direct dependency on `core`. In `desktop`, direct engine access belongs in `startup.rs`, `models.rs` and `platform.rs`.
+- **Self** means imports within the same project follow that project's module conventions.
+- **—** means a direct dependency between those projects is forbidden.
+
+## What each layer owns
+
+| Project | Moon layer | Role tag | Responsibility |
+| --- | --- | --- | --- |
+| `desktop` | Application | `layer/host` | Runs Tauri, handles commands, and connects the UI, application services and system adapters. |
+| `ui` | Library | `layer/presentation` | Renders the app and sends typed requests through Tauri IPC. |
+| `application` | Library | `layer/application` | Coordinates dictation, history, settings and review. It reaches the operating system through its `Platform` trait, which the desktop provides. |
+| `os` | Library | `layer/platform` | Provides microphone, keyboard, clipboard and window APIs. |
+| `core` | Library | `layer/engine` | Recognizes and cleans up speech, and handles storage and learning. |
+| `bench` | Tool | `layer/benchmark` | Evaluates the engine on recorded clips. |
+| `perf` | Tool | `layer/performance` | Measures the engine's speed and checks for regressions. |
+
+Moon checks project dependencies through the native layer and role rules in [`.moon/workspace.yml`](../.moon/workspace.yml). The `scope/*` tags group related projects. The wiring convention and the [UI module layout](architecture.md#the-interface) describe how to organize code within a project.
