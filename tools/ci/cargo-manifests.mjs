@@ -59,6 +59,10 @@ function manifest(project) {
 
   const { name, description, ...more } = pkg;
   const inherited = { version: { workspace: true }, edition: { workspace: true }, license: { workspace: true } };
+  const overrides = Object.keys(inherited).filter((field) => Object.hasOwn(more, field));
+  if (overrides.length) {
+    throw new Error(`${project.id}: package sets ${overrides.join(", ")}; set it in [workspace.package] in the root Cargo.toml`);
+  }
   const parts = [table("package", { name, ...(description ? { description } : {}), ...inherited, ...more })];
   for (const kind of ["build-dependencies", "dependencies", "dev-dependencies"]) {
     const all = { ...edges[kind], ...external(rest[kind]) };

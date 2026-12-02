@@ -62,7 +62,7 @@ Only the root `Cargo.toml` is in git. It holds the workspace, the version and ev
 
 - `project.metadata.cargo` in `moon.yml` names the crate and lists the external dependencies it uses, by kind (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.<cfg>.<kind>`), with the features it turns on. They become `workspace = true` entries, and setting a version there is an error.
 - Every `dependsOn` edge to another Rust project becomes a path dependency, in the table its Moon scope names (`production`, `development` or `build`). `dev-features` adds features to an existing edge for tests only, as `application` does with `core`'s `fakes`.
-- `features`, `bin` and any other `[package]` fields are copied as written.
+- The package version, edition and license come from the root `[workspace.package]` and cannot be overridden. Other package fields, `features` and `bin` are copied as written.
 
 `npm ci` and `npm install` generate them (`postinstall`), as do `npm run tauri` and the `cargo-manifests` task that every Rust task depends on. After editing a `moon.yml` by hand, `npm run sync:cargo` rewrites them before you call `cargo` directly. Writes are atomic and skipped when nothing changed, so parallel runs are safe. Do not edit the generated files.
 
