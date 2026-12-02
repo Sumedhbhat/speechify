@@ -108,44 +108,18 @@ function gateDependencies() {
     for (const table of tables) for (const name of Object.keys(table)) names.add(name);
     for (const dep of project.dependencies ?? []) pending.push(dep.id);
   }
-  return names;
+  return {
+    names: [...names],
+    crate: byId.get(GATE_PROJECT).config.project.metadata.metadata.cargo.package.name,
+  };
 }
 
-function workspacePins(rev) {
-  let text;
-  try {
-    text = execFileSync("git", ["show", `${rev}:Cargo.toml`], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
-    return null;
-  }
-  if (text.includes('"""') || text.includes("'''")) return null;
-  const rest = [];
-  const pins = new Map();
-  let inPins = false;
-  let found = 0;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith("[")) {
-      const header = line.replace(/#.*$/, "").replace(/\s+/g, "");
-      if (header.startsWith("[workspace.dependencies.")) return null;
-      inPins = header === "[workspace.dependencies]";
-      if (inPins) found += 1;
-      rest.push(raw);
-      continue;
-    }
-    if (!inPins) {
-      rest.push(raw);
-      continue;
-    }
-    if (line === "" || line.startsWith("#")) continue;
-    const entry = /^([A-Za-z0-9_-]+)\s*=\s*("[^"\\]*"|\{[^{}]*\})\s*(?:#.*)?$/.exec(line);
-    if (!entry || pins.has(entry[1])) return null;
-    pins.set(entry[1], entry[2]);
-  }
-  return found === 1 ? { rest: rest.join("\n"), pins } : null;
+function gitFile(rev, file) {
+  return execFileSync("git", ["show", `${rev}:${file}`], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
 }
 
 function changedFiles(base) {
@@ -175,14 +149,25 @@ function gatePinsOnly(base, tasks) {
     const { tasks: without = {} } = moon(query, JSON.stringify({ files: others }));
     if (GATE.some((id) => id in without)) return null;
   }
-  const before = workspacePins(base);
-  const after = workspacePins("HEAD");
-  const used = before && after && gateDependencies();
-  if (!used || before.rest !== after.rest) return null;
-  const changed = [...new Set([...before.pins.keys(), ...after.pins.keys()])].filter(
-    (name) => before.pins.get(name) !== after.pins.get(name),
-  );
-  return changed.some((name) => used.has(name)) ? null : changed.sort();
+  try {
+    const used = gateDependencies();
+    if (!used) return null;
+    const revisions = [base, "HEAD"];
+    const manifests = revisions.map((rev) => gitFile(rev, "Cargo.toml"));
+    const locks = files.includes("Cargo.lock")
+      ? revisions.map((rev) => gitFile(rev, "Cargo.lock"))
+      : null;
+    const python = process.platform === "win32" ? "python" : "python3";
+    const result = execFileSync(python, ["tools/ci/perf-dependencies.py"], {
+      encoding: "utf8",
+      input: JSON.stringify({ manifests, locks, ...used }),
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    return JSON.parse(result);
+  } catch {
+    // Keep Moon's selection if the comparison cannot prove the gate unnecessary.
+    return null;
+  }
 }
 
 let gatePins = null;
@@ -200,7 +185,7 @@ function affectedTasks(base) {
 function skipped(fallback) {
   if (!gatePins) return fallback;
   if (!gatePins.length) {
-    return "`Cargo.toml` changed only comments or spacing in `[workspace.dependencies]`";
+    return "`Cargo.toml` has no semantic changes and the performance dependency graph is unchanged";
   }
   const names = gatePins.map((name) => `\`${name}\``).join(", ");
   return `\`Cargo.toml\` changed only pins that \`${GATE_PROJECT}\` and its dependencies do not use: ${names}`;
