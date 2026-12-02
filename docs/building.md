@@ -41,6 +41,7 @@ If you cannot `apt install`, unpack the packages into a folder and point the com
 ```
 python3 scripts/bootstrap-linux.py            # into .build/sysroot
 source scripts/local-env.sh                   # sets PKG_CONFIG_PATH, LIBRARY_PATH, RUSTFLAGS and more
+npm ci                                        # also writes the crates' Cargo.toml
 cargo build -p speechify
 ```
 
@@ -75,7 +76,7 @@ Output lands in `target/release/bundle/`. The Linux package depends on `libasoun
 
 ## Where things are
 
-- Cargo workspace root: `Cargo.toml` (members `core`, `application`, `os`, `desktop`, `bench`, `perf`). The version lives only here.
+- Cargo workspace root: `Cargo.toml` (members `core`, `application`, `os`, `desktop`, `bench`, `perf`). The version and every external dependency version live only here. The members' `Cargo.toml` files are generated from their `moon.yml` by `npm ci` or `npm run sync:cargo`; see [architecture.md](architecture.md#cargo-manifests).
 - moon workspace: `.moon/workspace.yml` lists the projects, `.moon/tasks/all.yml` holds the shared file groups, and each project directory has a `moon.yml`. `npx moon run :lint :test :build` runs every check; see [architecture.md](architecture.md#projects-and-their-gates).
 - Tauri config: `desktop/tauri.conf.json`. Windows are `main` (`ui/index.html`) and `bar` (`ui/bar.html`); the built interface is `ui/dist`.
 - The bundled runtime is listed under `bundle.resources` as `resources/native/**/*`.

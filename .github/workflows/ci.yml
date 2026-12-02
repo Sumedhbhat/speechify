@@ -134,6 +134,7 @@ jobs:
           MAIN_SHA: ${{ steps.main.outputs.sha }}
         run: |
           git worktree add --detach .build/main-src "$MAIN_SHA"
+          if [ ! -f .build/main-src/perf/Cargo.toml ]; then node .build/main-src/tools/ci/cargo-manifests.mjs; fi
           (cd .build/main-src && cargo build --release --locked -p speechify-perf --bin perf --target-dir ../../target)
           mkdir -p .build/perf-bin/main
           cp "target/release/perf${{ matrix.exe }}" .build/perf-bin/main/

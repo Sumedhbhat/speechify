@@ -3,6 +3,16 @@ layer: tool
 tags: ["layer/benchmark", "scope/quality"]
 dependsOn: ["core"]
 
+project:
+  metadata:
+    cargo:
+      package:
+        name: speechify-bench
+        publish: false
+      dependencies:
+        serde: { features: ["derive"] }
+        serde_json: {}
+
 tasks:
   lint:
     script: "cargo fmt -p speechify-bench --check && cargo clippy -p speechify-bench --all-targets --locked -- -D warnings"

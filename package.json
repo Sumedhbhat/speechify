@@ -3,11 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "node tools/ci/cargo-manifests.mjs",
+    "sync:cargo": "node tools/ci/cargo-manifests.mjs",
     "dev": "vite ui --host 127.0.0.1",
     "build": "tsc --noEmit -p ui && vite build ui",
     "test": "vitest run --root ui",
     "test:coverage": "vitest run --root ui --coverage",
-    "tauri": "tauri",
+    "tauri": "node tools/ci/cargo-manifests.mjs && tauri",
     "format": "prettier --write ui",
     "format:check": "prettier --check ui"
   },

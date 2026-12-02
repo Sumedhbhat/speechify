@@ -12,8 +12,8 @@ speechify/
   perf/         perf         speechify-perf         the performance gate: speed of the default models and the cleanup scenarios
   bench/        bench        speechify-bench        offline evaluation of the engine on recorded clips
   scripts/      fetch-native.py, coverage.sh, Linux bootstrap helpers
-  tools/        ci/plan.mjs (what CI runs), ci/check-graph.mjs (Cargo and moon dependency parity)
-  .moon/        workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups)
+  tools/        ci/plan.mjs (what CI runs), ci/cargo-manifests.mjs (writes each crate's Cargo.toml), ci/check-graph.mjs (Cargo and moon dependency parity)
+  .moon/        workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups), tasks/rust.yml (regenerates the crate manifests before every Rust task)
 ```
 
 The arrows go one way. `perf` and `bench` use `core` only, so nothing in `application`, `os`, `desktop` or `ui` can change what they measure, and the compiler enforces it.
@@ -54,7 +54,21 @@ Inside a project, the module layout records the design. Desktop’s direct engin
 
 Each project's tasks and their inputs are in its `moon.yml`. Inputs that several projects share, such as the Rust toolchain files or the CI setup, are file groups in `.moon/tasks/all.yml`. A task also depends on the files of the projects it uses, except their Markdown.
 
-The edges are `dependsOn` in each `moon.yml`. moon does not read Cargo, so `tools/ci/check-graph.mjs` compares them with the path dependencies in each `Cargo.toml` and fails CI if they differ. `desktop` also lists `ui`, because it embeds the built interface.
+The edges are `dependsOn` in each `moon.yml`. `desktop` also lists `ui`, because it embeds the built interface.
+
+### Cargo manifests
+
+Only the root `Cargo.toml` is in git. It holds the workspace, the version and every external dependency's version under `[workspace.dependencies]`. Each crate's `Cargo.toml` is generated from its `moon.yml` by `tools/ci/cargo-manifests.mjs` and ignored by git:
+
+- `project.metadata.cargo` in `moon.yml` names the crate and lists the external dependencies it uses, by kind (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.<cfg>.<kind>`), with the features it turns on. They become `workspace = true` entries, and setting a version there is an error.
+- Every `dependsOn` edge to another Rust project becomes a path dependency, in the table its Moon scope names (`production`, `development` or `build`). `dev-features` adds features to an existing edge for tests only, as `application` does with `core`'s `fakes`.
+- `features`, `bin` and any other `[package]` fields are copied as written.
+
+`npm ci` and `npm install` generate them (`postinstall`), as do `npm run tauri` and the `cargo-manifests` task that every Rust task depends on. After editing a `moon.yml` by hand, `npm run sync:cargo` rewrites them before you call `cargo` directly. Writes are atomic and skipped when nothing changed, so parallel runs are safe. Do not edit the generated files.
+
+`tools/ci/check-graph.mjs` reads the manifests through `cargo metadata` and fails CI if their path dependencies and Moon's edges differ.
+
+Dependabot's Cargo updates read member manifests from the repository and cannot run the generator, so they cannot see this workspace's members.
 
 | Project | Targets | Runs when |
 | --- | --- | --- |
@@ -66,7 +80,7 @@ The edges are `dependsOn` in each `moon.yml`. moon does not read Cargo, so `tool
 | `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `perf/` or `core/` changes, or the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone |
 | `bench` | `lint`, `test` | `bench/` or `core/` changes |
 
-`measure` is the performance gate. It leaves `Cargo.lock` out on purpose. Every dependency is pinned in the `Cargo.toml` of the crate that uses it, so a change to what `core` uses changes `core/Cargo.toml`, and that triggers the gate. A lockfile-only change is a transitive bump, and it still runs every Rust test.
+`measure` is the performance gate. It leaves `Cargo.lock` out on purpose. What a crate uses is in its `moon.yml`, so a change to what `core` uses changes `core/moon.yml`, and that triggers the gate, while a dependency or feature that only `desktop/moon.yml` selects does not. Versions are all in the root `Cargo.toml`, which the gate reads as part of the toolchain, so changing any dependency's version there runs the gate, even for a crate only `desktop` uses. A lockfile-only change is a transitive bump, and it still runs every Rust test.
 
 The CI and moon setup means `.moon/`, `tools/ci/` and `.github/workflows/ci.yml`. A change there reaches every task. A change only to `docs/` or a top-level Markdown file reaches none.
 

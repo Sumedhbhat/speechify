@@ -9,3 +9,9 @@ desktop/gen/
 lcov.info
 __pycache__/
 .moon/cache/
+/core/Cargo.toml
+/application/Cargo.toml
+/os/Cargo.toml
+/desktop/Cargo.toml
+/bench/Cargo.toml
+/perf/Cargo.toml

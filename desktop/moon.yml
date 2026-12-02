@@ -3,6 +3,23 @@ layer: application
 tags: ["layer/host", "scope/desktop"]
 dependsOn: ["application", "core", "os", "ui"]
 
+project:
+  metadata:
+    cargo:
+      package:
+        name: speechify
+        description: "Local, open-source voice dictation"
+      build-dependencies:
+        tauri-build: { features: [] }
+      dependencies:
+        tauri: { features: ["tray-icon", "image-png", "macos-private-api"] }
+        tauri-plugin-single-instance: {}
+        tauri-plugin-autostart: {}
+        tauri-plugin-updater: {}
+        serde: { features: ["derive"] }
+        serde_json: {}
+        chrono: { features: ["clock"] }
+
 tasks:
   lint:
     script: "cargo fmt -p speechify --check && cargo clippy -p speechify --all-targets --locked -- -D warnings"

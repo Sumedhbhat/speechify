@@ -3,6 +3,20 @@ layer: tool
 tags: ["layer/performance", "scope/quality"]
 dependsOn: ["core"]
 
+project:
+  metadata:
+    cargo:
+      package:
+        name: speechify-perf
+        description: "The performance gate: speed of the default models and the cleanup scenarios, as JSON"
+        publish: false
+      bin:
+        - name: perf
+          path: src/main.rs
+      dependencies:
+        serde: { features: ["derive"] }
+        serde_json: {}
+
 tasks:
   lint:
     script: "cargo fmt -p speechify-perf --check && cargo clippy -p speechify-perf --all-targets --locked -- -D warnings"
