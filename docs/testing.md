@@ -125,7 +125,7 @@ python3 tools/performance/perf/perf_report.py .build/perf/local --head-sha local
 
 `tools/performance/perf/measure.sh` runs `fetch-test-fixtures.sh`, `tools/performance/perf/fetch-ollama.py .build/llm`, the release build, and `tools/performance/perf/run.sh`, which needs port 8089 free. To compare with another build, set `PERF_MAIN_BIN` to its `perf` binary and add `--main-sha <commit>` to the report; set `PERF_LLM_PORT` to use another. It never uses an Ollama you already run. Without `PERF_LLM_URL`, `target/release/perf tools/performance/perf/scenarios.json OUT.json` skips the cleanup model and runs everything else.
 
-Tests: `npx moon run perf:test` (`cargo test -p speechify-perf`) covers the scenario checker and validation, and `npx moon run perf:test-report` (`python3 -m unittest discover -s tools/performance/perf -p 'test_*.py'`) covers the report. CI runs the first on every platform and the second on Linux, whenever `tools/performance/perf/` is affected.
+Run `npx moon run perf:test` for scenario validation and `npx moon run perf:test-report` for the report and the planner's Cargo input comparisons. CI runs the Rust tests on every platform and the Python tests on Linux when their tasks are affected.
 
 ## Things to know
 
