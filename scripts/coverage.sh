@@ -3,10 +3,10 @@
 # interface must be exercised by a test. Reports land in coverage/.
 #
 # What is and is not measured:
-#   core/        recognition, cleanup, storage, learning    100% of lines required
-#   application/ dictation, review, history, settings, models  100% of lines required
-#   ui/src/      the interface (TypeScript)                 100% required (ui/vitest.config.ts)
-#   os/          adapters that drive real devices           compiled and linted, not measurable headless
+#   packages/core/        recognition, cleanup, storage, learning    100% of lines required
+#   packages/application/ dictation, review, history, settings, models  100% of lines required
+#   packages/ui/src/      the interface (TypeScript)                 100% required (packages/ui/vitest.config.ts)
+#   packages/os/          adapters that drive real devices           compiled and linted, not measurable headless
 #   desktop/     window, tray, threads and service wiring   compiled and linted, not measurable headless
 set -euo pipefail
 

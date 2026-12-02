@@ -118,7 +118,7 @@ fn destination(category: &str) -> (Target, Category) {
 }
 
 fn transcription(runtime: &Path, model: &Path) -> Result<Value> {
-    let pcm = audio::decode_wav(include_bytes!("../../core/tests/fixtures/jfk.wav"))?;
+    let pcm = audio::decode_wav(include_bytes!("../../../../packages/core/tests/fixtures/jfk.wav"))?;
     let start = Instant::now();
     let engine = Engine::open(runtime, model, "cpu")?;
     let load_ms = ms(start);

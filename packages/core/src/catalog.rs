@@ -92,12 +92,12 @@ pub fn find(id: &str) -> Result<Model> {
 
 /// The model dictation uses.
 pub fn dictation() -> Model {
-    find(&DEFAULTS.speech_model).expect("core/defaults.json names a catalog model")
+    find(&DEFAULTS.speech_model).expect("packages/core/defaults.json names a catalog model")
 }
 
 /// The model the nightly review uses.
 pub fn teacher() -> Model {
-    find(&DEFAULTS.teacher_speech_model).expect("core/defaults.json names a catalog model")
+    find(&DEFAULTS.teacher_speech_model).expect("packages/core/defaults.json names a catalog model")
 }
 
 /// What kind of compute device a model could run on.

@@ -1,4 +1,4 @@
-//! The commands the UI can call. Each mirrors a function in `ui/src/shared/api.ts`.
+//! The commands the UI can call. Each mirrors a function in `packages/ui/src/shared/api.ts`.
 
 use crate::shell;
 use crate::worker::{Msg, Shared};

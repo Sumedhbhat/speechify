@@ -1,11 +1,11 @@
 projects:
-  core: core
-  application: application
-  os: os
+  core: packages/core
+  application: packages/application
+  os: packages/os
   desktop: desktop
-  ui: ui
-  perf: perf
-  bench: bench
+  ui: packages/ui
+  perf: tools/performance/perf
+  bench: tools/performance/bench
 
 vcs:
   client: git

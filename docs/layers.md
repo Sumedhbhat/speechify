@@ -20,14 +20,14 @@ Each row shows what a project can depend on directly. Read from the importing pr
 
 ## What each layer owns
 
-| Project | Moon layer | Role tag | Responsibility |
-| --- | --- | --- | --- |
-| `desktop` | Application | `layer/host` | Runs Tauri, handles commands, and connects the UI, application services and system adapters. |
-| `ui` | Library | `layer/presentation` | Renders the app and sends typed requests through Tauri IPC. |
-| `application` | Library | `layer/application` | Coordinates dictation, history, settings and review. It reaches the operating system through its `Platform` trait, which the desktop provides. |
-| `os` | Library | `layer/platform` | Provides microphone, keyboard, clipboard and window APIs. |
-| `core` | Library | `layer/engine` | Recognizes and cleans up speech, and handles storage and learning. |
-| `bench` | Tool | `layer/benchmark` | Evaluates the engine on recorded clips. |
-| `perf` | Tool | `layer/performance` | Measures the engine's speed and checks for regressions. |
+| Project | Directory | Moon layer | Role tag | Responsibility |
+| --- | --- | --- | --- | --- |
+| `desktop` | `desktop/` | Application | `layer/host` | Runs Tauri, handles commands, and connects the UI, application services and system adapters. |
+| `ui` | `packages/ui/` | Library | `layer/presentation` | Renders the app and sends typed requests through Tauri IPC. |
+| `application` | `packages/application/` | Library | `layer/application` | Coordinates dictation, history, settings and review. It reaches the operating system through its `Platform` trait, which the desktop provides. |
+| `os` | `packages/os/` | Library | `layer/platform` | Provides microphone, keyboard, clipboard and window APIs. |
+| `core` | `packages/core/` | Library | `layer/engine` | Recognizes and cleans up speech, and handles storage and learning. |
+| `bench` | `tools/performance/bench/` | Tool | `layer/benchmark` | Evaluates the engine on recorded clips. |
+| `perf` | `tools/performance/perf/` | Tool | `layer/performance` | Measures the engine's speed and checks for regressions. |
 
 Moon checks project dependencies through the native layer and role rules in [`.moon/workspace.yml`](../.moon/workspace.yml). The `scope/*` tags group related projects. The wiring convention and the [UI module layout](architecture.md#the-interface) describe how to organize code within a project.

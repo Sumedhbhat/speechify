@@ -30,5 +30,5 @@ $failures
 $json
 
 $models
-Scenarios: `perf/scenarios.json`. Cleanup prompt: `core/src/prompts/cleanup.txt`. Each merge to `main` that changes the engine is measured again; every nightly release carries the latest results as `performance.json`.
+Scenarios: `tools/performance/perf/scenarios.json`. Cleanup prompt: `packages/core/src/prompts/cleanup.txt`. Each merge to `main` that changes the engine is measured again; every nightly release carries the latest results as `performance.json`.
 $run

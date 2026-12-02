@@ -50,7 +50,7 @@ cargo build -p speechify
 ## Check the build
 
 ```
-npm run build                         # tsc --noEmit, then vite build into ui/dist/
+npm run build                         # tsc --noEmit, then vite build into packages/ui/dist/
 cargo build -p speechify --locked     # what CI runs
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -76,8 +76,8 @@ Output lands in `target/release/bundle/`. The Linux package depends on `libasoun
 
 ## Where things are
 
-- Cargo workspace root: `Cargo.toml` (members `core`, `application`, `os`, `desktop`, `bench`, `perf`). The version and every external dependency version live only here. The members' `Cargo.toml` files are generated from their `moon.yml` by `npm ci` or `npm run sync:cargo`; see [architecture.md](architecture.md#cargo-manifests).
+- Cargo workspace root: `Cargo.toml` (members `desktop`, `packages/core`, `packages/application`, `packages/os`, `tools/performance/bench` and `tools/performance/perf`; a plain `cargo build` builds `desktop` and the three packages). The version and every external dependency version live only here. The members' `Cargo.toml` files are generated from their `moon.yml` by `npm ci` or `npm run sync:cargo`; see [architecture.md](architecture.md#cargo-manifests).
 - moon workspace: `.moon/workspace.yml` lists the projects, `.moon/tasks/all.yml` holds the shared file groups, and each project directory has a `moon.yml`. `npx moon run :lint :test :build` runs every check; see [architecture.md](architecture.md#projects-and-their-gates).
-- Tauri config: `desktop/tauri.conf.json`. Windows are `main` (`ui/index.html`) and `bar` (`ui/bar.html`); the built interface is `ui/dist`.
+- Tauri config: `desktop/tauri.conf.json`. Windows are `main` (`packages/ui/index.html`) and `bar` (`packages/ui/bar.html`); the built interface is `packages/ui/dist`.
 - The bundled runtime is listed under `bundle.resources` as `resources/native/**/*`.
-- Dependencies are pinned to exact versions in the manifests and locked in `Cargo.lock` and `package-lock.json`. Use `--locked` and `npm ci`.
+- Dependencies are pinned to exact versions in the root `Cargo.toml` and `package.json`, and locked in `Cargo.lock` and `package-lock.json`. Use `--locked` and `npm ci`. Dependabot cannot update the Cargo pins, because the crates' manifests are not in git; see [architecture.md](architecture.md#cargo-manifests).

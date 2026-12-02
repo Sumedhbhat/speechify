@@ -35,7 +35,7 @@ tasks:
       - "group://workspace"
       - "$SPEECHIFY_REQUIRE_NATIVE"
   test-report:
-    command: 'python3 -m unittest discover -s perf -p "test_*.py"'
+    command: 'python3 -m unittest discover -s tools/performance/perf -p "test_*.py"'
     inputs:
       - "**/*"
       - "group://workspace"
@@ -52,7 +52,7 @@ tasks:
     options:
       cache: false
   measure:
-    command: "bash perf/measure.sh"
+    command: "bash tools/performance/perf/measure.sh"
     inputs:
       - "**/*"
       - "!**/*.md"

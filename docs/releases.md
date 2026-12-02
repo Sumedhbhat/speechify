@@ -93,7 +93,7 @@ The policy is in `.github/dependabot.yml`.
 - **Auto-merge** is done by `.github/workflows/dependabot-security.yml`. It looks up whether a Dependabot pull request fixes a security advisory. Patch and minor security fixes get auto-merge with squash once required checks pass. Major security fixes get the `security-major` label and need a same-day review by a person.
 - **The secret.** Looking up advisories needs a token the default `GITHUB_TOKEN` does not have. Create a token that can read Dependabot alerts and store it as the repository secret `DEPENDABOT_ALERTS_TOKEN`. Without it the workflow warns and nothing is auto-merged.
 - **Overrides.** An npm override or a Cargo `[patch]` must have an entry in `.github/dependency-overrides.yml` in the same commit, and is removed, with its entry, once upstream no longer needs it. The file lists no overrides today.
-- **Pins.** Manifests use exact versions, and the workflows pin actions by commit hash. Update them through Dependabot, not by hand.
+- **Pins.** Manifests use exact versions, and the workflows pin actions by commit hash. Update them through Dependabot, not by hand. The exception is Cargo: the crates' manifests are generated and not in git, so Dependabot cannot update the pins in the root `Cargo.toml` ([Cargo manifests](architecture.md#cargo-manifests)).
 
 ## Branch rules
 

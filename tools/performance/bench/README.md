@@ -16,7 +16,7 @@ export TMPDIR=/workspaces/.cache-speechify/eval/tmp
 mkdir -p "$TMPDIR"
 
 # Run each heavy command to completion before starting the next.
-systemd-run --user --scope -p MemoryMax=3500M -- python3 bench/prepare.py
+systemd-run --user --scope -p MemoryMax=3500M -- python3 tools/performance/bench/prepare.py
 systemd-run --user --scope -p MemoryMax=3500M -- cargo check -p speechify-bench
 systemd-run --user --scope -p MemoryMax=3500M -- cargo build --release -p speechify-bench --locked
 systemd-run --user --scope -p MemoryMax=3500M -- cargo run --release -p speechify-bench --locked -- download parakeet-tdt-0.6b-v3
@@ -29,8 +29,8 @@ STUDY="$EVAL/parakeet"
 systemd-run --user --scope -p MemoryMax=3500M -- cargo run --release -p speechify-bench --locked -- student "$EVAL/manifest.json" "$STUDY" parakeet-tdt-0.6b-v3 baseline
 systemd-run --user --scope -p MemoryMax=3500M -- cargo run --release -p speechify-bench --locked -- teacher "$EVAL/manifest.json" "$STUDY" whisper-large-v3-turbo history-only
 systemd-run --user --scope -p MemoryMax=3500M -- cargo run --release -p speechify-bench --locked -- student "$EVAL/manifest.json" "$STUDY" parakeet-tdt-0.6b-v3 learned
-systemd-run --user --scope -p MemoryMax=3500M -- python3 bench/analyse.py "$STUDY"
-systemd-run --user --scope -p MemoryMax=3500M -- cargo run --release -p speechify-bench --locked -- format bench/cases.json "$EVAL/format-rules.json"
+systemd-run --user --scope -p MemoryMax=3500M -- python3 tools/performance/bench/analyse.py "$STUDY"
+systemd-run --user --scope -p MemoryMax=3500M -- cargo run --release -p speechify-bench --locked -- format tools/performance/bench/cases.json "$EVAL/format-rules.json"
 ```
 
 The compiled binary at `$CARGO_TARGET_DIR/release/speechify-bench` accepts the
@@ -81,7 +81,7 @@ and `OLLAMA_MODELS=$EVAL/ollama`, under the same memory scope. Pull only
 model; stop Ollama before any subsequent native run. Then run:
 
 ```bash
-systemd-run --user --scope -p MemoryMax=3500M -- cargo run --release -p speechify-bench --locked -- format bench/cases.json "$EVAL/format-gemma.json" llm
+systemd-run --user --scope -p MemoryMax=3500M -- cargo run --release -p speechify-bench --locked -- format tools/performance/bench/cases.json "$EVAL/format-gemma.json" llm
 ```
 
 This exercises the real prompt, HTTP client, vetting, and fallback with the
@@ -120,7 +120,7 @@ model are the same 1B model here because of the hardware budget; the default
 Audit the formatting and cleanup-only results:
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 python3 bench/analyse_cleanup.py "$EVAL"
+PYTHONDONTWRITEBYTECODE=1 python3 tools/performance/bench/analyse_cleanup.py "$EVAL"
 ```
 
 Probe the observed quiet-speech failure after native runs finish, with no other
@@ -199,7 +199,7 @@ evidence; `corroborated` is the shipped mechanism. The output directory must be 
 
 ```bash
 systemd-run --user --scope -p MemoryMax=3500M -- cargo run --release -p speechify-bench --locked -- history-audit "$EVAL/manifest.json" "$EVAL/parakeet" "$EVAL/fixes-history-final"
-systemd-run --user --scope -p MemoryMax=3500M -- python3 bench/analyse_fixes.py history "$EVAL/fixes-history-final"
+systemd-run --user --scope -p MemoryMax=3500M -- python3 tools/performance/bench/analyse_fixes.py history "$EVAL/fixes-history-final"
 ```
 
 After freezing implementation, repeat the native `student … baseline`,
@@ -208,8 +208,8 @@ After freezing implementation, repeat the native `student … baseline`,
 Score the held-out comparison once after both student passes finish:
 
 ```bash
-systemd-run --user --scope -p MemoryMax=3500M -- python3 bench/analyse_fixes.py final "$EVAL/after-fixes" --original "$EVAL/parakeet"
-systemd-run --user --scope -p MemoryMax=3500M -- python3 bench/analyse.py "$EVAL/after-fixes"
+systemd-run --user --scope -p MemoryMax=3500M -- python3 tools/performance/bench/analyse_fixes.py final "$EVAL/after-fixes" --original "$EVAL/parakeet"
+systemd-run --user --scope -p MemoryMax=3500M -- python3 tools/performance/bench/analyse.py "$EVAL/after-fixes"
 ```
 
 `fixes-summary.json` reports both the within-run learning effect and all changes

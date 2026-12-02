@@ -1,6 +1,6 @@
 """Summarise and chart a `speechify-bench quiet` run.
 
-    uv run --with matplotlib python -I bench/quiet_report.py RESULTS.jsonl OUT_DIR MANIFEST.json
+    uv run --with matplotlib python -I tools/performance/bench/quiet_report.py RESULTS.jsonl OUT_DIR MANIFEST.json
 
 Reads the JSON lines the bench wrote and the clip manifest. Recordings are
 split into a "dev" half, on which thresholds are judged, and a "report" half
@@ -78,7 +78,7 @@ def origin(family):
 
 
 def split(key):
-    """Same 64-bit FNV-1a rule as bench/src/quiet.rs."""
+    """Same 64-bit FNV-1a rule as tools/performance/bench/src/quiet.rs."""
     value = 0xCBF29CE484222325
     for byte in key.encode():
         value = ((value ^ byte) * 0x100000001B3) % (1 << 64)

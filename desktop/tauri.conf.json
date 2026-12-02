@@ -6,7 +6,7 @@
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:5173",
     "beforeBuildCommand": "npm run build",
-    "frontendDist": "../ui/dist"
+    "frontendDist": "../packages/ui/dist"
   },
   "app": {
     "macOSPrivateApi": true,

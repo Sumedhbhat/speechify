@@ -1,7 +1,7 @@
 # Speechify evaluation — 11 November 2026
 
 These measurements use the real Rust core. No desktop app or GUI was launched.
-The benchmark and analysis are in `bench/`; commands are in `bench/README.md`.
+The benchmark and analysis are in `tools/performance/bench/`; commands are in `tools/performance/bench/README.md`.
 All downloaded data, models, SQLite stores, transcripts, prompts and JSON results
 are under `/workspaces/.cache-speechify/eval/`.
 
@@ -254,7 +254,7 @@ This failure stays in all reported averages; it was not removed as an outlier.
 
 ## Formatting and small-language-model setup
 
-The frozen `bench/cases.json` contains 32 inputs selected from the existing
+The frozen `tools/performance/bench/cases.json` contains 32 inputs selected from the existing
 format unit tests, adapted to the complete formal/Indian pipeline, plus 20 new
 inputs covering lists, self-corrections, Indian numbers, fillers and ordinary
 sentences that must stay intact. Exact expected text was written before runs;
@@ -344,7 +344,7 @@ Gemma proposed ten repeated “Bank account number:” list items):
 ## Reproduced core issues; no core changes made
 
 1. **Quiet speech can be erased before ASR or teacher review.**
-   `core/src/audio.rs:9` and `:64` impose RMS floor 0.004. Row 3274 lasts
+   `packages/core/src/audio.rs:9` and `:64` impose RMS floor 0.004. Row 3274 lasts
    10.3438 seconds; its peak 20 ms RMS is 0.003591 and overall RMS 0.000918.
    Production trim returns zero samples and the pipeline returns Silent, losing
    all 25 reference words and preventing a reviewable history record. Direct
@@ -352,24 +352,24 @@ Gemma proposed ten repeated “Bank account number:” list items):
    2/25 edits and says “…in no way can we call them global languages.” At fixed
    4× gain, the production pipeline also produces text. This is not merely an
    audio file with no speech. Reproduction: the `quiet-probe` command in
-   `bench/README.md`, with outputs in `quiet-probe.json`. The diagnostic does
+   `tools/performance/bench/README.md`, with outputs in `quiet-probe.json`. The diagnostic does
    not change baseline scores or establish that global 4× gain is the right fix.
 
 2. **Self-corrections involving May are missed.**
-   `core/src/format/backtrack.rs:70` omits May from `MONTHS`.
+   `packages/core/src/format/backtrack.rs:70` omits May from `MONTHS`.
    Cases new-05/new-06 reproduce “Send it in May, actually June.” and “Send it
    in April, actually May.” passing through unchanged. Expected results are
-   “Send it in June.” and “Send it in May.” Run `format bench/cases.json …`
+   “Send it in June.” and “Send it in May.” Run `format tools/performance/bench/cases.json …`
    without `llm`; the three-rule-failure table gives exact outputs.
 
 3. **A natural phrase triggers a spoken line-break command.**
-   `core/src/format/spoken.rs:6` matches “new line” globally. Case new-18,
+   `packages/core/src/format/spoken.rs:6` matches “new line” globally. Case new-18,
    “We should discuss the new line of credit.”, becomes
    “We should discuss the\nOf credit.” This changes an ordinary sentence.
    The same rule-only formatting command reproduces it.
 
 4. **Large, unrelated teacher output is accepted as a worked example.**
-   `core/src/teacher.rs:149` has no quality/disagreement gate before adding
+   `packages/core/src/teacher.rs:149` has no quality/disagreement gate before adding
    teacher ideals as examples. In the real review, clip 490's unrelated output
    became the newest work-category example. `Store::examples(Work, 3)` returns
    it first. The dictionary change filter rejected the large recognition
@@ -513,7 +513,7 @@ The top three changes suggested by these measurements are:
 
 ## Reproduction, artifacts and checks
 
-Start with `bench/README.md`. The binary-only `speechify-bench` crate is a
+Start with `tools/performance/bench/README.md`. The binary-only `speechify-bench` crate is a
 workspace member and is excluded from `default-members`. Its dependencies reuse
 core's exact Serde pins: serde 1.0.229 (published 18 July 2026) and serde_json
 1.0.154 (11 October 2026), both before the required 27 October cutoff.
@@ -554,7 +554,7 @@ used history only. Implementation was frozen before the new native baseline;
 held-out results were scored only after both new student passes completed. No
 reference text was supplied to recognition, review, vocabulary or examples.
 The benchmark and analysis changes are reproducible from the additional commands
-in `bench/README.md`; new artifacts use `after-fixes/` and `fixes-*` paths.
+in `tools/performance/bench/README.md`; new artifacts use `after-fixes/` and `fixes-*` paths.
 
 ### Changes and development evidence
 
@@ -764,7 +764,7 @@ recording as every word missed. Recordings are split into a development half and
 a report half by original recording: every piece, level and noise variant of one
 recording is on the same side. Thresholds were chosen on the development half;
 every number and chart below is from the report half.
-`bench/quiet_report.py RESULTS OUT MANIFEST` makes the tables and charts.
+`tools/performance/bench/quiet_report.py RESULTS OUT MANIFEST` makes the tables and charts.
 
 The EARS whispers are halves of longer takes, but the corpus mirror gives only
 the whole take's transcript. Those 62 clips count towards "kept" but are left

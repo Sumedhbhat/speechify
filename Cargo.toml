@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["core", "application", "os", "desktop", "bench", "perf"]
-default-members = ["core", "application", "os", "desktop"]
+members = ["packages/core", "packages/application", "packages/os", "desktop", "tools/performance/bench", "tools/performance/perf"]
+default-members = ["packages/core", "packages/application", "packages/os", "desktop"]
 
 [workspace.package]
 version = "0.1.0"

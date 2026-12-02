@@ -38,7 +38,7 @@ ARCHIVES = {
         "0114b9f103d783b96f14390cf7f11d0fa360040b3ee9941f370fdee503cca308",
     ),
 }
-DEFAULTS = Path(__file__).resolve().parent.parent / "core" / "defaults.json"
+DEFAULTS = Path(__file__).resolve().parents[3] / "packages" / "core" / "defaults.json"
 ATTEMPTS = 3
 
 

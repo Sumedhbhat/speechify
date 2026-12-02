@@ -15,7 +15,7 @@ pub struct Defaults {
 }
 
 pub static DEFAULTS: LazyLock<Defaults> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../defaults.json")).expect("core/defaults.json"));
+    LazyLock::new(|| serde_json::from_str(include_str!("../defaults.json")).expect("packages/core/defaults.json"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]

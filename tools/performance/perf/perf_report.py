@@ -323,7 +323,7 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
     failing = failures(current, limit)
     used = models(current)
     footer = (
-        f"Models are the defaults in `core/defaults.json`: speech `{used.get('speech')}`, "
+        f"Models are the defaults in `packages/core/defaults.json`: speech `{used.get('speech')}`, "
         f"language model `{used.get('cleanup')}`."
     )
     unsteady = []
