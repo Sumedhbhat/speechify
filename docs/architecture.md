@@ -73,7 +73,7 @@ Only the root `Cargo.toml` is in git. It holds the workspace, the version and ev
 
 `tools/ci/check-graph.mjs` reads the manifests through `cargo metadata` and fails CI if their path dependencies and Moon's edges differ.
 
-Dependabot's Cargo updates read member manifests from the repository and cannot run the generator, so they cannot see this workspace's members: a Cargo version or security pull request may fail or leave a crate's pin alone. The tracked `Cargo.lock` still records every resolved crate. Bump a Cargo pin by hand: edit `[workspace.dependencies]` in the root `Cargo.toml`, then `cargo update -p <crate> --precise <version>`. Dependabot's npm and GitHub Actions updates read only tracked files and are unaffected.
+Hosted Cargo Dependabot requires member manifests in Git. Apply Cargo updates directly under the [release dependency policy](releases.md#dependencies). To bump a direct dependency, edit `[workspace.dependencies]` in the root `Cargo.toml`, then run `cargo update -p <crate> --precise <version>`. The tracked `Cargo.lock` records every resolved crate.
 
 | Project | Targets | Runs when |
 | --- | --- | --- |

@@ -13,7 +13,14 @@ const out = execFileSync(process.execPath, [moon, "query", "projects"], {
 });
 const projects = JSON.parse(out.slice(out.indexOf("{"))).projects;
 const cargoOf = (project) => project.config.project?.metadata?.metadata?.cargo;
-const crates = new Map(projects.filter(cargoOf).map((project) => [project.id, project]));
+const crates = new Map(
+  projects.filter((project) => project.language === "rust").map((project) => {
+    if (!cargoOf(project)?.package?.name) {
+      throw new Error(`${project.id}: set project.metadata.cargo.package.name in moon.yml`);
+    }
+    return [project.id, project];
+  }),
+);
 const KINDS = { production: "dependencies", development: "dev-dependencies", build: "build-dependencies" };
 
 const key = (name) => (/^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name));
