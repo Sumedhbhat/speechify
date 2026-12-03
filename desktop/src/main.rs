@@ -121,6 +121,9 @@ fn main() {
             diagnostics::event("app.version", VERSION);
             let shared = worker::start(app.handle().clone())?;
             app.manage(shared.clone());
+            for window in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
+            }
             #[cfg(target_os = "macos")]
             shell::build_app_menu(app.handle())?;
             shell::build_tray(app.handle())?;

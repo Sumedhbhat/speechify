@@ -20,8 +20,9 @@ describe("Learning from a correction", () => {
     const suggestion = correction("get hub", "GitHub");
     await expect(suggestion).toHaveText(expect.stringContaining("You corrected this 1 time"));
     await suggestion.$("button=Accept").click();
-    await expect(suggestion.$(".badge")).toBeDisplayed();
-    await expect(suggestion.$("button=Accept")).not.toBeExisting();
+    const accepted = correction("get hub", "GitHub");
+    await expect(accepted.$(".badge")).toBeDisplayed();
+    await expect(accepted.$("button=Accept")).not.toBeExisting();
   });
 
   it("types the corrected spelling from then on", async () => {
