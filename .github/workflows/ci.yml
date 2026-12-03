@@ -215,7 +215,7 @@ jobs:
   measure-linux:
     name: &measure-name Measure (${{ matrix.platform }})
     needs: test-linux
-    if: ${{ !cancelled() && needs.test-linux.outputs.measure == 'true' && needs.test-linux.outputs.skip_measure != 'true' }}
+    if: ${{ !cancelled() && needs.test-linux.result == 'success' && needs.test-linux.outputs.measure == 'true' && needs.test-linux.outputs.skip_measure != 'true' }}
     continue-on-error: &measure-optional ${{ github.event_name != 'pull_request' }}
     runs-on: *runner
     timeout-minutes: 60
@@ -282,7 +282,7 @@ jobs:
   measure-macos:
     name: *measure-name
     needs: test-macos
-    if: ${{ !cancelled() && needs.test-macos.outputs.measure == 'true' && needs.test-macos.outputs.skip_measure != 'true' }}
+    if: ${{ !cancelled() && needs.test-macos.result == 'success' && needs.test-macos.outputs.measure == 'true' && needs.test-macos.outputs.skip_measure != 'true' }}
     continue-on-error: *measure-optional
     runs-on: *runner
     timeout-minutes: 60
@@ -295,7 +295,7 @@ jobs:
   measure-windows:
     name: *measure-name
     needs: test-windows
-    if: ${{ !cancelled() && needs.test-windows.outputs.measure == 'true' && needs.test-windows.outputs.skip_measure != 'true' }}
+    if: ${{ !cancelled() && needs.test-windows.result == 'success' && needs.test-windows.outputs.measure == 'true' && needs.test-windows.outputs.skip_measure != 'true' }}
     continue-on-error: *measure-optional
     runs-on: *runner
     timeout-minutes: 60
@@ -364,7 +364,7 @@ jobs:
       - uses: ./.github/actions/performance-report
         with:
           target: ${{ github.event_name == 'pull_request' && 'branch' || 'main' }}
-          main-sha: ${{ needs.test-linux.outputs.main_sha }}
+          main-sha: ${{ needs.test-linux.outputs.main_sha || needs.test-macos.outputs.main_sha || needs.test-windows.outputs.main_sha }}
           same-build: >-
             ${{ needs.test-linux.outputs.same_build == 'true' && 'linux' || '' }}
             ${{ needs.test-macos.outputs.same_build == 'true' && 'macos' || '' }}

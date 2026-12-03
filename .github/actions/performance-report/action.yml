@@ -38,7 +38,7 @@ runs:
         esac
 
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      if: inputs.not-measured != 'linux macos windows'
+      if: ${{ !(contains(inputs.not-measured, 'linux') && contains(inputs.not-measured, 'macos') && contains(inputs.not-measured, 'windows')) }}
       with:
         pattern: perf-result-*
         path: .build/perf/platforms
