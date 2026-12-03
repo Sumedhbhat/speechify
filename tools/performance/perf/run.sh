@@ -97,7 +97,7 @@ for round in $(seq 1 "$rounds"); do
     order=(head main)
   fi
   for side in "${order[@]}"; do
-    echo "Round $round of $rounds: $side" >&2
+    echo "$(date +%T) Round $round of $rounds: $side" >&2
     if [ "$side" = head ]; then
       PERF_LLM_URL="$url" "$head_perf" "$scenarios" "$output/head/$round.json"
     elif ! PERF_LLM_URL="$url" "$main_perf" "$scenarios" "$output/main/$round.json"; then
