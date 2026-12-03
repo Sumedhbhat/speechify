@@ -555,6 +555,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     pub fn reload(&mut self) {
         if self.used_ms.is_some() {
             self.engines.preload(&self.store.settings());
+            self.used_ms = Some(self.platform.monotonic_ms());
         }
     }
 

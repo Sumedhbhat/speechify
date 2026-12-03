@@ -245,8 +245,11 @@ fn the_speech_model_unloads_once_unused_for_the_chosen_time() {
         "saving settings leaves an unloaded model unloaded"
     );
     dictate(&mut app);
+    app.platform.now += QUARTER_HOUR - 1;
     app.reload();
     assert_eq!(app.engines.loads, 2, "a loaded model follows new settings");
+    app.platform.now += 1;
+    assert!(!app.release_if_unused(), "a reloaded model starts its wait again");
 
     set(&mut app, |s| s.speech.unload = Unload::Never);
     app.platform.now += 24 * 60 * 60_000;
