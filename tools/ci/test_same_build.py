@@ -1,11 +1,16 @@
+import importlib.util
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).parent
+spec = importlib.util.spec_from_file_location("same_build", HERE / "same-build.py")
+same_build = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(same_build)
 
 
 def macho(code, uuid, signature, sign_at=None, sign_size=None):
@@ -36,7 +41,37 @@ class SameBuild(unittest.TestCase):
     def test_mach_o_ignores_its_uuid_and_signature(self):
         first = macho(b"code" * 8, b"\x01" * 16, b"\x0a" * 32)
         second = macho(b"code" * 8, b"\x02" * 16, b"\x0b" * 32)
-        self.assertTrue(self.compare(first, second))
+        self.assertEqual(same_build.program(first), same_build.program(second))
+
+    def decide(self, first, second, platform, valid):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp, "a"), Path(tmp, "b")
+            a.write_bytes(first)
+            b.write_bytes(second)
+            checked = []
+
+            def signed(path):
+                checked.append(Path(path).name)
+                return valid[Path(path).name]
+
+            with mock.patch.object(same_build.sys, "platform", platform), mock.patch.object(same_build, "signed", signed):
+                return same_build.same(a, b), checked
+
+    def test_on_macos_differing_builds_must_both_pass_codesign(self):
+        first = macho(b"code" * 8, b"\x01" * 16, b"\x0a" * 32)
+        second = macho(b"code" * 8, b"\x02" * 16, b"\x0b" * 32)
+        self.assertEqual(self.decide(first, second, "darwin", {"a": True, "b": True}), (True, ["a", "b"]))
+        self.assertFalse(self.decide(first, second, "darwin", {"a": True, "b": False})[0])
+        self.assertFalse(self.decide(first, second, "darwin", {"a": False, "b": True})[0])
+
+    def test_identical_builds_need_no_codesign(self):
+        first = macho(b"code" * 8, b"\x01" * 16, b"\x0a" * 32)
+        self.assertEqual(self.decide(first, first, "darwin", {"a": False, "b": False}), (True, []))
+
+    def test_codesign_is_only_asked_on_macos(self):
+        first = macho(b"code" * 8, b"\x01" * 16, b"\x0a" * 32)
+        second = macho(b"code" * 8, b"\x02" * 16, b"\x0b" * 32)
+        self.assertEqual(self.decide(first, second, "linux", {"a": False, "b": False}), (True, []))
 
     def test_mach_o_code_must_match(self):
         first = macho(b"code" * 8, b"\x01" * 16, b"\x0a" * 32)
