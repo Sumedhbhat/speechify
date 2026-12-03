@@ -16,7 +16,7 @@ def platform(name, time_ms=1000.0, passed=True, text="Okay."):
         "schema": perf_report.SCHEMA,
         "platform": name,
         "models": {"speech": "speech-a", "cleanup": "clean-a", "cleanup_digest": "sha256:1"},
-        "transcription": {"load_ms": 500.0, "time_ms": time_ms, "realtime": 11.0, "wer": 0.0, "audio_s": 11.0},
+        "transcription": {"load_ms": 500.0, "time_ms": time_ms, "realtime": 11000.0 / time_ms, "wer": 0.0, "audio_s": 11.0},
         "cleanup": {
             "rules_ms": 1.0,
             "llm": {"median_ms": 9000.0, "p90_ms": 12000.0, "calls": 2, "rejected": 0},
@@ -311,12 +311,19 @@ class Command(unittest.TestCase):
         self.assertNotIn("Time to text on Windows", body)
         self.assertIn("Not measured on Windows", body)
 
-    def test_rounds_are_combined_by_their_median(self):
+    def test_timings_take_the_fastest_round_and_counts_the_median(self):
         rounds = {key: [platform(key, time_ms=t) for t in (900.0, 5000.0, 1000.0)] for key, _ in perf_report.PLATFORMS}
-        process_result, record, _ = self.run_report(rounds, "--complete")
-        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        for key, runs in rounds.items():
+            for run, (llm, rejected) in zip(runs, ((9500.0, 2), (8000.0, 0), (9000.0, 1))):
+                run["cleanup"]["llm"].update(median_ms=llm, p90_ms=llm + 1000, rejected=rejected)
+        out, record, _ = self.run_report(rounds, "--complete")
+        self.assertEqual(out.returncode, 0, out.stderr)
         linux = record["platforms"]["linux"]
-        self.assertEqual(linux["transcription"]["time_ms"], 1000.0)
+        self.assertEqual(linux["transcription"]["time_ms"], 900.0)
+        self.assertAlmostEqual(linux["transcription"]["realtime"], 11.0 * 1000 / 900.0)
+        self.assertEqual(linux["cleanup"]["llm"]["median_ms"], 8000.0)
+        self.assertEqual(linux["cleanup"]["llm"]["p90_ms"], 9000.0)
+        self.assertEqual(linux["cleanup"]["llm"]["rejected"], 1)
         self.assertEqual(linux["rounds"], 3)
         self.assertEqual(linux["unsteady"], [])
 
@@ -340,8 +347,8 @@ class Command(unittest.TestCase):
         process_result, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("Compared with `main` at `feedfac`", body)
-        self.assertIn("1300 ms (+30% ⚠️)", body)
-        self.assertEqual(record["platforms"]["linux"]["transcription"]["time_ms"], 1300.0)
+        self.assertIn("1290 ms (+30% ⚠️)", body)
+        self.assertEqual(record["platforms"]["linux"]["transcription"]["time_ms"], 1290.0)
 
     def test_main_in_another_format_is_not_compared(self):
         old = platform("linux")
@@ -356,7 +363,7 @@ class Command(unittest.TestCase):
         process_result, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertEqual(record["platforms"]["macos"]["round_values"]["time_ms"], [3750.0, 3200.0, 1010.0])
-        self.assertIn("3200 ms (+78% ~)", body)
+        self.assertIn("1010 ms (-43% ~)", body)
         self.assertIn("No regressions beyond the noise margin.", body)
         self.assertIn("Too noisy to tell from main, because the rounds overlap: Time to text on macOS", body)
 
@@ -376,9 +383,9 @@ class Command(unittest.TestCase):
     def test_rounds_that_separate_are_marked(self):
         main = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1010.0, 990.0)]}
         head = {"linux": [platform("linux", time_ms=t) for t in (1150.0, 1140.0, 1160.0)]}
-        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
-        self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("1150 ms (+15% ⚠️)", body)
+        out, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("1140 ms (+15% ⚠️)", body)
         self.assertNotIn("Too noisy", body)
 
 

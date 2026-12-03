@@ -44,8 +44,21 @@ def answers(run):
     return {s["id"]: (s.get("llm") or {}).get("answer") for s in run.get("scenarios", [])}
 
 
+def fastest(runs, combined):
+    for section, keys in (("transcription", ("load_ms", "time_ms")), ("cleanup", ("rules_ms",))):
+        for key in keys:
+            combined[section][key] = min(run[section][key] for run in runs)
+    t = combined["transcription"]
+    if t.get("time_ms"):
+        t["realtime"] = t["audio_s"] * 1000 / t["time_ms"]
+    if all(run["cleanup"].get("llm") for run in runs):
+        for key in ("median_ms", "p90_ms"):
+            combined["cleanup"]["llm"][key] = min(run["cleanup"]["llm"][key] for run in runs)
+
+
 def combine(runs):
     combined = median(runs)
+    fastest(runs, combined)
     first = answers(runs[0])
     combined["rounds"] = len(runs)
     combined["round_values"] = {

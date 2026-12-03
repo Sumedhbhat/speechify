@@ -250,6 +250,9 @@ jobs:
           key: ollama-${{ runner.os }}-${{ hashFiles('tools/performance/perf/fetch-ollama.py') }}
       - name: Fetch Ollama
         run: '"${{ matrix.python }}" tools/performance/perf/fetch-ollama.py .build/llm'
+      - name: Stop Spotlight indexing
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off
       - name: Measure speed and run the scenarios
         env:
           PERF_PLATFORM: ${{ matrix.platform }}
