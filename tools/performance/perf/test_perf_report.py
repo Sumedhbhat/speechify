@@ -147,6 +147,7 @@ class Render(unittest.TestCase):
         body = perf_report.render(everywhere(time_ms=1300.0), doc(everywhere()), "", same_build=["linux", "windows"])
         self.assertIn("On Linux, Windows this branch's `perf` build is the same as `main`'s", body)
         self.assertIn("\n\nOn Linux, Windows", body)
+        self.assertIn("both builds ran with this branch's speech runtime, models, language model server and scenarios", body)
 
     def test_a_same_build_without_main_results_is_not_named(self):
         current = everywhere()
@@ -405,6 +406,23 @@ class Command(unittest.TestCase):
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("1140 ms (+15% ⚠️)", body)
         self.assertNotIn("Too noisy", body)
+
+    def test_a_slowdown_in_most_rounds_is_flagged_by_the_median(self):
+        main = {"linux": [platform("linux", time_ms=t) for t in (900.0, 1000.0, 1002.0, 1003.0, 1004.0)]}
+        head = {"linux": [platform("linux", time_ms=t) for t in (1050.0, 1060.0, 1400.0, 1410.0, 1420.0)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertIn("1060 ms (+6%, median +40% ⚠️)", body)
+        self.assertIn("Worse than main: Time to text on Linux", body)
+        self.assertNotIn("No regressions beyond the noise margin.", body)
+
+    def test_a_median_change_whose_rounds_overlap_is_unsure(self):
+        main = {"linux": [platform("linux", time_ms=t) for t in (900.0, 1000.0, 1002.0, 1003.0, 1004.0)]}
+        head = {"linux": [platform("linux", time_ms=t) for t in (950.0, 1060.0, 1400.0, 1410.0, 1420.0)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertIn("1060 ms (~)", body)
+        self.assertIn("Too noisy to tell from main, because the rounds overlap: Time to text on Linux", body)
 
 
 if __name__ == "__main__":

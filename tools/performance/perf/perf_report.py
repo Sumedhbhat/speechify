@@ -130,10 +130,18 @@ def separate(now, before):
     return min(now) > max(before) or max(now) < min(before)
 
 
-def change(now, before, kind, floor, apart=True):
+def beyond_noise(now, before, floor):
+    return bool(before) and abs(now / before - 1) > NOISE and abs(now - before) > floor
+
+
+def is_worse(now, before, kind):
+    return {"time": now > before, "rate": now < before, "error": now > before, "count": now > before}[kind]
+
+
+def change(now, before, kind, floor, apart=True, typical=None):
     if before is None:
         return "", None
-    worse = {"time": now > before, "rate": now < before, "error": now > before, "count": now > before}[kind]
+    worse = is_worse(now, before, kind)
     if kind in ("error", "count"):
         delta = now - before
         text = f" ({delta * 100:+.1f} pts)" if kind == "error" else f" ({delta:+.0f})"
@@ -141,8 +149,12 @@ def change(now, before, kind, floor, apart=True):
     else:
         ratio = now / before - 1 if before else 0
         text = f" ({ratio:+.0%})"
-        flagged = abs(ratio) > NOISE and abs(now - before) > floor
-    if not flagged or now == before:
+        flagged = beyond_noise(now, before, floor)
+        if not flagged and typical and beyond_noise(*typical, floor):
+            flagged = True
+            worse = is_worse(*typical, kind)
+            text = f" ({ratio:+.0%}, median {typical[0] / typical[1] - 1:+.0%})"
+    if not flagged:
         return (text if now != before else ""), None
     if not apart:
         return " (~)", "unsure"
@@ -168,11 +180,15 @@ def metric_table(section, current, baseline, flags, unsure, ref="main"):
             if old and list(old[6:]) != basis:
                 cells.append(f"{show(value)} ({ref}: {old[3](old[2])})")
                 continue
-            apart = separate(
-                current[key].get("round_values", {}).get(metric),
-                baseline.get(key, {}).get("round_values", {}).get(metric),
+            rounds_now = current[key].get("round_values", {}).get(metric)
+            rounds_before = baseline.get(key, {}).get("round_values", {}).get(metric)
+            apart = separate(rounds_now, rounds_before)
+            typical = (
+                (statistics.median(rounds_now), statistics.median(rounds_before))
+                if rounds_now and rounds_before
+                else None
             )
-            text, flag = change(value, old[2] if old else None, kind, floor, apart)
+            text, flag = change(value, old[2] if old else None, kind, floor, apart, typical)
             if flag == "worse":
                 flags.append(f"{name} on {label}")
             elif flag == "unsure":
@@ -352,8 +368,10 @@ def render(
     alike = [key for key in same_build if key in current and key in baseline]
     if alike:
         notes.append(
-            f"On {labels(alike)} this branch's `perf` build is the same as `{ref}`'s, "
-            "so any difference shown there comes from the runner, not the code."
+            f"On {labels(alike)} this branch's `perf` build is the same as `{ref}`'s, and both builds ran with "
+            "this branch's speech runtime, models, language model server and scenarios, so any difference shown "
+            "there comes from the runner. A change to one of those shared inputs affects both builds alike "
+            "and cannot show here."
         )
     flags = []
     unsure = []
