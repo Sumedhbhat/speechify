@@ -2,7 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RewriteStatus, Status } from "../src/shared/api";
 import { createModelsPage, HEARTBEAT_MS, ollamaHas } from "../src/pages/models";
 import type { Page } from "../src/shared/deps";
-import { byLabel, byText, change, makeDeps, model, settle, status, toasts, type } from "./fakes";
+import {
+  byLabel,
+  byText,
+  change,
+  makeDeps,
+  model,
+  settings,
+  settle,
+  status,
+  toasts,
+  type,
+} from "./fakes";
 
 const UP: RewriteStatus = { reachable: true, models: ["qwen2.5:1.5b", "llama3.2:3b"] };
 const DOWN: RewriteStatus = { reachable: false, models: [] };
@@ -315,6 +326,39 @@ describe("models page", () => {
     document.body.append(page.el);
     await page.show();
     expect(button(document, "Download with Ollama").hidden).toBe(true);
+  });
+
+  it("switches back to local Ollama and checks for the selected model", async () => {
+    const saved = settings();
+    saved.rewrite.url = "http://127.0.0.1:18080/v1";
+    saved.rewrite.model = "qwen3:1.7b";
+    ctx.api.getSettings.mockResolvedValue(saved);
+    ctx.api.getStatus.mockResolvedValue(status({ rewrite_models: ["llama3.2:3b"] }));
+    await setup();
+
+    const server = byLabel<HTMLInputElement>(document, "Server");
+    const reset = button(document, "Use Ollama default");
+    expect(server.value).toBe(saved.rewrite.url);
+    expect(ctx.api.saveSettings).not.toHaveBeenCalled();
+    expect(button(document, "Download with Ollama").hidden).toBe(false);
+
+    ctx.api.saveSettings.mockRejectedValueOnce("Could not save.");
+    reset.click();
+    await settle();
+    expect(server.value).toBe(saved.rewrite.url);
+    expect(ctx.api.rewriteStatus).not.toHaveBeenCalled();
+
+    ctx.api.rewriteStatus.mockResolvedValue({ reachable: true, models: ["qwen3:1.7b"] });
+    reset.click();
+    await settle();
+    expect(ctx.api.saveSettings).toHaveBeenLastCalledWith({
+      ...saved,
+      rewrite: { ...saved.rewrite, url: "http://127.0.0.1:11434" },
+    });
+    expect(server.value).toBe("http://127.0.0.1:11434");
+    expect(ctx.api.rewriteStatus).toHaveBeenCalledOnce();
+    expect(button(document, "Download with Ollama").hidden).toBe(true);
+    expect(byText(document, ".status-note.ok", "qwen3:1.7b is downloaded").hidden).toBe(false);
   });
 
   it("matches Ollama model names the way Ollama does", () => {

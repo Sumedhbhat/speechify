@@ -103,7 +103,12 @@ export function select(
 export function text(
   store: SettingsStore,
   settings: Settings,
-  binding: Binding<string> & { placeholder?: string; type?: string; list?: string },
+  binding: Binding<string> & {
+    placeholder?: string;
+    type?: string;
+    list?: string;
+    reset?: { label: string; value: string };
+  },
 ): HTMLElement {
   const id = nextId("text");
   const error = errorSlot();
@@ -124,7 +129,15 @@ export function text(
   };
   const commit = bind(store, settings, binding, write, error);
   input.addEventListener("change", () => void commit(input.value.trim()));
-  return field(id, binding, input, error);
+  const { reset } = binding;
+  if (!reset) return field(id, binding, input, error);
+  const button = h("button", {
+    type: "button",
+    className: "btn",
+    textContent: reset.label,
+    onclick: () => void commit(reset.value),
+  });
+  return field(id, binding, h("div", { className: "stacked" }, [input, button]), error);
 }
 
 export function number(
