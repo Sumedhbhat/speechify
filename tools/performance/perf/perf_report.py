@@ -44,16 +44,23 @@ def answers(run):
     return {s["id"]: (s.get("llm") or {}).get("answer") for s in run.get("scenarios", [])}
 
 
+TIMINGS = "second fastest round"
+
+
+def quick(values):
+    return sorted(values)[len(values) // 4]
+
+
 def fastest(runs, combined):
     for section, keys in (("transcription", ("load_ms", "time_ms")), ("cleanup", ("rules_ms",))):
         for key in keys:
-            combined[section][key] = min(run[section][key] for run in runs)
+            combined[section][key] = quick([run[section][key] for run in runs])
     t = combined["transcription"]
     if t.get("time_ms"):
         t["realtime"] = t["audio_s"] * 1000 / t["time_ms"]
     if all(run["cleanup"].get("llm") for run in runs):
         for key in ("median_ms", "p90_ms"):
-            combined["cleanup"]["llm"][key] = min(run["cleanup"]["llm"][key] for run in runs)
+            combined["cleanup"]["llm"][key] = quick([run["cleanup"]["llm"][key] for run in runs])
 
 
 def combine(runs):
@@ -138,7 +145,7 @@ def change(now, before, kind, floor, apart=True):
     if not flagged or now == before:
         return (text if now != before else ""), None
     if not apart:
-        return text.replace(")", " ~)"), "unsure"
+        return " (~)", "unsure"
     return text.replace(")", " ⚠️)" if worse else " 🟢)"), "worse" if worse else "better"
 
 
@@ -480,6 +487,7 @@ def main():
         "head_sha": arguments.head_sha,
         "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "run_url": arguments.run_url,
+        "timings": TIMINGS,
         "platforms": current,
     }
     Path(arguments.out_json).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
