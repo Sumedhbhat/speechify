@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Speechify",
         "url": "index.html",
         "width": 1040,
@@ -24,6 +25,7 @@
       },
       {
         "label": "bar",
+        "create": false,
         "title": "Speechify bar",
         "url": "bar.html",
         "width": 220,

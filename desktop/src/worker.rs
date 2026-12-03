@@ -168,7 +168,8 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
     let (tx, rx) = channel();
     // The key reader is tied to the thread that creates it, so this one only
     // answers "can we read keys at all?".
-    let keyboard_available = crate::diagnostics::scope("keyboard.open", || Keyboard::new().available());
+    let keyboard_available =
+        !cfg!(feature = "e2e") && crate::diagnostics::scope("keyboard.open", || Keyboard::new().available());
     crate::diagnostics::event("keyboard.available", if keyboard_available { "yes" } else { "no" });
     let shared = Arc::new(Shared {
         tx: Mutex::new(tx),
@@ -192,6 +193,9 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
     // Keyboard thread: turns key state into shortcut events.
     let keys = shared.clone();
     std::thread::spawn(move || {
+        if cfg!(feature = "e2e") {
+            return;
+        }
         let mut keyboard = crate::diagnostics::scope("keyboard.reader.open", Keyboard::new);
         keys.keyboard_available.store(keyboard.available(), Ordering::Relaxed);
         let mut access_checked = Instant::now();

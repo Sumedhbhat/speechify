@@ -28,7 +28,11 @@ impl Library {
     }
 
     pub(crate) fn connect(&self) -> Result<Store> {
-        Store::open(&self.data_dir.join(DATABASE))
+        Store::open(&self.database())
+    }
+
+    pub fn database(&self) -> PathBuf {
+        self.data_dir.join(DATABASE)
     }
 
     pub fn controller<P: Platform, E: Engines>(

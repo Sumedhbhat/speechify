@@ -15,6 +15,8 @@ speechify/
       perf/                   perf         speechify-perf         the performance gate: speed of the default models and the cleanup scenarios
       bench/                  bench        speechify-bench        offline evaluation of the engine on recorded clips
     ci/                       plan.mjs (what CI runs), cargo-manifests.mjs (writes each crate's Cargo.toml), check-graph.mjs (Cargo and moon dependency parity)
+  tests/
+    e2e/                      e2e          speechify-e2e          end-to-end tests: seeds a scratch library, then drives the real app through WebDriver
   scripts/                    fetch-native.py, coverage.sh, Linux bootstrap helpers
   .moon/                      workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups), tasks/rust.yml (regenerates the crate manifests before every Rust task)
 ```
@@ -48,6 +50,7 @@ Each project has a moon `layer` and two tags. The `layer/*` tag is its role and 
 | `core` | `library` | `layer/engine` | `scope/speech` | `foundation`, if one is ever split out |
 | `bench` | `tool` | `layer/benchmark` | `scope/quality` | `core` |
 | `perf` | `tool` | `layer/performance` | `scope/quality` | `core` |
+| `e2e` | `automation` | `layer/e2e` | `scope/desktop` | `application` and `core` (the seeder), `ui` (its build, before the app is built) |
 
 `application` describes what it needs from the operating system through the `Platform` trait, and `desktop` supplies the concrete adapters. The Moon configuration reserves `layer/foundation` for a future project that `core` could use. A split also needs its files added to the inputs of `core`'s tasks and of `perf:release` and `perf:measure`. Moon's `project://^` input covers direct dependencies only, so a change to `foundation` would otherwise miss the performance gate.
 
@@ -84,6 +87,7 @@ Hosted Cargo Dependabot requires member manifests in Git. Apply Cargo updates di
 | `ui` | `lint`, `test`, `build`, `coverage` | `packages/ui/`, `package.json` or `package-lock.json` changes |
 | `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `tools/performance/perf/` or `packages/core/` changes, or the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone, nor for a root `Cargo.toml` pin that neither uses |
 | `bench` | `lint`, `test` | `tools/performance/bench/` or `packages/core/` changes |
+| `e2e` | `lint`, `test`, `run` | `run` drives the built app, so it runs when `tests/e2e/` or anything the app is built from changes: `desktop/`, `packages/ui/`, `packages/os/`, `application`, `core`, or the shared Rust and npm files. `lint` and `test` cover the specs and the seeder |
 
 `measure` is the performance gate. It leaves `Cargo.lock` out of Moon's inputs. What a crate uses is in its `moon.yml`, so changes to `packages/core/moon.yml` reach the gate. The root `Cargo.toml` is also an input. When it changes, `tools/ci/plan.mjs` asks Moon again with only the other changed files. If those files leave the gate unaffected, the planner checks whether the root manifest changed only pins unused by `perf` and its Moon dependencies, including all dependency kinds and targets. If the diff also changes `Cargo.lock`, the planner compares all locked packages reachable from the performance crate, including transitive dependencies. It skips measurement only when that graph is unchanged, and falls back to Moon's selection if it cannot compare the inputs. Other tasks still use the whole root manifest, and a lockfile-only change still runs every Rust test.
 
