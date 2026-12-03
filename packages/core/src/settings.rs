@@ -140,6 +140,10 @@ pub struct Rewrite {
     pub model: String,
     pub timeout_ms: u64,
     pub min_words: usize,
+    /// Selects the custom prompt when it contains text.
+    pub use_custom_prompt: bool,
+    /// Kept when the built-in prompt is selected so it can be reused.
+    pub custom_prompt: String,
 }
 
 impl Default for Rewrite {
@@ -152,6 +156,8 @@ impl Default for Rewrite {
             model: DEFAULTS.cleanup_model.clone(),
             timeout_ms: 6000,
             min_words: 6,
+            use_custom_prompt: false,
+            custom_prompt: String::new(),
         }
     }
 }
