@@ -18,6 +18,8 @@ Project edges are `dependsOn` in each `moon.yml`. Only the root `Cargo.toml` is 
 
 Moon enforces project dependencies using the layer and tag constraints in `.moon/workspace.yml`. `desktop` uses `application`, `os`, `ui` and `core`. `application` uses `core` only and reaches the OS through its `Platform` trait. `ui`, `os` and `core` use nothing in the workspace. `bench` and `perf` use `core` only. Within projects, keep desktop's direct engine access in `startup.rs`, `models.rs` and `platform.rs`. Use cases go in `application`, and a Tauri command calls one of its operations. In `packages/ui/src`, imports go from the shell to `pages/`, then to `features/<name>/` and `shared/`. See [Architecture layers](docs/architecture.md#layers).
 
+Rust tests live in each crate's `tests/unit/`, mirroring `src/`, never in the source file; see [Where tests live](docs/testing.md#where-tests-live). `node tools/ci/check-tests.mjs` enforces it.
+
 Before you finish a change, see what it reaches and run that:
 
 ```
