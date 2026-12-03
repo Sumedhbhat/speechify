@@ -8,6 +8,13 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 export type Style = "formal" | "casual" | "very_casual" | "excited";
 export type Category =
   "personal" | "work" | "email" | "code" | "terminal" | "assistant" | "document" | "other";
+export type Unload =
+  | "never"
+  | "immediately"
+  | "after_15_minutes"
+  | "after_30_minutes"
+  | "after_45_minutes"
+  | "after_1_hour";
 export type Outcome = "pasted" | "copied" | "cancelled" | "failed";
 
 export interface Settings {
@@ -26,6 +33,7 @@ export interface Settings {
     remote_url: string;
     remote_key: string;
     remote_model: string;
+    unload: Unload;
   };
   rewrite: {
     level: "none" | "light" | "medium";
