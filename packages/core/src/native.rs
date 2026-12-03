@@ -237,7 +237,6 @@ api! {
 
 struct Runtime {
     api: Api,
-    /// The backend mask the process registered; it cannot change afterwards.
     mask: u32,
     // Keeps the function pointers valid for the life of the process.
     _library: Library,
@@ -288,14 +287,11 @@ const LIBRARY: &str = "libtranscribe.dylib";
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const LIBRARY: &str = "libtranscribe.so";
 
-/// A struct fits when the runtime's version is no larger than the space
-/// reserved here and no smaller than the fields this file reads.
 fn abi_size_is_supported(actual: usize, reserved: usize) -> bool {
     actual <= reserved && actual + SPARE_BYTES >= reserved
 }
 
-/// Reads a C string owned by the runtime; null reads as empty.
-unsafe fn text(pointer: *const c_char) -> String {
+unsafe fn read_c_string_lossy(pointer: *const c_char) -> String {
     if pointer.is_null() {
         String::new()
     } else {
@@ -303,8 +299,7 @@ unsafe fn text(pointer: *const c_char) -> String {
     }
 }
 
-/// Reads `bytes` bytes of text owned by the runtime; null reads as empty.
-unsafe fn sized_text(pointer: *const c_char, bytes: u64) -> String {
+unsafe fn read_utf8_lossy(pointer: *const c_char, bytes: u64) -> String {
     if pointer.is_null() || bytes == 0 {
         return String::new();
     }
@@ -411,8 +406,8 @@ pub fn devices(runtime_dir: &Path) -> Result<Vec<crate::catalog::Device>> {
         (api.transcribe_device_info_init)(&mut info);
         let _ = !device.is_null() && (api.transcribe_device_get_info)(device, &mut info) == 0;
         crate::catalog::Device {
-            name: text(info.description),
-            kind: text(info.kind),
+            name: read_c_string_lossy(info.description),
+            kind: read_c_string_lossy(info.kind),
             memory_mb: info.memory_total / (1 << 20),
             class: crate::catalog::DeviceClass::from_code(info.device_type),
         }
@@ -452,7 +447,6 @@ pub const DETECTOR_FILE: &str = "silero-vad-v6.2-F32.gguf";
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Detection {
     pub threshold: f64,
-    /// Shorter bursts are dropped: clicks, taps, a single cough.
     pub min_speech_ms: i32,
     pub min_silence_ms: i32,
 }
@@ -558,8 +552,6 @@ impl Engine {
         Self::open_if(runtime_dir, model, device, trusted)
     }
 
-    /// Like `open`, but falls back to the CPU when `usable` rejects the
-    /// device the model landed on.
     fn open_if(runtime_dir: &Path, model: &Path, device: &str, usable: fn(&str) -> bool) -> Result<Engine> {
         let cpu_only = device == "cpu";
         let runtime = runtime(&RUNTIME, runtime_dir, if cpu_only { MASK_CPU } else { MASK_ALL })?;
@@ -620,7 +612,6 @@ impl Engine {
         let mut caps: Capabilities = std::mem::zeroed();
         (api.transcribe_capabilities_init)(&mut caps);
         check((api.transcribe_model_get_capabilities)(engine.model, &mut caps))?;
-        // Models without a stated limit get ten minutes per run.
         let limit_ms = if caps.max_audio_ms > 0 { caps.max_audio_ms } else { 600_000 };
         engine.max_samples = limit_ms as usize * 16;
         engine.streams = caps.supports_streaming;
@@ -635,7 +626,11 @@ impl Engine {
         (api.transcribe_device_info_init)(&mut info);
         // A failed query leaves the text fields null, which read as empty.
         let _ = !device.is_null() && (api.transcribe_device_get_info)(device, &mut info) == 0;
-        let label = format!("{} {}", text(info.kind), text(info.description));
+        let label = format!(
+            "{} {}",
+            read_c_string_lossy(info.kind),
+            read_c_string_lossy(info.description)
+        );
         engine.device = Some(label.trim())
             .filter(|label| !label.is_empty())
             .unwrap_or("cpu")
@@ -653,7 +648,7 @@ impl Engine {
             let mut token: Token = std::mem::zeroed();
             (api.transcribe_token_init)(&mut token);
             let _ = (api.transcribe_get_token)(self.session, index, &mut token);
-            (text(token.text), token.p)
+            (read_c_string_lossy(token.text), token.p)
         });
         group(pieces)
     }
@@ -668,16 +663,12 @@ impl Engine {
         language.is_empty() || self.languages.is_empty() || self.languages.iter().any(|known| known == language)
     }
 
-    /// Abandons a stream left unfinished, as a cancelled dictation leaves
-    /// one, so that the session can be used again.
     fn abandon(&mut self) {
         if std::mem::take(&mut self.streaming) {
             unsafe { (self.runtime.api.transcribe_stream_reset)(self.session) };
         }
     }
 
-    /// Runs one step of the stream, which gives up once `stop` is set, and
-    /// reads its text afterwards. A failed step ends the stream.
     fn step(&mut self, stop: &AtomicBool, run: impl FnOnce(&Api, *mut c_void) -> i32) -> Result<Streamed> {
         if !self.streaming {
             return Err("No speech is being recognised as it comes".into());
@@ -704,8 +695,8 @@ impl Engine {
             (api.transcribe_stream_text_init)(&mut out);
             check((api.transcribe_stream_get_text)(self.session, &mut out))?;
             Ok(Streamed {
-                settled: sized_text(out.committed_text, out.committed_text_bytes),
-                full: sized_text(out.full_text, out.full_text_bytes),
+                settled: read_utf8_lossy(out.committed_text, out.committed_text_bytes),
+                full: read_utf8_lossy(out.full_text, out.full_text_bytes),
             })
         }
     }

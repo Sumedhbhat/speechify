@@ -1,9 +1,3 @@
-//! Deterministic transcript formatting.
-//!
-//! This is what turns "um one buy milk two call mom" into a numbered list
-//! without a language model. When a model is available it does the heavy
-//! rewriting and these passes run around it (see `pipeline`).
-
 mod backtrack;
 mod fillers;
 mod lists;
@@ -51,7 +45,6 @@ pub struct Options<'a> {
     pub numbers: NumberSystem,
     /// Dictionary corrections and snippets, applied last so they always win.
     pub replacements: &'a [Replacement],
-    /// Code and terminal targets keep their wording: no spelling or style changes.
     pub literal: bool,
 }
 
@@ -76,8 +69,6 @@ pub fn format(raw: &str, options: &Options) -> Formatted {
     finish(&text, options, edits)
 }
 
-/// The passes that run after a language model: the user's own words,
-/// locale and style are enforced no matter what the model wrote.
 pub fn finish(text: &str, options: &Options, mut edits: Edits) -> Formatted {
     let mut text = text.to_string();
     if !options.literal {

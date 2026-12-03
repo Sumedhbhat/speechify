@@ -86,7 +86,8 @@ export function createModelsPage(dependencies: PageDependencies): Page {
   );
   const reachRow = createElement("div", { className: "reach" }, [reachNote, refreshButton]);
   let shown = "";
-  let latest = 0;
+  // Page loads and server checks share this ID so a stale reply from either path cannot replace newer status.
+  let latestStatusRequestId = 0;
   let heartbeat: ReturnType<typeof setTimeout> | undefined;
   const pullButton = createElement(
     "button",
@@ -244,11 +245,10 @@ export function createModelsPage(dependencies: PageDependencies): Page {
     pullButton.disabled = !ok;
   }
 
-  /** Asks the server; only the newest answer is shown, so a slow one cannot undo a later one. */
   async function checkRewriteServer(): Promise<void> {
-    const ticket = ++latest;
+    const requestId = ++latestStatusRequestId;
     const answer = await api.rewriteStatus();
-    if (ticket === latest) renderRewriteServerStatus(answer);
+    if (requestId === latestStatusRequestId) renderRewriteServerStatus(answer);
   }
 
   async function refreshRewriteServer(): Promise<void> {
@@ -409,8 +409,7 @@ export function createModelsPage(dependencies: PageDependencies): Page {
   return {
     element,
     async show() {
-      // Opening the page asks the server too, so a check still in flight is now older.
-      const ticket = ++latest;
+      const requestId = ++latestStatusRequestId;
       const [list, status, settings] = await Promise.all([
         api.models(),
         api.getStatus(),
@@ -419,7 +418,7 @@ export function createModelsPage(dependencies: PageDependencies): Page {
       models = list;
       renderCards();
       renderDevice(settings, status);
-      renderLanguage(settings, status, ticket === latest);
+      renderLanguage(settings, status, requestId === latestStatusRequestId);
       startHeartbeat();
     },
   };

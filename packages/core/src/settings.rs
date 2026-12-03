@@ -56,7 +56,6 @@ pub enum Retention {
     #[default]
     Keep,
     Day,
-    /// Store nothing; history and learning are off.
     Never,
 }
 
@@ -114,7 +113,6 @@ impl Default for Styles {
 pub struct Speech {
     pub device: String,
     pub language: String,
-    /// Optional OpenAI-compatible transcription server used instead of the local model.
     pub remote_url: String,
     pub remote_key: String,
     pub remote_model: String,
@@ -140,9 +138,7 @@ pub struct Rewrite {
     pub url: String,
     pub key: String,
     pub model: String,
-    /// Past this the rule-based result is pasted instead.
     pub timeout_ms: u64,
-    /// Shorter dictations skip the model: nothing to rewrite, and it is faster.
     pub min_words: usize,
 }
 
@@ -192,7 +188,6 @@ pub struct Settings {
     pub teacher: Teacher,
     pub spelling: Spelling,
     pub numbers: NumberSystem,
-    /// Input device name; empty uses the system default.
     pub microphone: String,
     pub sounds: bool,
     pub mute_while_dictating: bool,

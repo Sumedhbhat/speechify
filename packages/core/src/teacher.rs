@@ -23,7 +23,6 @@ use serde::{Deserialize, Serialize};
 pub struct Report {
     pub reviewed: u32,
     pub skipped: u32,
-    /// The everyday model's word error rate against the teacher.
     pub average_wer: Option<f64>,
     pub learned: Vec<Replacement>,
     pub pending: u32,
@@ -54,7 +53,6 @@ impl Learner<'_> {
             if correction.from.chars().count() > MAX_TERM || correction.to.chars().count() > MAX_TERM {
                 continue;
             }
-            // Zero means it is already in the dictionary, or the user deleted it.
             let enough = self.settings.teacher.learn_after;
             let (weight, automatic) = match evidence(&correction, self.written, self.heard) {
                 Evidence::None => continue,
@@ -80,8 +78,6 @@ impl Learner<'_> {
     }
 }
 
-/// Records the user's corrected text for a dictation and learns from it at
-/// once: a correction made by hand needs no second opinion.
 pub fn learn_from_edit(
     store: &Store,
     settings: &Settings,
@@ -207,7 +203,6 @@ pub fn review(
                 }
             }
         }
-        // What the user typed over it outranks the teacher's opinion.
         let trusted = dictation.edited.is_some();
         let safe = agreed && plausible_example(&heard, &ideal) && plausible_example(&dictation.raw, &ideal);
         let gold = dictation.edited.clone().unwrap_or(ideal);

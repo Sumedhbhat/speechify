@@ -30,7 +30,6 @@ struct Marker {
     start: usize,
     end: usize,
     value: usize,
-    /// Set off by punctuation or an ordinal, so it is not an ordinary number.
     firm: bool,
 }
 
@@ -63,7 +62,6 @@ fn marker_at(words: &[&str], at: usize) -> Option<Marker> {
         || (at_boundary && (marked || ordinal.is_some()))
         || (marked && cardinal.is_some() && word.ends_with(['.', ')', ':']));
     let mut end = at + 1;
-    // "first of all", "first is"
     if words.get(end).map(|w| core(w)) == Some("of".into()) && words.get(end + 1).map(|w| core(w)) == Some("all".into())
     {
         end += 2;
@@ -95,7 +93,6 @@ fn numbered(words: &[&str], loose_needed: usize) -> Option<String> {
             chain.push(*marker);
         }
     }
-    // Mid-sentence quantities need an explicit list introduction.
     if chain.iter().any(|m| !m.firm)
         && chain[0].start > 0
         && !words[chain[0].end - 1].ends_with(',')
@@ -201,7 +198,6 @@ pub(crate) fn enumerated(text: &str) -> bool {
 }
 
 pub fn apply(text: &str, edits: &mut Edits) -> String {
-    // A transcript that already has line structure is left as dictated.
     if text.contains('\n') {
         return text.to_string();
     }

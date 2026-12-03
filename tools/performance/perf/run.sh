@@ -10,8 +10,6 @@ port="${PERF_LLM_PORT:-8089}"
 python="${PYTHON:-python3}"
 source "$llm_dir/env.sh"
 
-# An Ollama of its own: its own port and model folder, one request at a time, the model
-# kept loaded, and the 4096-token context the gate has always used.
 export OLLAMA_HOST="127.0.0.1:$port"
 # Ollama refuses a relative models folder on Windows, and its own path style there is
 # D:/a/..., which Git Bash only prints with pwd -W.

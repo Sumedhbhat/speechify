@@ -9,7 +9,6 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
-      // Entry points only wire real dependencies; api.ts is the Tauri contract.
       exclude: ["src/main.ts", "src/bar.ts", "src/shared/api.ts", "src/env.d.ts"],
       reporter: ["text", "html"],
       reportsDirectory: "../../coverage/ui",

@@ -1,9 +1,3 @@
-//! Shortcut parsing and chord tracking over raw key state.
-//!
-//! The shell reports which keys are down; this decides which shortcuts
-//! went down or up. Working from state rather than key events means a
-//! missed key-up can never leave dictation stuck on.
-
 use serde::{Deserialize, Serialize};
 use speechify_core::Result;
 use std::collections::BTreeSet;
@@ -165,8 +159,6 @@ impl Chord {
         pressed.iter().all(|&down| self.0.iter().any(|key| key.held_by(down)))
     }
 
-    /// Shift, Right Shift or Ctrl+Meta: keys people also hold to type
-    /// capitals or other apps' shortcuts.
     fn modifiers_only(&self) -> bool {
         self.0.iter().all(|key| key.is_modifier())
     }
@@ -240,8 +232,6 @@ impl Bind {
         }
     }
 
-    /// Whether this shortcut is made only of modifiers, so that a press let
-    /// go before `SETTLE_MS` comes as a tap that should stay quiet.
     pub fn is_modifier_only(self, hotkeys: &speechify_core::settings::Hotkeys) -> bool {
         Shortcut::parse(self.shortcut(hotkeys)).is_ok_and(|shortcut| shortcut.chord.modifiers_only())
     }
@@ -251,7 +241,6 @@ impl Bind {
 pub enum Edge {
     Down(Bind),
     Up(Bind),
-    /// Every key is up again; deferred pastes are safe now.
     Released,
 }
 
@@ -265,14 +254,8 @@ const TAP_MS: u64 = crate::session::TAP_MS;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Up,
-    /// Modifier-only and held alone since `since`, not yet down.
-    Settling {
-        since: u64,
-    },
-    Down {
-        since: u64,
-    },
-    /// Used for something else; waits for its keys to be let go.
+    Settling { since: u64 },
+    Down { since: u64 },
     Spent,
 }
 
@@ -324,7 +307,6 @@ impl Tracker {
         let mut bindings = Vec::new();
         for bind in Bind::ALL {
             let text = bind.shortcut(hotkeys);
-            // An empty shortcut switches the action off.
             if !text.trim().is_empty() {
                 let Shortcut { chord, double } = Shortcut::parse(text)?;
                 bindings.push(Binding {
@@ -345,7 +327,6 @@ impl Tracker {
         })
     }
 
-    /// The shortcuts down now.
     pub fn down(&self) -> Vec<Bind> {
         self.bindings
             .iter()

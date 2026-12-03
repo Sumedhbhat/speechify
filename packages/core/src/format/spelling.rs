@@ -164,7 +164,6 @@ pub fn apply(text: &str, spelling: Spelling, edits: &mut Edits) -> String {
         let found = &matches[0];
         let lower = found.to_lowercase();
         let fixed = if matches.get(1).is_some() {
-            // The last z before the suffix: "organization" → "organisation".
             let at = lower.rfind('z').unwrap();
             format!("{}s{}", &lower[..at], &lower[at + 1..])
         } else {

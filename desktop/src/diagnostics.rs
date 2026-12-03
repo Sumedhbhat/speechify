@@ -137,8 +137,6 @@ pub fn trace_result<T, E>(stage: &'static str, action: impl FnOnce() -> Result<T
     })
 }
 
-/// Only these two application-owned files are exported. Reads are capped even
-/// if a file was replaced or grew beyond the logger's rotation limit.
 fn read_log(path: &Path) -> serde_json::Value {
     let mut bytes = Vec::new();
     match File::open(path).and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes)) {
@@ -152,8 +150,6 @@ fn read_log(path: &Path) -> serde_json::Value {
     }
 }
 
-/// Extract native fault evidence without exporting machine identifiers, paths,
-/// register values, application-specific messages or the raw crash report.
 fn summarize_crash(bytes: &[u8]) -> Option<serde_json::Value> {
     let split = bytes.iter().position(|byte| *byte == b'\n')?;
     let report: serde_json::Value = serde_json::from_slice(&bytes[split + 1..]).ok()?;
@@ -202,7 +198,6 @@ fn crash_summaries(dir: Option<&Path>) -> Vec<serde_json::Value> {
     paths
         .into_iter()
         .rev()
-        // Bound total I/O even when many recent reports are unusable.
         .take(64)
         .filter_map(|path| {
             let mut bytes = Vec::new();

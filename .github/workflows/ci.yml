@@ -1,11 +1,5 @@
 name: CI
 
-# Tests on every platform, then a gate that requires full coverage.
-# Each platform runs its own Test then Measure, so a slow platform does not hold
-# up the others; only the coverage gate and the performance report wait for all three.
-# Pull requests run this directly; pushes to main and release branches run it
-# from release.yml, so a release is published only after it passes.
-
 on:
   pull_request:
   workflow_call:

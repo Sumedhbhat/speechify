@@ -46,7 +46,6 @@ def locked_dependencies(text, crate):
         if identity in graph:
             continue
         dependencies = [resolve(ref) for ref in package.get("dependencies", [])]
-        # Compare resolved edges so that an extra copy outside this graph is irrelevant.
         graph[identity] = {**package, "dependencies": sorted(map(package_id, dependencies))}
         pending.extend(dependencies)
     return canonical(sorted(graph.items()))

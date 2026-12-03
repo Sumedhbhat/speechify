@@ -152,12 +152,8 @@ fn main() {
                 shell::show_main(app, "home");
                 return;
             }
-            // Every way out (Quit, Cmd+Q, Dock › Quit, logout, an installer's
-            // quit, an update's restart) passes here before the process exits.
             if let RunEvent::Exit = event {
                 if let Some(shared) = app.try_state::<Arc<worker::Shared>>() {
-                    // Usually the worker is already idle and this returns at
-                    // once; a piece mid-recognition can hold the model longer.
                     shared.release_for_exit(models::RELEASE_WAIT + std::time::Duration::from_secs(5));
                 }
                 return;

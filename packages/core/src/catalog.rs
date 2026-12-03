@@ -158,8 +158,6 @@ pub fn plan(devices: &[Device]) -> Plan {
     }
 }
 
-/// On the very first start, before any settings exist, chooses what this
-/// machine can run and saves it. Later starts keep the user's choices.
 pub fn first_run(store: &crate::store::Store, devices: &[Device]) -> Result<Option<Plan>> {
     if store.get("settings").is_some() {
         return Ok(None);

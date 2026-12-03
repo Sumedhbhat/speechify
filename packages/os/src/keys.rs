@@ -50,8 +50,6 @@ impl Keyboard {
         self.state.is_some()
     }
 
-    /// Refresh macOS access after the user changes System Settings. Other
-    /// platforms retain their existing connection and availability behavior.
     pub fn refresh_access(&mut self) -> bool {
         #[cfg(target_os = "macos")]
         {

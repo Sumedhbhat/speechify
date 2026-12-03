@@ -10,7 +10,6 @@ export interface SettingsStore {
    */
   update(change: (settings: Settings) => void): Promise<string>;
   subscribe(listener: (settings: Settings) => void): void;
-  /** The settings once every save started so far has finished. */
   settled(): Promise<Settings>;
 }
 
@@ -24,7 +23,6 @@ export function createSettingsStore(
   const listeners: ((settings: Settings) => void)[] = [];
 
   const load = () => {
-    // A failed fetch is forgotten so the next call can try again.
     loaded ??= api.getSettings().catch((error: unknown) => {
       loaded = null;
       throw error;

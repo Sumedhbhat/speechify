@@ -35,7 +35,6 @@ pub fn tidy(text: &str) -> String {
         }
         tidied.push(ch);
     }
-    // Dropping a leading mark can leave the space that followed it.
     let tidied = collapse(&tidied);
     let mut result = String::with_capacity(tidied.len());
     let mut start = true;

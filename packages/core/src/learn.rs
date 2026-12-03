@@ -14,7 +14,6 @@ fn common(word: &str) -> bool {
     COMMON.contains(&format!(" {} ", normalize(word)))
 }
 
-/// Paths, links, numbers and code are not vocabulary.
 fn learnable(word: &str) -> bool {
     let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
     !bare.is_empty()
@@ -31,8 +30,6 @@ fn strip(word: &str) -> &str {
     word.trim_matches(|c: char| !c.is_alphanumeric() && c != '+' && c != '#')
 }
 
-/// Corrections found by comparing `before` with the corrected `after`.
-/// Only small swaps count: a rewritten sentence teaches nothing about spelling.
 pub fn corrections(before: &str, after: &str) -> Vec<Replacement> {
     let operations = align(before, after);
     let total = words(before).len().max(1);
@@ -54,7 +51,6 @@ pub fn corrections(before: &str, after: &str) -> Vec<Replacement> {
         if !left.iter().chain(right.iter()).all(|word| learnable(word)) {
             continue;
         }
-        // Replacing one common word with another is editing, not correcting.
         if right.iter().all(|word| common(word)) {
             continue;
         }
@@ -171,8 +167,6 @@ pub fn certainty(phrase: &str, heard: &[Heard]) -> Option<f32> {
     each.collect::<Option<Vec<f32>>>()?.into_iter().reduce(f32::min)
 }
 
-/// Words that state a fact. Changing one changes what is true, so it is
-/// never a spelling fix, however alike the two sound ("Tuesday", "Thursday").
 const FACTS: &str = " monday tuesday wednesday thursday friday saturday sunday today tomorrow yesterday tonight january february march april may june july august september october november december morning evening afternoon night am pm yes no not never always before after above below more less ";
 
 fn states_a_fact(phrase: &str) -> bool {
@@ -188,11 +182,6 @@ fn comparable(phrase: &str) -> bool {
         .all(|c| c.is_ascii_alphabetic() || c == ' ' || c == '\'' || c == '-')
 }
 
-/// Whether `to` reads as a name or term rather than an ordinary word:
-/// mixed case ("GitHub"), a capitalised word after the first ("Sumedh Bhat"),
-/// or a capital on a word that `written` has somewhere other than the start
-/// of a sentence ("sumit" or "Kerr" to "Kher", but not "Increase" to
-/// "Decrease" when it opens the sentence).
 fn name_like(from: &str, to: &str, written: &str) -> bool {
     let capital = |word: &str| word.chars().next().is_some_and(char::is_uppercase);
     let parts = words(to);
@@ -206,17 +195,12 @@ fn name_like(from: &str, to: &str, written: &str) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Evidence {
-    /// A name or term that sounds like what was heard, and the recogniser
-    /// was unsure of it: learn it now.
     Strong,
-    /// A name or term that sounds alike, but the recogniser was sure or did
-    /// not say: learn it once the same correction comes up again.
     Repeat,
     /// Possibly a recognition fix, but between ordinary words, or in a form
     /// the sound comparison cannot judge (another script, symbols such as
     /// "C++"): offer it as a suggestion the user accepts in the Dictionary.
     Ask,
-    /// A change of meaning or of a fact: never learn it.
     None,
 }
 

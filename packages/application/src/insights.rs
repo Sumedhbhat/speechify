@@ -19,7 +19,6 @@ pub struct Share {
     pub name: String,
     pub words: u32,
     pub dictations: u32,
-    /// Fraction of all words, 0 to 1.
     pub share: f64,
 }
 
@@ -39,14 +38,12 @@ pub struct Insights {
     pub days: Vec<Day>,
     pub apps: Vec<Share>,
     pub categories: Vec<Share>,
-    /// Words by hour of day, 0 to 23.
     pub hours: Vec<u32>,
     /// Words by weekday, Monday first.
     pub weekdays: Vec<u32>,
     /// Time from releasing the key to the text appearing.
     pub median_ms: u32,
     pub p95_ms: u32,
-    /// Fraction of dictations the language model rewrote.
     pub rewritten_share: f64,
     /// Reserved for validated accuracy. Teacher agreement is not accuracy;
     /// keep this null for clients that still label it that way.

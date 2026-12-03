@@ -188,7 +188,7 @@ impl Platform for Desktop {
         clock()
     }
 
-    fn now_ms(&self) -> u64 {
+    fn monotonic_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
     }
 }
