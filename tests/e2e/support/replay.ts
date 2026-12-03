@@ -63,7 +63,7 @@ export function startReplay(name: string): void {
   mkdirSync(path.join(REPLAY, name), { recursive: true });
 }
 
-export function recordLaunchFailure(name: string, error: unknown): void {
+export function recordStartFailure(name: string, error: unknown): void {
   const spec = specRecord(name);
   const message = error instanceof Error ? error.message : String(error);
   spec.tests.push({ title: "Start Speechify", state: "failed", error: message, ms: 0, frames: [] });
@@ -109,7 +109,7 @@ export class ReplayService implements Services.ServiceInstance {
     await this.fail(result);
   }
 
-  async afterCommand(name: string, args: unknown[], result: unknown): Promise<void> {
+  async afterCommand(name: string, args: unknown[], result: unknown, error?: Error): Promise<void> {
     if (name === "$" || name === "$$") {
       for (const element of Array.isArray(result) ? result : [result]) {
         const id = elementId(element);
@@ -120,7 +120,7 @@ export class ReplayService implements Services.ServiceInstance {
     const describe = ACTIONS[name];
     if (!describe) return;
     const target = name.startsWith("element") ? (this.selectors.get(String(args[0])) ?? "") : "";
-    await this.capture(describe(args), target, true);
+    await this.capture(describe(args), target, !error);
   }
 
   async afterAssertion(
@@ -138,7 +138,7 @@ export class ReplayService implements Services.ServiceInstance {
   }
 
   after(): void {
-    save(this.spec);
+    if (this.spec.name) save(this.spec);
   }
 
   private begin(title: string): void {

@@ -1,7 +1,15 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { browser } from "@wdio/globals";
 import logger from "@wdio/logger";
-import { closeSync, mkdirSync, openSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  rmSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
 
@@ -13,14 +21,23 @@ const POLL_MS = 2_000;
 
 export const OUTPUT = path.join(ROOT, ".build", "e2e");
 export const FIXTURE = path.join(ROOT, "tests", "e2e", "fixtures", "library.json");
-export const APP = path.join(TARGET, "debug", `speechify${EXE}`);
-export const SEED = path.join(TARGET, "debug", `seed${EXE}`);
+const BUILT = path.join(TARGET, "debug", `speechify${EXE}`);
+const APP = path.join(OUTPUT, "bin", `speechify${EXE}`);
+const SEED = path.join(TARGET, "debug", `seed${EXE}`);
 
-export function checkApp(): void {
+export function prepareApp(): void {
+  for (const binary of [BUILT, SEED]) {
+    if (!existsSync(binary)) {
+      throw new Error(`${binary} is missing. Run \`npm run e2e\`, which builds it first.`);
+    }
+  }
+  mkdirSync(path.dirname(APP), { recursive: true });
+  copyFileSync(BUILT, APP);
+  chmodSync(APP, 0o755);
   const version = execFileSync(APP, ["--version"], { encoding: "utf8" });
   if (!version.includes("(e2e)")) {
     throw new Error(
-      `${APP} is a normal build (${version.trim()}), which would open your real library. Run \`npm run e2e\` to build the test app.`,
+      `${BUILT} is a normal build (${version.trim()}), which would open your real library. Run \`npm run e2e\` to build the test app.`,
     );
   }
 }
@@ -57,13 +74,14 @@ function isolated(dir: string): NodeJS.ProcessEnv {
     XDG_CONFIG_HOME: own("config"),
     XDG_CACHE_HOME: own("cache"),
     XDG_DATA_HOME: own("data"),
-    WEBVIEW2_USER_DATA_FOLDER: own("webview"),
   };
 }
 
-async function ready(port: number, child: ChildProcess): Promise<void> {
+async function ready(port: number, child: ChildProcess, failure: () => Error | undefined) {
   const deadline = Date.now() + STARTUP_MS;
   while (Date.now() < deadline) {
+    const failed = failure();
+    if (failed) throw new Error(`Speechify could not start: ${failed.message}`);
     if (exited(child)) {
       throw new Error(
         `Speechify exited (${child.exitCode ?? child.signalCode}) before it was ready`,
@@ -93,11 +111,13 @@ async function start(name: string, dir: string, port: number): Promise<Running> 
     stdio: ["ignore", log, log],
   });
   closeSync(log);
+  let failure: Error | undefined;
+  child.once("error", (error) => (failure = error));
   const orphan = () => child.kill();
   process.once("exit", orphan);
   child.once("exit", () => process.off("exit", orphan));
   try {
-    await ready(port, child);
+    await ready(port, child, () => failure);
   } catch (error) {
     await exit(child);
     throw error;

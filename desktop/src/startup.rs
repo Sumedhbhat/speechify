@@ -86,6 +86,17 @@ fn data_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
     }
 }
 
+pub fn window<'a>(
+    app: &'a AppHandle,
+    config: &tauri::utils::config::WindowConfig,
+) -> tauri::Result<tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>> {
+    let builder = tauri::WebviewWindowBuilder::from_config(app, config)?;
+    Ok(match test_data_dir() {
+        Some(dir) => builder.incognito(true).data_directory(dir.join("webview")),
+        None => builder,
+    })
+}
+
 pub fn log_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
     match test_data_dir() {
         Some(dir) => Ok(dir.join("logs")),

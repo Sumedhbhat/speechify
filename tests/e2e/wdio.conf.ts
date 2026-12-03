@@ -1,9 +1,9 @@
 import { browser } from "@wdio/globals";
 import type { Options } from "@wdio/types";
 import { SevereServiceError } from "webdriverio";
-import { existsSync, rmSync } from "node:fs";
-import { APP, OUTPUT, SEED, checkApp, launch, restart, specName, stop } from "./support/app.ts";
-import { ReplayService, recordLaunchFailure, startReplay } from "./support/replay.ts";
+import { rmSync } from "node:fs";
+import { OUTPUT, launch, prepareApp, restart, specName, stop } from "./support/app.ts";
+import { ReplayService, recordStartFailure, startReplay } from "./support/replay.ts";
 import { choose } from "./support/ui.ts";
 import { writeReport } from "./support/report.ts";
 
@@ -42,12 +42,7 @@ export const config: Options.Testrunner & { capabilities: WebdriverIO.Capabiliti
   onPrepare() {
     rmSync(OUTPUT, { recursive: true, force: true });
     try {
-      for (const binary of [APP, SEED]) {
-        if (!existsSync(binary)) {
-          throw new Error(`${binary} is missing. Run \`npm run e2e\`, which builds it first.`);
-        }
-      }
-      checkApp();
+      prepareApp();
     } catch (error) {
       throw new SevereServiceError(error instanceof Error ? error.message : String(error));
     }
@@ -59,9 +54,13 @@ export const config: Options.Testrunner & { capabilities: WebdriverIO.Capabiliti
     try {
       config.port = (await launch(name)).port;
     } catch (error) {
-      recordLaunchFailure(name, error);
+      recordStartFailure(name, error);
       throw error;
     }
+    recordStartFailure(
+      name,
+      "Speechify started, but WebDriver could not open a session. See the app log.",
+    );
   },
 
   before() {
