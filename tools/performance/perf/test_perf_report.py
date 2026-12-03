@@ -294,6 +294,13 @@ class Command(unittest.TestCase):
         self.assertNotIn("$", body)
         self.assertTrue(body.endswith("[Run](https://run)\n"))
 
+    def test_a_failed_platform_is_not_hidden_when_the_others_were_not_measured(self):
+        out, _, body = self.run_report({}, "--main-sha", "feedface99", "--not-measured", "linux macos")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("No change from", body)
+        self.assertIn("No results from Windows", body)
+        self.assertIn("Not measured on Linux, macOS", body)
+
     def test_rounds_are_combined_by_their_median(self):
         rounds = {key: [platform(key, time_ms=t) for t in (900.0, 5000.0, 1000.0)] for key, _ in perf_report.PLATFORMS}
         process_result, record, _ = self.run_report(rounds, "--complete")
