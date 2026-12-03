@@ -135,6 +135,30 @@ class Render(unittest.TestCase):
         self.assertIn("No results from macOS", body)
         self.assertNotIn("| macOS", body)
 
+    def test_platforms_left_unmeasured_as_the_same_build_are_not_missing(self):
+        current = everywhere()
+        del current["macos"]
+        body = perf_report.render(current, doc(everywhere()), "", not_measured=["macos"])
+        self.assertNotIn("No results from", body)
+        self.assertIn("Not measured on macOS: this branch changes only code built into `perf`", body)
+        self.assertNotIn("| macOS", body)
+
+    def test_a_measured_same_build_is_named(self):
+        body = perf_report.render(everywhere(time_ms=1300.0), doc(everywhere()), "", same_build=["linux", "windows"])
+        self.assertIn("On Linux, Windows this branch's `perf` build is byte-for-byte the same as `main`'s", body)
+        self.assertIn("\n\nOn Linux, Windows", body)
+
+    def test_a_same_build_without_main_results_is_not_named(self):
+        current = everywhere()
+        body = perf_report.render(current, None, "", same_build=["linux"])
+        self.assertNotIn("byte-for-byte", body)
+
+    def test_a_missing_platform_and_a_same_build_are_separate_paragraphs(self):
+        current = everywhere()
+        del current["windows"]
+        body = perf_report.render(current, doc(everywhere()), "", same_build=["linux"])
+        self.assertIn("that job failed or was cancelled.\n\nOn Linux", body)
+
     def test_slower_beyond_noise_is_flagged(self):
         body = perf_report.render(everywhere(time_ms=1300.0), doc(everywhere()), "")
         self.assertIn("1300 ms (+30% ⚠️)", body)
@@ -246,6 +270,29 @@ class Command(unittest.TestCase):
         out, _, _ = self.run_report(current, "--complete")
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("No results from Windows", out.stderr)
+
+    def test_nothing_measured_because_every_build_is_the_same(self):
+        out, record, body = self.run_report(
+            {},
+            "--main-sha",
+            "feedface99",
+            "--head-sha",
+            "0123456789",
+            "--run-url",
+            "https://run",
+            "--same-build",
+            "linux macos windows",
+            "--not-measured",
+            "linux  macos windows",
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(record["platforms"], {})
+        self.assertTrue(body.startswith("## Performance for `0123456`\n"))
+        self.assertIn("Not measured on Linux, macOS, Windows", body)
+        self.assertIn("same as `main`'s at `feedfac`", body)
+        self.assertIn("No change from `main`.", body)
+        self.assertNotIn("$", body)
+        self.assertTrue(body.endswith("[Run](https://run)\n"))
 
     def test_rounds_are_combined_by_their_median(self):
         rounds = {key: [platform(key, time_ms=t) for t in (900.0, 5000.0, 1000.0)] for key, _ in perf_report.PLATFORMS}
