@@ -59,7 +59,7 @@ export const config: Options.Testrunner & { capabilities: WebdriverIO.Capabiliti
     }
     recordStartFailure(
       name,
-      "Speechify started, but WebDriver could not open a session. See the app log.",
+      "Speechify started, but WebDriver could not open a session. WebdriverIO's output above the replay link has its error, and the app log may say why.",
     );
   },
 

@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  renameSync,
   rmSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -31,15 +32,18 @@ export function prepareApp(): void {
       throw new Error(`${binary} is missing. Run \`npm run e2e\`, which builds it first.`);
     }
   }
+  const unchecked = path.join(path.dirname(APP), `unchecked-${process.pid}${EXE}`);
   mkdirSync(path.dirname(APP), { recursive: true });
-  copyFileSync(BUILT, APP);
-  chmodSync(APP, 0o755);
-  const version = execFileSync(APP, ["--version"], { encoding: "utf8" });
+  copyFileSync(BUILT, unchecked);
+  chmodSync(unchecked, 0o755);
+  const version = execFileSync(unchecked, ["--version"], { encoding: "utf8" });
   if (!version.includes("(e2e)")) {
+    rmSync(unchecked, { force: true });
     throw new Error(
       `${BUILT} is a normal build (${version.trim()}), which would open your real library. Run \`npm run e2e\` to build the test app.`,
     );
   }
+  renameSync(unchecked, APP);
 }
 
 export function specName(specs: string[]): string {
