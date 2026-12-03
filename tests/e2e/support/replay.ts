@@ -40,7 +40,35 @@ const ACTIONS: Record<string, Describe> = {
   navigateTo: ([url]) => `Open ${String(url)}`,
   refresh: () => "Reload the page",
   performActions: () => "Press keys",
+  choose: ([label, value]) => `Choose “${String(value)}” for ${String(label)}`,
+  restartApp: () => "Restart Speechify",
 };
+
+function specRecord(name: string): SpecRecord {
+  const log = path.join(OUTPUT, "runs", name, "app.log");
+  return {
+    name,
+    platform: process.platform,
+    log: path.relative(path.join(REPLAY, name), log),
+    tests: [],
+  };
+}
+
+function save(spec: SpecRecord): void {
+  writeFileSync(path.join(REPLAY, spec.name, "replay.json"), JSON.stringify(spec, null, 2));
+}
+
+export function startReplay(name: string): void {
+  rmSync(path.join(REPLAY, name), { recursive: true, force: true });
+  mkdirSync(path.join(REPLAY, name), { recursive: true });
+}
+
+export function recordLaunchFailure(name: string, error: unknown): void {
+  const spec = specRecord(name);
+  const message = error instanceof Error ? error.message : String(error);
+  spec.tests.push({ title: "Start Speechify", state: "failed", error: message, ms: 0, frames: [] });
+  save(spec);
+}
 
 function elementId(value: unknown): string | undefined {
   if (value && typeof value === "object") {
@@ -52,7 +80,7 @@ function elementId(value: unknown): string | undefined {
 }
 
 export class ReplayService implements Services.ServiceInstance {
-  private spec: SpecRecord = { name: "", platform: process.platform, log: "", tests: [] };
+  private spec: SpecRecord = specRecord("");
   private test: TestRecord | undefined;
   private started = 0;
   private selectors = new Map<string, string>();
@@ -62,17 +90,23 @@ export class ReplayService implements Services.ServiceInstance {
     return path.join(REPLAY, this.spec.name);
   }
 
-  beforeSession(_config: unknown, _capabilities: unknown, specs: string[]): void {
-    this.spec.name = specName(specs);
-    this.spec.log = path.relative(this.dir, path.join(OUTPUT, "runs", this.spec.name, "app.log"));
-    rmSync(this.dir, { recursive: true, force: true });
-    mkdirSync(this.dir, { recursive: true });
+  before(_capabilities: unknown, specs: string[]): void {
+    this.spec = specRecord(specName(specs));
   }
 
   beforeTest(test: Frameworks.Test): void {
-    this.started = Date.now();
-    this.test = { title: test.title, state: "passed", error: "", ms: 0, frames: [] };
-    this.spec.tests.push(this.test);
+    this.begin(`${test.parent} › ${test.title}`);
+  }
+
+  async afterHook(
+    test: Frameworks.Test,
+    _context: unknown,
+    result: Frameworks.TestResult,
+    hookName: string,
+  ): Promise<void> {
+    if (!result.error) return;
+    this.begin(`${test.parent} › “${hookName}” hook`);
+    await this.fail(result);
   }
 
   async afterCommand(name: string, args: unknown[], result: unknown): Promise<void> {
@@ -99,18 +133,31 @@ export class ReplayService implements Services.ServiceInstance {
 
   async afterTest(_test: Frameworks.Test, _context: unknown, result: Frameworks.TestResult) {
     if (!this.test) return;
-    if (!result.passed) {
-      this.test.state = "failed";
-      this.test.error = String(result.error?.message ?? result.error ?? "failed");
-      await this.capture("Where the test failed", "", false);
-    }
-    this.test.ms = Date.now() - this.started;
-    this.test = undefined;
-    this.save();
+    if (!result.passed) await this.fail(result);
+    else this.end();
   }
 
   after(): void {
-    this.save();
+    save(this.spec);
+  }
+
+  private begin(title: string): void {
+    this.started = Date.now();
+    this.test = { title, state: "passed", error: "", ms: 0, frames: [] };
+    this.spec.tests.push(this.test);
+  }
+
+  private async fail(result: Frameworks.TestResult): Promise<void> {
+    this.test!.state = "failed";
+    this.test!.error = String(result.error?.message ?? result.error ?? "failed");
+    await this.capture("Where the test failed", "", false);
+    this.end();
+  }
+
+  private end(): void {
+    this.test!.ms = Date.now() - this.started;
+    this.test = undefined;
+    save(this.spec);
   }
 
   private async capture(action: string, target: string, ok: boolean): Promise<void> {
@@ -127,9 +174,5 @@ export class ReplayService implements Services.ServiceInstance {
       this.capturing = false;
     }
     if (SLOW_MS > 0) await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
-  }
-
-  private save(): void {
-    writeFileSync(path.join(this.dir, "replay.json"), JSON.stringify(this.spec, null, 2));
   }
 }

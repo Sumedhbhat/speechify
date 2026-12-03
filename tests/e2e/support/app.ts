@@ -1,6 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { browser } from "@wdio/globals";
-import { mkdirSync, openSync, rmSync } from "node:fs";
+import logger from "@wdio/logger";
+import { closeSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
 
@@ -8,11 +9,21 @@ const ROOT = path.resolve(import.meta.dirname, "../../..");
 const TARGET = process.env.CARGO_TARGET_DIR ?? path.join(ROOT, "target");
 const EXE = process.platform === "win32" ? ".exe" : "";
 const STARTUP_MS = 90_000;
+const POLL_MS = 2_000;
 
 export const OUTPUT = path.join(ROOT, ".build", "e2e");
 export const FIXTURE = path.join(ROOT, "tests", "e2e", "fixtures", "library.json");
 export const APP = path.join(TARGET, "debug", `speechify${EXE}`);
 export const SEED = path.join(TARGET, "debug", `seed${EXE}`);
+
+export function checkApp(): void {
+  const version = execFileSync(APP, ["--version"], { encoding: "utf8" });
+  if (!version.includes("(e2e)")) {
+    throw new Error(
+      `${APP} is a normal build (${version.trim()}), which would open your real library. Run \`npm run e2e\` to build the test app.`,
+    );
+  }
+}
 
 export function specName(specs: string[]): string {
   return path.basename(specs[0] ?? "spec").replace(/\.e2e\.ts$/, "");
@@ -53,11 +64,15 @@ function isolated(dir: string): NodeJS.ProcessEnv {
 async function ready(port: number, child: ChildProcess): Promise<void> {
   const deadline = Date.now() + STARTUP_MS;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`Speechify exited with code ${child.exitCode} before it was ready`);
+    if (exited(child)) {
+      throw new Error(
+        `Speechify exited (${child.exitCode ?? child.signalCode}) before it was ready`,
+      );
     }
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/status`);
+      const response = await fetch(`http://127.0.0.1:${port}/status`, {
+        signal: AbortSignal.timeout(POLL_MS),
+      });
       const body = (await response.json()) as { value?: { ready?: boolean } };
       if (body.value?.ready) return;
     } catch {}
@@ -77,7 +92,16 @@ async function start(name: string, dir: string, port: number): Promise<Running> 
     },
     stdio: ["ignore", log, log],
   });
-  await ready(port, child);
+  closeSync(log);
+  const orphan = () => child.kill();
+  process.once("exit", orphan);
+  child.once("exit", () => process.off("exit", orphan));
+  try {
+    await ready(port, child);
+  } catch (error) {
+    await exit(child);
+    throw error;
+  }
   return { name, dir, port, process: child };
 }
 
@@ -90,11 +114,15 @@ export async function launch(name: string): Promise<Running> {
   return running;
 }
 
+function exited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
 async function exit(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null) return;
-  const exited = new Promise((resolve) => child.once("exit", resolve));
+  if (exited(child)) return;
+  const done = new Promise((resolve) => child.once("exit", resolve));
   child.kill();
-  await exited;
+  await done;
 }
 
 export async function stop(): Promise<void> {
@@ -107,6 +135,14 @@ export async function restart(): Promise<void> {
   if (!running) throw new Error("Speechify is not running");
   const { name, dir, port } = running;
   await exit(running.process);
+  running = undefined;
   running = await start(name, dir, port);
-  await browser.reloadSession();
+  const quiet = (level: "silent" | "warn") =>
+    ["webdriver", "webdriverio"].forEach((name) => logger.setLevel(name, level));
+  quiet("silent");
+  try {
+    await browser.reloadSession();
+  } finally {
+    quiet("warn");
+  }
 }

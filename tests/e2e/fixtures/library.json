@@ -3,7 +3,8 @@
     "rewrite": { "enabled": false },
     "teacher": { "enabled": false },
     "launch_at_login": false,
-    "sounds": false
+    "sounds": false,
+    "show_bar_always": false
   },
   "dictations": [
     {

@@ -32,9 +32,7 @@ export function entry(text: string) {
 }
 
 export async function typeInto(selector: string, text: string): Promise<void> {
-  const input = $(selector);
-  await input.clearValue();
-  await input.setValue(text);
+  await $(selector).setValue(text);
 }
 
 export async function tryFormat(said: string): Promise<void> {

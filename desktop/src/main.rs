@@ -24,7 +24,10 @@ pub const VERSION: &str = match option_env!("SPEECHIFY_VERSION") {
 
 fn main() {
     if std::env::args().any(|arg| arg == "--version") {
-        println!("speechify {VERSION}");
+        println!(
+            "speechify {VERSION}{}",
+            if cfg!(feature = "e2e") { " (e2e)" } else { "" }
+        );
         return;
     }
     let args: Vec<String> = std::env::args().collect();
@@ -34,6 +37,8 @@ fn main() {
     let toggle = args.iter().any(|arg| arg == "--toggle");
     let cancel = args.iter().any(|arg| arg == "--cancel");
     let background = args.iter().any(|arg| arg == "--background") || toggle || cancel;
+    #[cfg(feature = "e2e")]
+    startup::test_data_dir();
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());

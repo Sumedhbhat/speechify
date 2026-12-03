@@ -94,7 +94,7 @@ pub fn log_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
 }
 
 #[cfg(feature = "e2e")]
-fn test_data_dir() -> Option<PathBuf> {
+pub fn test_data_dir() -> Option<PathBuf> {
     let dir = std::env::var_os("SPEECHIFY_E2E_DATA_DIR").filter(|dir| !dir.is_empty());
     Some(PathBuf::from(dir.expect("an e2e build needs SPEECHIFY_E2E_DATA_DIR")))
 }
