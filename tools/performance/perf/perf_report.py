@@ -327,12 +327,12 @@ def render(
     if not_measured:
         notes.append(
             f"Not measured on {labels(not_measured)}: this branch changes only code built into `perf`, "
-            f"and its build there is byte-for-byte the same as `{ref}`'s, so it performs the same."
+            f"and its build there is the same as `{ref}`'s, so it performs the same."
         )
     alike = [key for key in same_build if key in current and key in baseline]
     if alike:
         notes.append(
-            f"On {labels(alike)} this branch's `perf` build is byte-for-byte the same as `{ref}`'s, "
+            f"On {labels(alike)} this branch's `perf` build is the same as `{ref}`'s, "
             "so any difference shown there comes from the runner, not the code."
         )
     flags = []

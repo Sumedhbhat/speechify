@@ -279,7 +279,7 @@ const summary = [
   ...(outputs.compiled_only
     ? [
         ``,
-        `Every change is in code built into \`perf\`, so a platform whose \`perf\` build is byte-for-byte the same as the base's is not measured.`,
+        `Every change is in code built into \`perf\`, so a platform whose \`perf\` build is the same as the base's is not measured.`,
       ]
     : []),
   ``,

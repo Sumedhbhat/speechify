@@ -167,9 +167,9 @@ jobs:
             echo "same=true" >> "$GITHUB_OUTPUT"
             if [ "$COMPILED_ONLY" = true ]; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
-              echo "Performance gate: **not measured on ${{ matrix.platform }}**. This branch changes only code built into \`perf\`, and its build is byte-for-byte the same as main's." >> "$GITHUB_STEP_SUMMARY"
+              echo "Performance gate: **not measured on ${{ matrix.platform }}**. This branch changes only code built into \`perf\`, and its build is the same as main's." >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "The \`perf\` build is byte-for-byte the same as main's on ${{ matrix.platform }}; it is measured because files it reads at run time changed." >> "$GITHUB_STEP_SUMMARY"
+              echo "The \`perf\` build is the same as main's on ${{ matrix.platform }}; it is measured because files it reads at run time changed." >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
