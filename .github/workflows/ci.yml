@@ -150,7 +150,7 @@ jobs:
         env:
           COMPILED_ONLY: ${{ steps.plan.outputs.compiled_only }}
         run: |
-          if cmp -s ".build/perf-bin/head/perf${{ matrix.exe }}" ".build/perf-bin/main/perf${{ matrix.exe }}"; then
+          if "${{ matrix.python }}" tools/ci/same-build.py ".build/perf-bin/head/perf${{ matrix.exe }}" ".build/perf-bin/main/perf${{ matrix.exe }}"; then
             echo "same=true" >> "$GITHUB_OUTPUT"
             if [ "$COMPILED_ONLY" = true ]; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
