@@ -134,6 +134,7 @@ jobs:
           MAIN_SHA: ${{ steps.main.outputs.sha }}
         run: |
           git worktree add --detach .build/main-src "$MAIN_SHA"
+          if [ -f .build/main-src/tools/ci/cargo-manifests.mjs ]; then node .build/main-src/tools/ci/cargo-manifests.mjs; fi
           (cd .build/main-src && cargo build --release --locked -p speechify-perf --bin perf --target-dir ../../target)
           mkdir -p .build/perf-bin/main
           cp "target/release/perf${{ matrix.exe }}" .build/perf-bin/main/
@@ -206,16 +207,16 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .build/default-models
-          key: default-models-${{ hashFiles('core/defaults.json', 'core/src/catalog.rs') }}
+          key: default-models-${{ hashFiles('packages/core/defaults.json', 'packages/core/src/catalog.rs') }}
       # Only the CPU part of Ollama (tens of MB) is kept and cached. The cleanup model
       # is pulled from Ollama's registry on every run instead: a few GB per platform
       # and branch would push the other caches out of the repository's 10 GB.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .build/llm/ollama
-          key: ollama-${{ runner.os }}-${{ hashFiles('perf/fetch-ollama.py') }}
+          key: ollama-${{ runner.os }}-${{ hashFiles('tools/performance/perf/fetch-ollama.py') }}
       - name: Fetch Ollama
-        run: '"${{ matrix.python }}" perf/fetch-ollama.py .build/llm'
+        run: '"${{ matrix.python }}" tools/performance/perf/fetch-ollama.py .build/llm'
       - name: Measure speed and run the scenarios
         env:
           PERF_PLATFORM: ${{ matrix.platform }}
@@ -228,7 +229,7 @@ jobs:
             main=".build/perf-bin/main/perf${{ matrix.exe }}"
           fi
           source .build/test-env.sh
-          bash perf/run.sh .build/llm ".build/perf/${{ matrix.platform }}" ".build/perf-bin/head/perf${{ matrix.exe }}" "$main"
+          bash tools/performance/perf/run.sh .build/llm ".build/perf/${{ matrix.platform }}" ".build/perf-bin/head/perf${{ matrix.exe }}" "$main"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-result-${{ matrix.platform }}
@@ -300,7 +301,7 @@ jobs:
         run: |
           cargo install cargo-llvm-cov --version 0.9.1 --locked
           npm ci
-      - name: Require full coverage of the engine, the controller and the interface
+      - name: Require full coverage of the engine, the application and the interface
         if: needs.test-linux.outputs.coverage == 'true'
         run: npx moon run ${{ needs.test-linux.outputs.coverage_tasks }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

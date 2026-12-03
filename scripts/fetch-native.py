@@ -4,7 +4,7 @@
 The speech engine is a prebuilt native library (CPU, Vulkan and Metal
 backends included), published as a Python wheel. This script fetches the
 wheel for the current platform, checks its SHA-256 and unpacks the
-libraries into src-tauri/resources/native, where the app bundles them,
+libraries into desktop/resources/native, where the app bundles them,
 together with the pinned voice-detection model.
 It installs nothing and needs only the Python standard library.
 """
@@ -83,7 +83,7 @@ def installed(marker: pathlib.Path, digest: str) -> bool:
 
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parents[1]
-    dest = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "src-tauri" / "resources" / "native"
+    dest = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "desktop" / "resources" / "native"
     key = (platform.system(), platform.machine().lower())
     if key not in WHEELS:
         print(f"No prebuilt speech runtime for {key[0]} {key[1]}", file=sys.stderr)

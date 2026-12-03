@@ -4,47 +4,88 @@ Speechify is a moon workspace. Each directory below is one moon project, and eac
 
 ```
 speechify/
-  core/        core        speechify-core        the engine: recognition, cleanup, formatting, storage, learning
-  controller/  controller  speechify-controller  shortcuts, the dictation session, the controller, the bar's click areas, insights
-  os/          os          speechify-os          microphone, key state, clipboard, focused window
-  src-tauri/   desktop     speechify             window, tray and threads; the binary
-  ui/          ui          (TypeScript)          main window and floating bar, built with Vite
-  perf/        perf        speechify-perf        the performance gate: speed of the default models and the cleanup scenarios
-  bench/       bench       speechify-bench       offline evaluation of the engine on recorded clips
-  scripts/     fetch-native.py, coverage.sh, Linux bootstrap helpers
-  tools/       ci/plan.mjs (what CI runs), ci/check-graph.mjs (moon's edges match Cargo)
-  .moon/       workspace.yml (the project list), tasks/all.yml (shared file groups)
+  desktop/                    desktop      speechify              the Tauri process: windows, tray, threads, commands, service wiring; the binary
+  packages/
+    core/                     core         speechify-core         the engine: recognition, cleanup, formatting, storage, learning
+    application/              application  speechify-application  dictation, review, history, vocabulary, settings and models: what the app does for its user
+    os/                       os           speechify-os           microphone, key state, clipboard, focused window
+    ui/                       ui           (TypeScript)           main window and floating bar, built with Vite
+  tools/
+    performance/
+      perf/                   perf         speechify-perf         the performance gate: speed of the default models and the cleanup scenarios
+      bench/                  bench        speechify-bench        offline evaluation of the engine on recorded clips
+    ci/                       plan.mjs (what CI runs), cargo-manifests.mjs (writes each crate's Cargo.toml), check-graph.mjs (Cargo and moon dependency parity)
+  scripts/                    fetch-native.py, coverage.sh, Linux bootstrap helpers
+  .moon/                      workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups), tasks/rust.yml (regenerates the crate manifests before every Rust task)
 ```
 
-The arrows go one way. `perf` and `bench` use `core` only, so nothing in `controller`, `os`, `desktop` or `ui` can change what they measure, and the compiler enforces it.
+`desktop/` is the one executable, and stays at the top. The libraries it is built from are under `packages/`. The two offline quality tools are under `tools/performance/`, outside `tools/ci/`: the CI and moon setup is an input of every task, so a change to `bench` alone reaches only `bench`.
+
+The arrows go one way. `perf` and `bench` use `core` only, so nothing in `application`, `os`, `desktop` or `ui` can change what they measure, and the compiler enforces it.
 
 ```
-ui ─────────────┐
-os ─────────────┼──▶ desktop
-controller ─────┤
-core ──┬────────┘
-       ├──▶ controller
+ui ──────────────┐
+os ──────────────┼──▶ desktop
+application ─────┤
+core ──┬─────────┘   (startup and model wiring only)
+       ├──▶ application
        ├──▶ perf
        └──▶ bench
 ```
+
+## Layers
+
+See the [layer dependency matrix](layers.md) for the allowed direct dependencies at a glance.
+
+Each project has a moon `layer` and two tags. The `layer/*` tag is its role and sets what it may depend on; the `scope/*` tag only groups related projects and grants nothing.
+
+| Project | moon layer | Role | Scope | May depend on |
+| --- | --- | --- | --- | --- |
+| `desktop` | `application` | `layer/host` | `scope/desktop` | `application`, `os`, `ui` (bundling), `core` (startup and model wiring only) |
+| `ui` | `library` | `layer/presentation` | `scope/desktop` | nothing in the workspace |
+| `application` | `library` | `layer/application` | `scope/product` | `core` |
+| `os` | `library` | `layer/platform` | `scope/desktop` | nothing in the workspace |
+| `core` | `library` | `layer/engine` | `scope/speech` | `foundation`, if one is ever split out |
+| `bench` | `tool` | `layer/benchmark` | `scope/quality` | `core` |
+| `perf` | `tool` | `layer/performance` | `scope/quality` | `core` |
+
+`application` describes what it needs from the operating system through the `Platform` trait, and `desktop` supplies the concrete adapters. The Moon configuration reserves `layer/foundation` for a future project that `core` could use. A split also needs its files added to the inputs of `core`'s tasks and of `perf:release` and `perf:measure`. Moon's `project://^` input covers direct dependencies only, so a change to `foundation` would otherwise miss the performance gate.
+
+Moon enforces the project graph in `.moon/workspace.yml` through `enforceLayerRelationships` and `tagRelationships`. Moon allows projects with the same role tag to depend on each other. `bench` and `perf` have distinct roles so both can use `core` independently. `ui` and `os` each have a unique role that allows only that role, which makes them dependency leaves in this workspace.
+
+Inside a project, the module layout records the design. Desktop’s direct engine access belongs in `startup.rs`, `models.rs` and `platform.rs`, and commands call `speechify-application`. The [interface layout](#the-interface) describes the direction of UI imports.
 
 ## Projects and their gates
 
 Each project's tasks and their inputs are in its `moon.yml`. Inputs that several projects share, such as the Rust toolchain files or the CI setup, are file groups in `.moon/tasks/all.yml`. A task also depends on the files of the projects it uses, except their Markdown.
 
-The edges are `dependsOn` in each `moon.yml`. moon does not read Cargo, so `tools/ci/check-graph.mjs` compares them with the path dependencies in each `Cargo.toml` and fails CI if they differ. `desktop` also lists `ui`, because it embeds the built interface.
+The edges are `dependsOn` in each `moon.yml`. `desktop` also lists `ui`, because it embeds the built interface.
+
+### Cargo manifests
+
+Only the root `Cargo.toml` is in git. It holds the workspace, the version and every external dependency's version under `[workspace.dependencies]`. Each crate's `Cargo.toml` is generated from its `moon.yml` by `tools/ci/cargo-manifests.mjs` and ignored by git:
+
+- `project.metadata.cargo` in `moon.yml` names the crate and lists the external dependencies it uses, by kind (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.<cfg>.<kind>`), with the features it turns on. They become `workspace = true` entries, and setting a version there is an error.
+- Every `dependsOn` edge to another Rust project becomes a path dependency, in the table its Moon scope names (`production`, `development` or `build`). `dev-features` adds features to an existing edge for tests only, as `application` does with `core`'s `fakes`.
+- The package version, edition and license come from the root `[workspace.package]` and cannot be overridden. Other package fields, `features` and `bin` are copied as written.
+
+`npm ci` and `npm install` generate them (`postinstall`), as do `npm run tauri` and the `cargo-manifests` task that every Rust task depends on. After editing a `moon.yml` by hand, `npm run sync:cargo` rewrites them before you call `cargo` directly. Writes are atomic and skipped when nothing changed, so parallel runs are safe. Do not edit the generated files.
+
+`tools/ci/check-graph.mjs` reads the manifests through `cargo metadata` and fails CI if their path dependencies and Moon's edges differ.
+
+Hosted Cargo Dependabot requires member manifests in Git. Apply Cargo updates directly under the [release dependency policy](releases.md#dependencies). To bump a direct dependency, edit `[workspace.dependencies]` in the root `Cargo.toml`, then run `cargo update -p <crate> --precise <version>`. The tracked `Cargo.lock` records every resolved crate.
 
 | Project | Targets | Runs when |
 | --- | --- | --- |
-| `core` | `lint`, `test`, `coverage` | `core/` changes, or `Cargo.lock`, the toolchain, or the CI and moon setup |
-| `controller` | `lint`, `test`, `coverage` | `controller/` or `core/` changes, or the shared Rust files above |
-| `os` | `lint`, `test` | `os/` changes, or the shared Rust files |
-| `desktop` | `lint`, `test`, `build` | anything it is built from: `src-tauri/`, `controller`, `core`, `os`, or the `ui` build |
-| `ui` | `lint`, `test`, `build`, `coverage` | `ui/`, `package.json` or `package-lock.json` changes |
-| `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `perf/` or `core/` changes, or the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone |
-| `bench` | `lint`, `test` | `bench/` or `core/` changes |
+| `core` | `lint`, `test`, `coverage` | `packages/core/` changes, or `Cargo.lock`, the toolchain, or the CI and moon setup |
+| `application` | `lint`, `test`, `coverage` | `packages/application/` or `packages/core/` changes, or the shared Rust files above |
+| `os` | `lint`, `test` | `packages/os/` changes, or the shared Rust files |
+| `desktop` | `lint`, `test`, `build` | anything it is built from: `desktop/`, `application`, `core`, `os`, or the `ui` build |
+| `ui` | `lint`, `test`, `build`, `coverage` | `packages/ui/`, `package.json` or `package-lock.json` changes |
+| `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `tools/performance/perf/` or `packages/core/` changes, or the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone, nor for a root `Cargo.toml` pin that neither uses |
+| `bench` | `lint`, `test` | `tools/performance/bench/` or `packages/core/` changes |
 
-`measure` is the performance gate. It leaves `Cargo.lock` out on purpose. Every dependency is pinned in the `Cargo.toml` of the crate that uses it, so a change to what `core` uses changes `core/Cargo.toml`, and that triggers the gate. A lockfile-only change is a transitive bump, and it still runs every Rust test.
+`measure` is the performance gate. It leaves `Cargo.lock` out of Moon's inputs. What a crate uses is in its `moon.yml`, so changes to `packages/core/moon.yml` reach the gate. The root `Cargo.toml` is also an input. When it changes, `tools/ci/plan.mjs` asks Moon again with only the other changed files. If those files leave the gate unaffected, the planner checks whether the root manifest changed only pins unused by `perf` and its Moon dependencies, including all dependency kinds and targets. If the diff also changes `Cargo.lock`, the planner compares all locked packages reachable from the performance crate, including transitive dependencies. It skips measurement only when that graph is unchanged, and falls back to Moon's selection if it cannot compare the inputs. Other tasks still use the whole root manifest, and a lockfile-only change still runs every Rust test.
 
 The CI and moon setup means `.moon/`, `tools/ci/` and `.github/workflows/ci.yml`. A change there reaches every task. A change only to `docs/` or a top-level Markdown file reaches none.
 
@@ -53,30 +94,37 @@ To see what a change would run, and why (each task lists the files that reached 
 ```
 npx moon query affected --downstream deep                  # uncommitted changes
 npx moon query affected origin/main:HEAD --downstream deep        # the branch since main
-echo '{"files":["core/src/llm.rs"]}' | npx moon query affected --downstream deep
+echo '{"files":["packages/core/src/llm.rs"]}' | npx moon query affected --downstream deep
 npx moon query projects                                    # projects and their edges
 ```
 
-## Why the logic lives in `core` and `controller`
+## Why the logic lives in `core` and `application`
 
-Dictation touches a microphone, global key state, the clipboard and other people's windows. None of that can run in a headless test. So neither crate touches any of it. The controller asks for what it needs through two traits in `controller/src/app.rs`, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `controller`'s tests turn on.
+Dictation touches a microphone, global key state, the clipboard and other people's windows. None of that can run in a headless test. So neither crate touches any of it. The controller asks for what it needs through two traits in `packages/application/src/app.rs`, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `application`'s tests turn on.
 
 - **`Platform`** is the operating system: start and stop capture, report the focused app and whether it takes text, read the selection, paste, copy, press Enter, play a chime, mute audio, show the bar, save and load WAV files, and tell the time.
 - **`Engines`** is the loaded models: the everyday recogniser and rewriter, the teacher's larger pair, and a `warm` hook.
 
 `Controller<P: Platform, E: Engines>` owns the state machine and drives the pipeline. Its tests run whole dictations ("hold, speak, paste") with a fake `Platform` and fake engines, so the behaviour of the app is tested without a screen. The clock is also passed in (`Clock { now, offset_min }`), so nothing in `core` reads the time itself.
 
-This is why the coverage gate can demand every line of `core` and `controller`. The other crates are kept thin on purpose.
+The commands the interface calls are use cases too. `Library` in `packages/application/src/library.rs` holds the interface's database connection and builds the worker's `Controller` on a connection of its own, choosing the first run's models. The operations behind the pages live beside it: history, editing and learning from a correction, deleting dictations with their recordings (`history.rs`), the nightly review's status and training export (`review.rs`), the model catalog, downloads and the language model server (`models.rs`), the Style page's preview (`preview.rs`), and saving settings, which checks the shortcuts, then sets the login item, then stores. Each Tauri command in `desktop/src/commands.rs` translates its request into one of these calls and its result into the reply or event the interface expects.
 
-`os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `src-tauri` joins them: `desktop.rs` implements `Platform` with the `os` adapters, and `models.rs` implements `Engines` with the real runtime and Ollama client.
+This is why the coverage gate can demand every line of `core` and `application`. The other crates are kept thin on purpose.
+
+`os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `desktop` joins them. Three modules are its wiring, and the only ones that may use `core` directly: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `platform.rs` implements `Platform` with the `os` adapters, converting capture to the engine's 16 kHz samples and WAV; and `models.rs` implements `Engines` with the real runtime and Ollama client.
 
 ## Modules
 
-`controller`:
+`application`:
 
 | Module | Role |
 | --- | --- |
 | `app` | `Controller`, `Platform`, `Engines`, the `Bar` states |
+| `library` | `Library`: the interface's database connection; settings, dictionary, suggestions, snippets, notes and rules |
+| `history` | History, edits and what they teach, deleting with recordings, statistics |
+| `review` | The nightly review's status and training export |
+| `models` | Speech model catalog, downloads and deletion; the language model server's status and pulls |
+| `preview` | The Style page's formatting preview (private; an operation on `Library`) |
 | `session` | The state machine: hold, tap, double-tap lock, cancel, limits |
 | `hotkey` | Parses shortcuts, tracks chords over raw key state |
 | `pointer` | Which parts of the bar take clicks |
@@ -102,9 +150,9 @@ This is why the coverage gate can demand every line of `core` and `controller`. 
 
 ## Threads
 
-Three threads matter, all started in `src-tauri/src/worker.rs`.
+Three threads matter, all started in `desktop/src/worker.rs`.
 
-1. **UI thread.** Tauri's event loop and webviews. Commands from the UI (`src-tauri/src/commands.rs`, mirrored one-to-one by `ui/src/api.ts`) run here or on Tauri's async pool, and use the UI's own database connection (`Shared::db`).
+1. **UI thread.** Tauri's event loop and webviews. Commands from the UI (`desktop/src/commands.rs`, mirrored one-to-one by `packages/ui/src/shared/api.ts`) run here or on Tauri's async pool, and use the UI's own database connection (`Shared::library`).
 2. **Keyboard thread.** Polls the key state every 12 ms. When it changes, the `Tracker` turns it into `Down`, `Up` and `Released` edges and sends them to the worker. Polling state instead of listening for events means a missed key-up cannot leave dictation stuck on. It does not read keys at all on Wayland.
 3. **Worker thread.** Owns the microphone, the models and the `Controller`, with its own database connection. It waits on a channel for input events, settings reloads and "run the teacher". With nothing to do it sends a `Tick` (every 100 ms while recording or processing) to drive tap timeouts and the 20-minute limit, and once a minute checks whether the nightly review is due.
 
@@ -146,7 +194,7 @@ The model gets the raw words, not the rule-based text. The brief carries the sty
 
 ## Data model
 
-One SQLite file, `speechify.db`, in the app data folder. The schema is the `SCHEMA` constant in `core/src/store.rs`, created with `IF NOT EXISTS`. Settings use partial JSON with defaults for every field, so older files keep loading.
+One SQLite file, `speechify.db`, in the app data folder. The schema is the `SCHEMA` constant in `packages/core/src/store.rs`, created with `IF NOT EXISTS`. Settings use partial JSON with defaults for every field, so older files keep loading.
 
 | Table | Holds |
 | --- | --- |
@@ -167,7 +215,7 @@ Times are stored as Unix seconds plus the local offset at the time, so day bound
 
 Waiting for the whole recording before recognising any of it made the wait after a long dictation grow with its length: on the development laptop's CPU, about 18 s after a minute of speech with Parakeet. `live::Live` recognises the recording in pieces while it is still being made, so when the user stops only the words since the last pause are left. The wait is then about the same however long the dictation was (about 1.3 s after a minute on the same CPU).
 
-- A piece ends only in a pause the voice detector found: at the middle of a silence of at least 400 ms, once the piece is at least 3 s long, or, after 20 s without such a pause, at the longest silence there is. Never inside a word. These values were chosen on the Svarah recordings in `bench/` (`speechify-bench latency … pieces`): longer pauses and pieces gave no better accuracy and left more to do at the end.
+- A piece ends only in a pause the voice detector found: at the middle of a silence of at least 400 ms, once the piece is at least 3 s long, or, after 20 s without such a pause, at the longest silence there is. Never inside a word. These values were chosen on the Svarah recordings in `tools/performance/bench/` (`speechify-bench latency … pieces`): longer pauses and pieces gave no better accuracy and left more to do at the end.
 - Each piece is normalised, trimmed and checked for phantom phrases on its own. Whisper is given the end of the text so far as its prompt, so it carries on in the same style.
 - A recogniser without a voice detector (a remote server) gets the whole recording at the end, as before; `Live` stops asking for audio once it knows.
 - Recognising in pieces also fixes long recordings: Parakeet given a minute or more at once loses words (half of one 67 s recording in the evaluation).
@@ -204,7 +252,7 @@ Streaming took 2.6 to 3.5 s of CPU per second of audio, so on this CPU it cannot
 
 ## Speech recognition
 
-`core/src/native.rs` loads the transcribe.cpp runtime with `libloading`, from the directory `src-tauri/resources/native` (bundled into the installer), or `SPEECHIFY_NATIVE_DIR` when set. It declares the C structs the runtime uses, with spare space at the end of each, and checks the ABI at load time. That way one binary uses the CPU, Vulkan or Metal backend depending on the machine, and the app needs no C++ toolchain. `scripts/fetch-native.py` downloads the pinned wheel (version 0.4.1) for the platform and verifies its SHA-256 before unpacking.
+`packages/core/src/native.rs` loads the transcribe.cpp runtime with `libloading`, from the directory `desktop/resources/native` (bundled into the installer), or `SPEECHIFY_NATIVE_DIR` when set. It declares the C structs the runtime uses, with spare space at the end of each, and checks the ABI at load time. That way one binary uses the CPU, Vulkan or Metal backend depending on the machine, and the app needs no C++ toolchain. `scripts/fetch-native.py` downloads the pinned wheel (version 0.4.1) for the platform and verifies its SHA-256 before unpacking.
 
 The device setting is "auto", "cpu", "vulkan", "metal" or "cuda". With "auto" the runtime picks its preferred device. If that turns out to be a virtual-machine Metal device ("paravirtual"), which produces garbage, the model is reloaded on the CPU. The runtime registers its backends once per process, so switching from CPU to a graphics device needs a restart of the app; the error says so.
 
@@ -230,20 +278,27 @@ When the run ends, the teacher's models are released. `learn_from_edit` is the s
 
 ## The interface
 
-`ui/src/` is plain TypeScript with no framework: `app.ts` is the shell with the sidebar and the page host, `pages/*.ts` are the nine pages (Home with History, Insights, Dictionary, Snippets, Style, Notes, Models, Learning, Settings), and `bar-view.ts` draws the floating bar. `api.ts` is the contract with the Rust side: one function per Tauri command and one listener per event. Everything else receives `api` through `deps.ts`, so the tests give it fakes (`ui/tests/fakes.ts`).
+`packages/ui/src/` is plain TypeScript with no framework, in four kinds of module:
 
-The bar is its own window (`ui/bar.html`), transparent, always on top, not focusable. Its size follows its state so it never covers more of the screen than it needs: 220 by 48 at rest, taller for notices and the copy card. It is placed at the bottom centre of the monitor's work area.
+- **Shell**, the files directly in `packages/ui/src/`: the entry points `main.ts` and `bar.ts`, and `app.ts`, the sidebar and page host.
+- **Pages**, `pages/*.ts`: the nine pages (Home, Insights, Dictionary, Snippets, Style, Notes, Models, Learning, Settings).
+- **Features**, `features/<name>/`: parts with their own state that a page or the shell uses. `features/history` is the history list on Home (with `timing.ts`, its timing lines), and `features/bar` draws the floating bar. Others use a feature through its `index.ts`.
+- **Shared**, `shared/`: `api.ts`, the contract with the Rust side (one function per Tauri command and one listener per event); `deps.ts`, through which everything else receives `api`, so the tests give it fakes (`packages/ui/tests/fakes.ts`); the settings store; and the controls, charts, formatting and DOM helpers.
+
+Imports go down from shell to pages to features to shared. A page uses a feature's `index.ts` and helpers in `shared/`. A feature uses only itself and `shared/`. `shared/` uses only `shared/`. Only `shared/api.ts` imports `@tauri-apps/*`.
+
+The bar is its own window (`packages/ui/bar.html`), transparent, always on top, not focusable. Its size follows its state so it never covers more of the screen than it needs: 220 by 48 at rest, taller for notices and the copy card. It is placed at the bottom centre of the monitor's work area.
 
 ## Adding a speech model
 
 1. Find the GGUF file in the handy-computer Hugging Face collection (`<id>-gguf`, file `<id>-Q8_0.gguf`) and pick a commit hash. Never point at `main`.
-2. Add a `Pin` to `PINS` in `core/src/catalog.rs` with the id, display name, revision, SHA-256, exact byte size, `wants_gpu`, and a one-line note.
+2. Add a `Pin` to `PINS` in `packages/core/src/catalog.rs` with the id, display name, revision, SHA-256, exact byte size, `wants_gpu`, and a one-line note.
 3. Run `cargo test -p speechify-core catalog`. `catalog_is_consistent` checks the checksum length, that the URL is pinned, the size, and that the default model ids in `Settings` exist.
 4. The Models page lists whatever `catalog::models()` returns, so no UI change is needed. If the new model needs a newer runtime, update the version and wheel hashes in `scripts/fetch-native.py` and the struct mirrors in `native.rs`.
 
 ## Adding a formatter rule
 
-1. Pick the pass in `core/src/format/` that owns the behaviour, or add a file and declare it in `format/mod.rs`. Order matters: the passes run in the order written in `format()`.
+1. Pick the pass in `packages/core/src/format/` that owns the behaviour, or add a file and declare it in `format/mod.rs`. Order matters: the passes run in the order written in `format()`.
 2. A pass takes text and `&mut Edits`, and returns text. Increment the matching counter in `Edits` for each change, and add a field there if it is a new kind of change. `Edits::total` is the "fixes made" figure.
 3. Write the tests first, in the same file, as input and output pairs. Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
 4. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm.rs`. The rule still matters, because it is the fallback.

@@ -3,7 +3,7 @@ description: >-
   Merges the Measure results of every platform. With target "branch" it compares the
   pull request with the build of main that each Measure job ran alongside it, on the
   same runner, and adds a new comment to the pull request on every run, filled in from
-  perf/perf_comment.md. With target
+  tools/performance/perf/perf_comment.md. With target
   "main" it saves them as the performance-baseline artifact, which the nightly release
   attaches as performance.json.
 
@@ -56,7 +56,7 @@ runs:
         else
           args+=(--complete)
         fi
-        python3 perf/perf_report.py .build/perf/platforms "${args[@]}"
+        python3 tools/performance/perf/perf_report.py .build/perf/platforms "${args[@]}"
         cat .build/perf/summary.md >> "$GITHUB_STEP_SUMMARY"
 
     - name: Comment on the pull request

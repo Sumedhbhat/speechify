@@ -1,0 +1,65 @@
+language: rust
+layer: tool
+tags: ["layer/performance", "scope/quality"]
+dependsOn: ["core"]
+
+project:
+  metadata:
+    cargo:
+      package:
+        name: speechify-perf
+        description: "The performance gate: speed of the default models and the cleanup scenarios, as JSON"
+        publish: false
+      bin:
+        - name: perf
+          path: src/main.rs
+      dependencies:
+        serde: { features: ["derive"] }
+        serde_json: {}
+
+tasks:
+  lint:
+    script: "cargo fmt -p speechify-perf --check && cargo clippy -p speechify-perf --all-targets --locked -- -D warnings"
+    inputs:
+      - "**/*"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://rust"
+      - "group://workspace"
+      - "/rustfmt.toml"
+  test:
+    command: "cargo test -p speechify-perf --locked"
+    inputs:
+      - "**/*"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://rust"
+      - "group://workspace"
+      - "$SPEECHIFY_REQUIRE_NATIVE"
+  test-report:
+    script: 'python3 -m unittest discover -s tools/performance/perf -p "test_*.py" && python3 -m unittest discover -s tools/ci -p "test_perf_dependencies.py"'
+    inputs:
+      - "**/*"
+      - "group://workspace"
+  release:
+    command: "cargo build --release --locked -p speechify-perf --bin perf"
+    inputs:
+      - "**/*"
+      - "!**/*.md"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://toolchain"
+      - "group://native"
+      - "group://workspace"
+      - "/.github/actions/performance-report/**/*"
+    options:
+      cache: false
+  measure:
+    command: "bash tools/performance/perf/measure.sh"
+    inputs:
+      - "**/*"
+      - "!**/*.md"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://toolchain"
+      - "group://native"
+      - "group://workspace"
+      - "/.github/actions/performance-report/**/*"
+    options:
+      cache: false

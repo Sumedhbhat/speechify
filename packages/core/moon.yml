@@ -1,0 +1,48 @@
+language: rust
+layer: library
+tags: ["layer/engine", "scope/speech"]
+
+project:
+  metadata:
+    cargo:
+      package:
+        name: speechify-core
+        description: "Platform-independent dictation logic: formatting, sessions, storage, insights and learning"
+      dependencies:
+        serde: { features: ["derive"] }
+        serde_json: {}
+        rusqlite: { features: ["bundled"] }
+        regex: {}
+        ureq: { features: ["json"] }
+        sha2: {}
+        libloading: {}
+      features:
+        fakes: []
+
+tasks:
+  lint:
+    script: "cargo fmt -p speechify-core --check && cargo clippy -p speechify-core --all-targets --all-features --locked -- -D warnings"
+    inputs:
+      - "**/*"
+      - "group://rust"
+      - "group://workspace"
+      - "/rustfmt.toml"
+  test:
+    command: "cargo test -p speechify-core --locked"
+    inputs:
+      - "**/*"
+      - "group://rust"
+      - "group://workspace"
+      - "group://native"
+      - "$SPEECHIFY_REQUIRE_NATIVE"
+  coverage:
+    command: "bash scripts/coverage.sh core"
+    inputs:
+      - "**/*"
+      - "group://rust"
+      - "group://workspace"
+      - "group://native"
+      - "/scripts/coverage.sh"
+    options:
+      cache: false
+      mutex: "coverage"

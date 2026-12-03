@@ -1,0 +1,40 @@
+language: rust
+layer: library
+tags: ["layer/platform", "scope/desktop"]
+
+project:
+  metadata:
+    cargo:
+      package:
+        name: speechify-os
+        description: "Operating-system adapters: microphone, key state, clipboard typing, focused window"
+      dependencies:
+        cpal: {}
+        arboard: {}
+        enigo: { features: ["x11rb"] }
+        device_query: {}
+        active-win-pos-rs: {}
+      target:
+        "cfg(windows)":
+          dependencies:
+            uiautomation: {}
+            windows: { features: ["Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+        'cfg(target_os = "macos")':
+          dependencies:
+            dispatch2: {}
+
+tasks:
+  lint:
+    script: "cargo fmt -p speechify-os --check && cargo clippy -p speechify-os --all-targets --locked -- -D warnings"
+    inputs:
+      - "**/*"
+      - "group://rust"
+      - "group://workspace"
+      - "/rustfmt.toml"
+  test:
+    command: "cargo test -p speechify-os --locked"
+    inputs:
+      - "**/*"
+      - "group://rust"
+      - "group://workspace"
+      - "$SPEECHIFY_REQUIRE_NATIVE"

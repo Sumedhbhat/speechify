@@ -47,7 +47,7 @@ fetch "$token_model" "$token_url" "$token_sha"
 fetch "$stream_model" "$stream_url" "$stream_sha"
 
 # Native paths, so the same file works in Git Bash on Windows.
-native="$root/src-tauri/resources/native"
+native="$root/desktop/resources/native"
 if command -v cygpath >/dev/null 2>&1; then
   native="$(cygpath -m "$native")"
   model="$(cygpath -m "$model")"

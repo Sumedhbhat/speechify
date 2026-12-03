@@ -7,8 +7,8 @@ bash scripts/fetch-test-fixtures.sh   # speech runtime + two test models (46 MB 
 source .build/test-env.sh
 cargo test --workspace --locked       # Rust tests
 npm test                              # interface tests (Vitest, jsdom)
-bash scripts/coverage.sh              # the coverage gate: core, controller and ui
-bash scripts/coverage.sh controller   # one part of it
+bash scripts/coverage.sh              # the coverage gate: core, application and ui
+bash scripts/coverage.sh application  # one part of it
 npx moon run :lint :test :build --affected --downstream deep   # only what your uncommitted changes reach
 ```
 
@@ -16,23 +16,23 @@ On Windows run the script under Git Bash and pass `python`: `bash scripts/fetch-
 
 `fetch-test-fixtures.sh` runs `fetch-native.py`, then downloads two models pinned by revision and SHA-256 and cached in `.build/models`: Whisper tiny.en (Q8_0, 46 MB) and Parakeet TDT/CTC 110M (Q4_K_M, 90 MB, the only small model that reports per-word confidence). It writes `.build/test-env.sh`, which sets `SPEECHIFY_NATIVE_DIR`, `SPEECHIFY_TEST_MODEL` and `SPEECHIFY_TEST_TOKEN_MODEL`. Rerunning it is cheap: files that match their checksums are not downloaded again.
 
-The speech-engine tests in `core/src/native.rs` run against the real runtime and those models, using `core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `coverage.sh` set it, so a missing runtime cannot pass quietly.
+The speech-engine tests in `packages/core/src/native.rs` run against the real runtime and those models, using `packages/core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `coverage.sh` set it, so a missing runtime cannot pass quietly.
 
 Useful narrower runs:
 
 ```
 cargo test -p speechify-core format        # the formatter
-cargo test -p speechify-controller session
+cargo test -p speechify-application session
 npx vitest run --root ui tests/format.test.ts
 npx vitest                                 # watch mode
 ```
 
 ## What is tested, and how
 
-- **`core/`**: unit tests sit beside the code. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`core/src/testing.rs`). The SQLite store runs in memory.
-- **`controller/`**: `session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `app.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature.
-- **`ui/`**: Vitest with jsdom. `ui/tests/fakes.ts` provides a fake `api` and fake events, so each page and the bar are tested as DOM without Tauri.
-- **`os/` and `src-tauri/`**: compiled and linted, not run in tests. They drive real devices and windows. Their logic is kept small on purpose. Only pure helpers (such as the key-name mapping in `os/src/keys.rs`) have tests.
+- **`packages/core/`**: unit tests sit beside the code. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`packages/core/src/testing.rs`). The SQLite store runs in memory.
+- **`packages/application/`**: `session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `app.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature. The interface's operations (`library.rs`, `history.rs`, `review.rs`, `models.rs`, `preview.rs`) run against a database in a scratch folder, and the language model server and download progress against `core`'s local test server and a fake fetch.
+- **`packages/ui/`**: Vitest with jsdom. `packages/ui/tests/fakes.ts` provides a fake `api` and fake events, so each page and the bar are tested as DOM without Tauri.
+- **`packages/os/` and `desktop/`**: compiled and linted, not run in tests. They drive real devices and windows. Their logic is kept small on purpose. Only pure helpers (such as the key-name mapping in `packages/os/src/keys.rs`) have tests.
 
 ## The coverage gate
 
@@ -40,16 +40,16 @@ npx vitest                                 # watch mode
 
 | Part | Measured by | Requirement |
 | --- | --- | --- |
-| `core/` | `cargo llvm-cov` | Every line run by a test. The script parses the LCOV file and fails listing any line with zero hits |
-| `controller/` | `cargo llvm-cov` | The same, counting only `controller/` lines |
-| `ui/src/` (TypeScript) | Vitest with V8 coverage | 100% of lines, functions, branches and statements (`ui/vitest.config.ts`). `main.ts`, `bar.ts`, `api.ts` and `env.d.ts` are excluded: they only wire real dependencies |
-| `os/`, `src-tauri/` | not measured | compiled and linted only |
+| `packages/core/` | `cargo llvm-cov` | Every line run by a test. The script parses the LCOV file and fails listing any line with zero hits |
+| `packages/application/` | `cargo llvm-cov` | The same, counting only `packages/application/` lines |
+| `packages/ui/src/` (TypeScript) | Vitest with V8 coverage | 100% of lines, functions, branches and statements (`packages/ui/vitest.config.ts`). `main.ts`, `bar.ts`, `shared/api.ts` and `env.d.ts` are excluded: they only wire real dependencies |
+| `packages/os/`, `desktop/` | not measured | compiled and linted only |
 
-`core/src/testing.rs` is excluded from the Rust measurement. Reports are written to `coverage/`.
+`packages/core/src/testing.rs` is excluded from the Rust measurement. Reports are written to `coverage/`.
 
 You need `cargo-llvm-cov` 0.9.1 (`cargo install cargo-llvm-cov --version 0.9.1 --locked`) and the `llvm-tools-preview` component, which `rust-toolchain.toml` already lists.
 
-A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `core/src/pipeline.rs`.
+A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `packages/core/src/pipeline.rs`.
 
 ## CI
 
@@ -57,8 +57,8 @@ A habit the code follows: a line that can only run when a test is about to fail 
 
 moon decides what each run checks. The first step of every Test job, `tools/ci/plan.mjs`, runs `moon query affected <base>:HEAD --downstream deep` to find which tasks the pull request reaches, and writes the list and the reason for each task to the job summary. Every later step runs only those tasks, with `npx moon run`. Pushes to `main` and release branches run every task. A pull request that only edits `docs/` or top-level Markdown runs none; one that changes `.moon/`, `tools/ci/` or `ci.yml` runs all of them. See [architecture.md](architecture.md#projects-and-their-gates) for which change reaches which task.
 
-- **Test (ubuntu-24.04, macos-15, windows-2025)**: plans, fetches the runtime and test models only if `core:test` will run, then runs the affected `test` and `build` tasks. On Linux only, it first runs `tools/ci/check-graph.mjs`, which fails if a `dependsOn` in a `moon.yml` no longer matches the crate's path dependencies in `Cargo.toml`, then the affected `lint` and `test-report` tasks: `cargo fmt` and `cargo clippy -D warnings` per crate, Prettier for `ui`, and the report's Python tests. A pull request that changes nothing in a project, such as one that only edits `docs/`, passes without building anything.
-- **Tauri full coverage gate**: runs only after every Test job passed, then runs the affected `coverage` tasks (`scripts/coverage.sh core`, `controller`, and the `ui` Vitest run) and uploads `coverage/` for 14 days.
+- **Test (ubuntu-24.04, macos-15, windows-2025)** plans with Moon, which enforces layers and tags when it builds the project graph. It fetches the runtime and test models only if `core:test` will run, then runs the affected `test` and `build` tasks. On Linux, `tools/ci/check-graph.mjs` verifies that Moon's `dependsOn` entries match the local Cargo dependencies in the crate manifests that `npm ci` generated. Linux also runs the affected `lint` and `test-report` tasks, including Rust formatting and Clippy, Prettier, and the report's Python tests. A pull request that only edits `docs/` passes without building anything.
+- **Tauri full coverage gate**: runs only after every Test job passed, then runs the affected `coverage` tasks (`scripts/coverage.sh core`, `application`, and the `ui` Vitest run) and uploads `coverage/` for 14 days.
 
 These three job names are required checks, so they always run; a job with nothing to do passes.
 
@@ -68,19 +68,21 @@ A new pull request run cancels the one it supersedes. Release runs always finish
 
 ## Performance and cleanup scenarios
 
-On pull requests and on pushes to `main`, `ci.yml` also measures performance, but only when the moon task `perf:measure` is affected. That happens when `core/` or `perf/` changes, or the toolchain, the speech runtime pin, the report action, or the CI and moon setup. A change to the interface, the desktop shell, the controller, `os/`, `bench/` or the docs does not run it, and neither does a `Cargo.lock`-only bump. On `main` the comparison is with the commit the newest nightly's `performance.json` was measured at, so a cancelled or failed measurement is made up on the next merge. If that file or commit can't be found, the gate runs. Release branches never run it. The Test job's summary says why the gate ran or why it was skipped. When it is skipped there are no Measure jobs and no comment. The nightly release then gets the previous nightly's `performance.json`, copied unchanged, so it still names the commit it was measured at.
+On pull requests and on pushes to `main`, `ci.yml` measures performance when the planner selects `perf:measure`. Changes to `packages/core/`, `tools/performance/perf/`, the toolchain, the speech runtime pin, the report action, or the CI and Moon setup reach the gate. For a root `Cargo.toml` edit that only changes pins unused by `perf` and `core`, such as `enigo` or `tauri`, the planner skips measurement if any accompanying `Cargo.lock` changes leave the measured dependency graph intact. See [Projects and their gates](architecture.md#projects-and-their-gates).
+
+A change limited to the interface, desktop shell, `packages/application/`, `packages/os/`, `tools/performance/bench/`, docs, or `Cargo.lock` skips measurement. On `main` the comparison is with the commit the newest nightly's `performance.json` was measured at, so a cancelled or failed measurement is made up on the next merge. If that file or commit can't be found, the gate runs. Release branches skip measurement. The Test job's summary says why. When the gate is skipped, the nightly release reuses the previous `performance.json`, which still names the commit it was measured at.
 
 The jobs run in this order:
 
-1. **Test (ubuntu-24.04, macos-15, windows-2025)** also builds the `perf` binary (`perf/src/main.rs`, `moon run perf:release`) in release mode. On a pull request it builds `perf` a second time from the commit on `main` that the pull request is merged onto (the first parent of GitHub's merge commit), in a git worktree with the same target folder, and caches that build by commit and platform. If that build fails, the Test job still passes and the comment says `main` was not compared. Both binaries are uploaded.
-2. **Measure (linux, macos, windows)** starts as soon as the Test job of its own platform passes, without waiting for the other platforms. Each platform is its own pair of jobs (`test-linux` then `measure-linux`, and so on) rather than one matrix, because a matrix job waits for every entry of the matrix before the next job starts. The pairs share their steps through YAML anchors. Each Measure job takes the binaries built on its own platform and runs `perf/run.sh`. It starts one Ollama and runs the pull request's build once to warm up, discarding the result, so neither build pays for the cold start. Then it runs the pull request's build and `main`'s build in turns, 5 rounds each (`PERF_ROUNDS`): main then branch, branch then main, and so on. Both get the pull request's `scenarios.json`. Each run measures three things:
+1. **Test (ubuntu-24.04, macos-15, windows-2025)** also builds the `perf` binary (`tools/performance/perf/src/main.rs`, `moon run perf:release`) in release mode. On a pull request it builds `perf` a second time from the commit on `main` that the pull request is merged onto (the first parent of GitHub's merge commit), in a git worktree with the same target folder (if that commit has `tools/ci/cargo-manifests.mjs`, it generates that commit's manifests first, using this checkout's moon, wherever its crates are; an older commit that tracks its manifests builds as it is), and caches that build by commit and platform. If that build fails, the Test job still passes and the comment says `main` was not compared. Both binaries are uploaded.
+2. **Measure (linux, macos, windows)** starts as soon as the Test job of its own platform passes, without waiting for the other platforms. Each platform is its own pair of jobs (`test-linux` then `measure-linux`, and so on) rather than one matrix, because a matrix job waits for every entry of the matrix before the next job starts. The pairs share their steps through YAML anchors. Each Measure job takes the binaries built on its own platform and runs `tools/performance/perf/run.sh`. It starts one Ollama and runs the pull request's build once to warm up, discarding the result, so neither build pays for the cold start. Then it runs the pull request's build and `main`'s build in turns, 5 rounds each (`PERF_ROUNDS`): main then branch, branch then main, and so on. Both get the pull request's `scenarios.json`. Each run measures three things:
    - **Transcription**: speech to raw text on `jfk.wav` with the default speech model. It reports the load time, the median time to text over 3 warm runs, the speed relative to real time, and the share of words wrong.
    - **Cleanup**: raw text to the typed text. It reports the rule formatter's time over every scenario, and the language model's typical and slowest call times. It also counts how many of the model's answers the app rejected, using the rules instead.
-   - **Scenarios**: each case in `perf/scenarios.json` runs through the rules alone and through the default language model, with the real system prompt (`core/src/prompts/cleanup.txt`), vetting and fallback. Results are grouped by `kind`: corrections, repetition, lists, paragraphs, fillers, formatting, and keep as said.
+   - **Scenarios**: each case in `tools/performance/perf/scenarios.json` runs through the rules alone and through the default language model, with the real system prompt (`packages/core/src/prompts/cleanup.txt`), vetting and fallback. Results are grouped by `kind`: corrections, repetition, lists, paragraphs, fillers, formatting, and keep as said.
 
-   The language model runs under Ollama `v0.40.19`, which `perf/fetch-ollama.py` pins by SHA-256, and is called through Ollama's own `/api/chat` with thinking off, the way the app calls it by default. `perf/run.sh` starts an Ollama of its own on port 8089 (`PERF_LLM_PORT`) with its models in `.build/llm/models`, one request at a time and a 4096-token context. The model runs on the CPU on every platform, as the gate always has: on Linux and Windows the fetch keeps only Ollama's CPU libraries, leaving out the CUDA and Vulkan ones, and after the pull `perf/run.sh` re-creates the tag through `/api/create` with `num_gpu` 0, the same name and weights with no layers on a GPU. Ollama has no server-wide switch for this, and a runner's virtual GPU can be several times slower than its CPU, which would make the numbers jump between runs. The digest is read before the re-create. CI uploads the server log on every run, so it shows which backend ran. CI gives each request 180 seconds instead of the app's 6, and sends short dictations to the model too, so the prompt is judged on its answers rather than on how fast the runner is.
+   The language model runs under Ollama `v0.40.19`, which `tools/performance/perf/fetch-ollama.py` pins by SHA-256, and is called through Ollama's own `/api/chat` with thinking off, the way the app calls it by default. `tools/performance/perf/run.sh` starts an Ollama of its own on port 8089 (`PERF_LLM_PORT`) with its models in `.build/llm/models`, one request at a time and a 4096-token context. The model runs on the CPU on every platform, as the gate always has: on Linux and Windows the fetch keeps only Ollama's CPU libraries, leaving out the CUDA and Vulkan ones, and after the pull `tools/performance/perf/run.sh` re-creates the tag through `/api/create` with `num_gpu` 0, the same name and weights with no layers on a GPU. Ollama has no server-wide switch for this, and a runner's virtual GPU can be several times slower than its CPU, which would make the numbers jump between runs. The digest is read before the re-create. CI uploads the server log on every run, so it shows which backend ran. CI gives each request 180 seconds instead of the app's 6, and sends short dictations to the model too, so the prompt is judged on its answers rather than on how fast the runner is.
 3. **Performance report** waits for every Measure job and runs `.github/actions/performance-report` with one input, `target`:
-   - `branch` (pull requests): compares the pull request with `main` measured in the same Measure jobs, and adds a new comment to the pull request on every run, headed with the commit it measured, so the comments read as a timeline of what each push changed. The layout is the template `perf/perf_comment.md`; `perf_report.py` fills in its `$name` fields, so a wording or order change goes in the template, not the script.
+   - `branch` (pull requests): compares the pull request with `main` measured in the same Measure jobs, and adds a new comment to the pull request on every run, headed with the commit it measured, so the comments read as a timeline of what each push changed. The layout is the template `tools/performance/perf/perf_comment.md`; `perf_report.py` fills in its `$name` fields, so a wording or order change goes in the template, not the script.
    - `main` (pushes to `main`): saves the three platforms as the `performance-baseline` artifact, only when all three were measured. `release.yml` attaches it to the nightly release as `performance.json`. When there is none, because the gate was skipped or a platform was missing, `release.yml` copies `performance.json` from the newest earlier nightly that has one.
 
    The comment:
@@ -93,7 +95,7 @@ The jobs run in this order:
 
    Comparing with a nightly measured on another runner did not work: GitHub's shared runners come in faster and slower hardware, and on one Linux runner swap with no change to inference the rules pass took 2.0× as long, transcription 2.3× and the language model 3.0×. The runner's speed affects both builds in one job alike, so it drops out of the comparison.
 
-   Rows are named for what they measure, not for a model, so changing a default keeps them comparable. The footer names the models, and says when `main` was measured with different ones. `main`'s build uses its own default speech model but the pull request's cleanup model, because `perf/run.sh` serves only that one. The footer also says when the language model gave a scenario different answers between rounds of the same build, and which build. Counts and word error rates follow the same rule as timings: a change is marked only when the rounds of the two builds do not overlap. At temperature 0 on one machine that should not happen, so it means those results can change without a code change. Results carry a format number, `SCHEMA` in `perf.rs` and in `perf_report.py`, and a test checks that the two match. Bump both when the results JSON changes shape. A pull request that changes the format, or that adds a scenario check `main`'s `perf` does not know, is not compared, and the comment says so.
+   Rows are named for what they measure, not for a model, so changing a default keeps them comparable. The footer names the models, and says when `main` was measured with different ones. `main`'s build uses its own default speech model but the pull request's cleanup model, because `tools/performance/perf/run.sh` serves only that one. The footer also says when the language model gave a scenario different answers between rounds of the same build, and which build. Counts and word error rates follow the same rule as timings: a change is marked only when the rounds of the two builds do not overlap. At temperature 0 on one machine that should not happen, so it means those results can change without a code change. Results carry a format number, `SCHEMA` in `perf.rs` and in `perf_report.py`, and a test checks that the two match. Bump both when the results JSON changes shape. A pull request that changes the format, or that adds a scenario check `main`'s `perf` does not know, is not compared, and the comment says so.
 
    Nothing is committed. The nightly's `performance.json` is a history of `main` and is no longer what pull requests compare with; `main` records the median of its rounds, with `rounds` and `unsteady` (scenarios whose answers changed between rounds) on each platform.
 
@@ -101,14 +103,14 @@ None of this fails a pull request over a slower number or a worse scenario. The 
 
 ### Default models
 
-`core/defaults.json` holds the models the app starts with and the ones CI measures:
+`packages/core/defaults.json` holds the models the app starts with and the ones CI measures:
 
 - `speech_model`: the one speech model dictation uses (Parakeet Unified, a streaming model), and the one Transcription measures. There is no setting for it.
 - `cleanup_model`: the Ollama tag for cleanup, which Cleanup and Scenarios use.
 - `teacher_speech_model`: the nightly review's speech model (Whisper large-v3). There is no setting for it either.
 - `teacher_cleanup_model`: the nightly review's cleanup model.
 
-Speech models are catalog ids (`core/src/catalog.rs`), and CI downloads them through the catalog with its pinned checksum. For the cleanup model, `perf/run.sh` pulls the Ollama tag into its own Ollama, which checks the download against the registry's digests. Ollama tags can move, so the results record the digest of the weights that were pulled (`perf/fetch-ollama.py digest`). Changing a default changes the app and the next CI measurement together. The catalog test fails if a speech default is not in the catalog, which holds only these two speech models.
+Speech models are catalog ids (`packages/core/src/catalog.rs`), and CI downloads them through the catalog with its pinned checksum. For the cleanup model, `tools/performance/perf/run.sh` pulls the Ollama tag into its own Ollama, which checks the download against the registry's digests. Ollama tags can move, so the results record the digest of the weights that were pulled (`tools/performance/perf/fetch-ollama.py digest`). Changing a default changes the app and the next CI measurement together. The catalog test fails if a speech default is not in the catalog, which holds only these two speech models.
 
 `release.yml` grants its `Tests` job `pull-requests: write` because Performance report asks for it, and a reusable workflow cannot ask for more than its caller. On pushes it does not comment.
 
@@ -117,13 +119,13 @@ Each scenario needs an `id`, a `kind`, the `raw` text and at least one check. `p
 To run it locally (Linux or macOS):
 
 ```
-npx moon run perf:measure          # perf/measure.sh: fetches, builds and writes .build/perf/local/head/1.json, 2.json, 3.json
-python3 perf/perf_report.py .build/perf/local --head-sha local --out-json .build/perf/record.json --out-md .build/perf/comment.md
+npx moon run perf:measure          # tools/performance/perf/measure.sh: fetches, builds and writes .build/perf/local/head/1.json, 2.json, 3.json
+python3 tools/performance/perf/perf_report.py .build/perf/local --head-sha local --out-json .build/perf/record.json --out-md .build/perf/comment.md
 ```
 
-`perf/measure.sh` runs `fetch-test-fixtures.sh`, `perf/fetch-ollama.py .build/llm`, the release build, and `perf/run.sh`, which needs port 8089 free. To compare with another build, set `PERF_MAIN_BIN` to its `perf` binary and add `--main-sha <commit>` to the report; set `PERF_LLM_PORT` to use another. It never uses an Ollama you already run. Without `PERF_LLM_URL`, `target/release/perf perf/scenarios.json OUT.json` skips the cleanup model and runs everything else.
+`tools/performance/perf/measure.sh` runs `fetch-test-fixtures.sh`, `tools/performance/perf/fetch-ollama.py .build/llm`, the release build, and `tools/performance/perf/run.sh`, which needs port 8089 free. To compare with another build, set `PERF_MAIN_BIN` to its `perf` binary and add `--main-sha <commit>` to the report; set `PERF_LLM_PORT` to use another. It never uses an Ollama you already run. Without `PERF_LLM_URL`, `target/release/perf tools/performance/perf/scenarios.json OUT.json` skips the cleanup model and runs everything else.
 
-Tests: `npx moon run perf:test` (`cargo test -p speechify-perf`) covers the scenario checker and validation, and `npx moon run perf:test-report` (`python3 -m unittest discover -s perf -p 'test_*.py'`) covers the report. CI runs the first on every platform and the second on Linux, whenever `perf/` is affected.
+Run `npx moon run perf:test` for scenario validation and `npx moon run perf:test-report` for the report and the planner's Cargo input comparisons. CI runs the Rust tests on every platform and the Python tests on Linux when their tasks are affected.
 
 ## Things to know
 

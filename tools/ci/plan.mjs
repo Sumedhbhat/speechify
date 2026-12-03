@@ -16,13 +16,14 @@ const moonBin = path.join(
   process.platform === "win32" ? "moon.cmd" : "moon",
 );
 
-function moon(args) {
+function moon(args, input) {
   const { SPEECHIFY_REQUIRE_NATIVE, ...rest } = env;
   const out = execFileSync(moonBin, args, {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     shell: process.platform === "win32",
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "inherit"],
+    input,
     env: { ...rest, MOON_COLOR: "false" },
   });
   return JSON.parse(out.slice(out.indexOf("{")));
@@ -81,9 +82,113 @@ function everyTask() {
   );
 }
 
+const GATE_PROJECT = "perf";
+const GATE = [`${GATE_PROJECT}:release`, `${GATE_PROJECT}:measure`];
+const DEPENDENCY_KINDS = ["dependencies", "dev-dependencies", "build-dependencies"];
+const CARGO_FIELDS = ["package", "features", "bin", "dev-features", "target", ...DEPENDENCY_KINDS];
+
+function gateDependencies() {
+  const { projects } = moon(["query", "projects"]);
+  const byId = new Map(projects.map((project) => [project.id, project]));
+  const names = new Set();
+  const seen = new Set();
+  const pending = [GATE_PROJECT];
+  while (pending.length) {
+    const id = pending.pop();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const project = byId.get(id);
+    const cargo = project?.config.project?.metadata?.metadata?.cargo;
+    if (!cargo || Object.keys(cargo).some((field) => !CARGO_FIELDS.includes(field))) return null;
+    const tables = DEPENDENCY_KINDS.map((kind) => cargo[kind] ?? {});
+    for (const kinds of Object.values(cargo.target ?? {})) {
+      if (Object.keys(kinds).some((kind) => !DEPENDENCY_KINDS.includes(kind))) return null;
+      tables.push(...Object.values(kinds));
+    }
+    for (const table of tables) for (const name of Object.keys(table)) names.add(name);
+    for (const dep of project.dependencies ?? []) pending.push(dep.id);
+  }
+  return {
+    names: [...names],
+    crate: byId.get(GATE_PROJECT).config.project.metadata.metadata.cargo.package.name,
+  };
+}
+
+function gitFile(rev, file) {
+  return execFileSync("git", ["show", `${rev}:${file}`], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+}
+
+function changedFiles(base) {
+  const files = new Set();
+  for (const range of [[base, "HEAD"], [`${base}...HEAD`]]) {
+    try {
+      const out = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", ...range], {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      for (const file of out.split("\0")) if (file) files.add(file);
+    } catch {
+      return null;
+    }
+  }
+  return [...files];
+}
+
+function gatePinsOnly(base, tasks) {
+  if (!GATE.some((id) => id in tasks)) return null;
+  const files = changedFiles(base);
+  if (!files?.includes("Cargo.toml")) return null;
+  const others = files.filter((file) => file !== "Cargo.toml");
+  if (others.length) {
+    const query = ["query", "affected", "--downstream", "deep"];
+    const { tasks: without = {} } = moon(query, JSON.stringify({ files: others }));
+    if (GATE.some((id) => id in without)) return null;
+  }
+  try {
+    const used = gateDependencies();
+    if (!used) return null;
+    const revisions = [base, "HEAD"];
+    const manifests = revisions.map((rev) => gitFile(rev, "Cargo.toml"));
+    const locks = files.includes("Cargo.lock")
+      ? revisions.map((rev) => gitFile(rev, "Cargo.lock"))
+      : null;
+    const python = process.platform === "win32" ? "python" : "python3";
+    const result = execFileSync(python, ["tools/ci/perf-dependencies.py"], {
+      encoding: "utf8",
+      input: JSON.stringify({ manifests, locks, ...used }),
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    return JSON.parse(result);
+  } catch {
+    // Keep Moon's selection if the comparison cannot prove the gate unnecessary.
+    return null;
+  }
+}
+
+let gatePins = null;
+
 function affectedTasks(base) {
   const { tasks = {} } = moon(["query", "affected", `${base}:HEAD`, "--downstream", "deep"]);
-  return Object.fromEntries(Object.entries(tasks).filter(([id]) => TARGETS.includes(taskName(id))));
+  const selected = Object.fromEntries(
+    Object.entries(tasks).filter(([id]) => TARGETS.includes(taskName(id))),
+  );
+  gatePins = gatePinsOnly(base, selected);
+  if (gatePins) for (const id of GATE) delete selected[id];
+  return selected;
+}
+
+function skipped(fallback) {
+  if (!gatePins) return fallback;
+  if (!gatePins.length) {
+    return "`Cargo.toml` has no semantic changes and the performance dependency graph is unchanged";
+  }
+  const names = gatePins.map((name) => `\`${name}\``).join(", ");
+  return `\`Cargo.toml\` changed only pins that \`${GATE_PROJECT}\` and its dependencies do not use: ${names}`;
 }
 
 function why(state) {
@@ -105,7 +210,7 @@ let measure = false;
 let measureWhy = "measured only on pull requests and on main";
 if (prBase) {
   measure = "perf:measure" in tasks;
-  measureWhy = measure ? why(tasks["perf:measure"]) : "nothing it measures changed";
+  measureWhy = measure ? why(tasks["perf:measure"]) : skipped("nothing it measures changed");
 } else if (event === "pull_request") {
   measure = true;
   measureWhy = "the base commit is not in this clone";
@@ -116,7 +221,9 @@ if (prBase) {
     measure = "perf:measure" in since;
     measureWhy = measure
       ? why(since["perf:measure"])
-      : `nothing it measures changed since \`${last.sha.slice(0, 10)}\`, measured for ${last.tag}`;
+      : skipped(
+          `nothing it measures changed since \`${last.sha.slice(0, 10)}\`, measured for ${last.tag}`,
+        );
   } else {
     measure = true;
     measureWhy = last ? "the last measured commit is not an ancestor of this one" : "no earlier measurement to compare with";

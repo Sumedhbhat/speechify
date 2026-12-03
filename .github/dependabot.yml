@@ -1,5 +1,6 @@
 # Policy: security fixes ship immediately (cooldown never applies to them);
 # every other new version waits 14 days after release.
+# Hosted Cargo updates require member manifests in Git. See docs/releases.md.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -8,18 +9,6 @@ updates:
       interval: daily        # checked daily so a version is proposed soon after its 14 days are up
     cooldown:
       default-days: 14       # all semver levels; Dependabot's own default is only 3
-    labels: [dependencies]
-    groups:
-      minor-and-patch:
-        applies-to: version-updates
-        update-types: [minor, patch]
-
-  - package-ecosystem: cargo
-    directory: /        # one workspace: every crate
-    schedule:
-      interval: daily
-    cooldown:
-      default-days: 14
     labels: [dependencies]
     groups:
       minor-and-patch:

@@ -1,11 +1,11 @@
 projects:
-  core: core
-  controller: controller
-  os: os
-  desktop: src-tauri
-  ui: ui
-  perf: perf
-  bench: bench
+  core: packages/core
+  application: packages/application
+  os: packages/os
+  desktop: desktop
+  ui: packages/ui
+  perf: tools/performance/perf
+  bench: tools/performance/bench
 
 vcs:
   client: git
@@ -15,5 +15,16 @@ pipeline:
   installDependencies: false
   syncProjects: false
   syncWorkspace: false
+
+constraints:
+  enforceLayerRelationships: true
+  tagRelationships:
+    "layer/host": ["layer/application", "layer/engine", "layer/platform", "layer/presentation"]
+    "layer/presentation": ["layer/presentation"]
+    "layer/application": ["layer/engine"]
+    "layer/platform": ["layer/platform"]
+    "layer/engine": ["layer/foundation"]
+    "layer/benchmark": ["layer/engine"]
+    "layer/performance": ["layer/engine"]
 
 telemetry: false

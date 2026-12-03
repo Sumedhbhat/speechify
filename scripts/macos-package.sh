@@ -22,7 +22,7 @@ app="$1"
 version="$2"
 out="$3"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-entitlements="$root/src-tauri/Entitlements.plist"
+entitlements="$root/desktop/Entitlements.plist"
 name="Speechify-$version-mac-arm64"
 mkdir -p "$out"
 

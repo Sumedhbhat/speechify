@@ -1,0 +1,47 @@
+language: rust
+layer: library
+tags: ["layer/application", "scope/product"]
+dependsOn: ["core"]
+
+project:
+  metadata:
+    cargo:
+      package:
+        name: speechify-application
+        description: "The use cases behind the desktop: dictation, review, history, vocabulary, settings and models, reached through the platform and engine contracts"
+      dev-features:
+        core: ["fakes"]
+      dependencies:
+        serde: { features: ["derive"] }
+        serde_json: {}
+      dev-dependencies:
+        rusqlite: { features: ["bundled"] }
+
+tasks:
+  lint:
+    script: "cargo fmt -p speechify-application --check && cargo clippy -p speechify-application --all-targets --locked -- -D warnings"
+    inputs:
+      - "**/*"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://rust"
+      - "group://workspace"
+      - "/rustfmt.toml"
+  test:
+    command: "cargo test -p speechify-application --locked"
+    inputs:
+      - "**/*"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://rust"
+      - "group://workspace"
+      - "$SPEECHIFY_REQUIRE_NATIVE"
+  coverage:
+    command: "bash scripts/coverage.sh application"
+    inputs:
+      - "**/*"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://rust"
+      - "group://workspace"
+      - "/scripts/coverage.sh"
+    options:
+      cache: false
+      mutex: "coverage"

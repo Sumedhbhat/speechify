@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# The coverage gate: every line of the engine, the controller and the
+# The coverage gate: every line of the engine, the application and the
 # interface must be exercised by a test. Reports land in coverage/.
 #
 # What is and is not measured:
-#   core/        recognition, cleanup, storage, learning    100% of lines required
-#   controller/  shortcuts, sessions, the controller        100% of lines required
-#   ui/src/      the interface (TypeScript)                 100% required (ui/vitest.config.ts)
-#   os/          adapters that drive real devices           compiled and linted, not measurable headless
-#   src-tauri/   window, tray and thread wiring             compiled and linted, not measurable headless
+#   packages/core/        recognition, cleanup, storage, learning    100% of lines required
+#   packages/application/ dictation, review, history, settings, models  100% of lines required
+#   packages/ui/src/      the interface (TypeScript)                 100% required (packages/ui/vitest.config.ts)
+#   packages/os/          adapters that drive real devices           compiled and linted, not measurable headless
+#   desktop/     window, tray, threads and service wiring   compiled and linted, not measurable headless
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 parts=("$@")
-[ ${#parts[@]} -gt 0 ] || parts=(core controller ui)
+[ ${#parts[@]} -gt 0 ] || parts=(core application ui)
 mkdir -p coverage
 
 rust() {
   local dir="$1" package="$2" ignore='(^|/)testing\.rs$' others
-  others="$(printf '%s\n' core controller os bench perf src-tauri | grep -vx "$dir" | paste -sd'|')"
+  others="$(printf '%s\n' core application os bench perf desktop | grep -vx "$dir" | paste -sd'|')"
   ignore="$ignore|/($others)/src/"
   cargo llvm-cov --package "$package" --locked --ignore-filename-regex "$ignore" --lcov --output-path "coverage/$dir.lcov"
   cargo llvm-cov report --package "$package" --ignore-filename-regex "$ignore" | tail -n 40
@@ -44,10 +44,10 @@ for part in "${parts[@]}"; do
       export SPEECHIFY_REQUIRE_NATIVE=1
       rust core speechify-core
       ;;
-    controller) rust controller speechify-controller ;;
+    application) rust application speechify-application ;;
     ui) npm run test:coverage ;;
     *)
-      echo "Unknown part: $part (expected core, controller or ui)" >&2
+      echo "Unknown part: $part (expected core, application or ui)" >&2
       exit 2
       ;;
   esac

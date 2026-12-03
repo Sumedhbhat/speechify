@@ -3,13 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite ui --host 127.0.0.1",
-    "build": "tsc --noEmit -p ui && vite build ui",
-    "test": "vitest run --root ui",
-    "test:coverage": "vitest run --root ui --coverage",
-    "tauri": "tauri",
-    "format": "prettier --write ui",
-    "format:check": "prettier --check ui"
+    "postinstall": "node tools/ci/cargo-manifests.mjs",
+    "sync:cargo": "node tools/ci/cargo-manifests.mjs",
+    "dev": "vite packages/ui --host 127.0.0.1",
+    "build": "tsc --noEmit -p packages/ui && vite build packages/ui",
+    "test": "vitest run --root packages/ui",
+    "test:coverage": "vitest run --root packages/ui --coverage",
+    "tauri": "node tools/ci/cargo-manifests.mjs && tauri",
+    "format": "prettier --write packages/ui",
+    "format:check": "prettier --check packages/ui"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.4"

@@ -3,9 +3,15 @@ node_modules/
 dist/
 coverage/
 .build/
-src-tauri/resources/native/
-src-tauri/gen/
+desktop/resources/native/
+desktop/gen/
 *.profraw
 lcov.info
 __pycache__/
 .moon/cache/
+/packages/core/Cargo.toml
+/packages/application/Cargo.toml
+/packages/os/Cargo.toml
+/desktop/Cargo.toml
+/tools/performance/bench/Cargo.toml
+/tools/performance/perf/Cargo.toml

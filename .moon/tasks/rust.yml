@@ -1,0 +1,13 @@
+inheritedBy:
+  languages: [rust]
+
+implicitDeps: ["~:cargo-manifests"]
+
+tasks:
+  cargo-manifests:
+    command: "node tools/ci/cargo-manifests.mjs"
+    inputs:
+      - "moon.yml"
+      - "group://workspace"
+    options:
+      cache: false
