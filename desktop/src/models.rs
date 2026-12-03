@@ -174,10 +174,6 @@ impl Models {
         }
     }
 
-    pub fn preload(&mut self, settings: &Settings) {
-        let _ = diagnostics::trace_result("model.preload", || self.load_everyday(settings));
-    }
-
     pub fn release_teacher(&mut self) {
         self.teacher = None;
         self.teacher_chat = None;
@@ -251,6 +247,29 @@ impl Engines for Models {
             .map(|recognizer| recognizer as &mut dyn Recognizer)
             .ok_or("The teacher model is not loaded")?;
         Ok((recognizer, self.teacher_chat.as_ref().map(|chat| chat as &dyn Rewriter)))
+    }
+
+    fn preload(&mut self, settings: &Settings) {
+        let _ = diagnostics::trace_result("model.preload", || self.load_everyday(settings));
+    }
+
+    fn release(&mut self) -> bool {
+        if self
+            .everyday
+            .as_ref()
+            .is_some_and(|(_, recognizer)| !recognizer.wait_alone(Duration::ZERO))
+        {
+            return false;
+        }
+        if self.everyday.take().is_some() {
+            diagnostics::event("model.release", "unused");
+            self.status
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .device
+                .clear();
+        }
+        true
     }
 
     fn warm(&mut self, settings: &Settings) {

@@ -106,6 +106,9 @@ struct Models {
     teacher_asr: Fixed,
     broken: Option<String>,
     warmed: u32,
+    loads: u32,
+    loaded: bool,
+    busy: bool,
 }
 
 impl Engines for Models {
@@ -131,6 +134,14 @@ impl Engines for Models {
     fn warm(&mut self, _: &Settings) {
         self.warmed += 1;
     }
+    fn preload(&mut self, _: &Settings) {
+        self.loads += 1;
+        self.loaded = true;
+    }
+    fn release(&mut self) -> bool {
+        self.loaded &= self.busy;
+        !self.busy
+    }
 }
 
 fn app(heard: &[&str]) -> Controller<Fake, Models> {
@@ -152,6 +163,9 @@ fn app(heard: &[&str]) -> Controller<Fake, Models> {
             teacher_asr: Fixed::new(&[]),
             broken: None,
             warmed: 0,
+            loads: 0,
+            loaded: false,
+            busy: false,
         },
         store,
     )
@@ -168,6 +182,9 @@ fn the_library_plans_the_first_run_then_builds_the_controller() {
         teacher_asr: Fixed::new(&[]),
         broken: None,
         warmed: 0,
+        loads: 0,
+        loaded: false,
+        busy: false,
     };
     let probes = std::cell::Cell::new(0);
     let probe = || {
@@ -203,6 +220,53 @@ fn set(app: &mut Controller<Fake, Models>, change: impl Fn(&mut Settings)) {
     let mut settings = app.store.settings();
     change(&mut settings);
     app.store.save_settings(&settings).unwrap();
+}
+
+#[test]
+fn the_speech_model_unloads_once_unused_for_the_chosen_time() {
+    const QUARTER_HOUR: u64 = 15 * 60_000;
+    let mut app = app(&["first words here", "second words here", "third words here"]);
+    assert!(!app.release_if_unused(), "nothing loaded yet");
+    app.preload();
+    assert_eq!((app.engines.loads, app.engines.loaded), (1, true));
+    app.platform.now += QUARTER_HOUR - 1;
+    assert!(!app.release_if_unused());
+    dictate(&mut app);
+    app.platform.now += QUARTER_HOUR - 1;
+    assert!(!app.release_if_unused(), "dictating restarts the wait");
+    app.platform.now += 1;
+    assert!(app.release_if_unused());
+    assert!(!app.engines.loaded);
+    assert!(!app.release_if_unused());
+
+    app.reload();
+    assert_eq!(
+        app.engines.loads, 1,
+        "saving settings leaves an unloaded model unloaded"
+    );
+    dictate(&mut app);
+    app.reload();
+    assert_eq!(app.engines.loads, 2, "a loaded model follows new settings");
+
+    set(&mut app, |s| s.speech.unload = Unload::Never);
+    app.platform.now += 24 * 60 * 60_000;
+    assert!(!app.release_if_unused());
+
+    set(&mut app, |s| s.speech.unload = Unload::Immediately);
+    app.handle(Event::Down(Bind::PushToTalk));
+    assert!(!app.release_if_unused(), "never while dictating");
+    app.platform.now += 2000;
+    app.handle(Event::Up(Bind::PushToTalk));
+    app.engines.busy = true;
+    assert!(!app.release_if_unused(), "a piece still holds the model");
+    app.engines.busy = false;
+    assert!(app.release_if_unused());
+    app.preload();
+    assert_eq!(
+        app.engines.loads, 2,
+        "unloaded right after use is not loaded ahead of time"
+    );
+    assert!(!app.release_if_unused());
 }
 
 #[test]
@@ -338,6 +402,9 @@ fn the_first_recording_goes_by_the_last_saved_dictation() {
             teacher_asr: Fixed::new(&[]),
             broken: None,
             warmed: 0,
+            loads: 0,
+            loaded: false,
+            busy: false,
         },
         store,
     );

@@ -253,12 +253,12 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     return;
                 }
             };
-            let settings = controller.settings();
-            controller.engines.preload(&settings);
+            controller.preload();
             if controller.apply_retention() {
                 let _ = app.emit("history-changed", ());
             }
             let mut last_retention_check = Instant::now();
+            let mut last_unload_check = Instant::now();
             let mut last_recording_tick = Instant::now();
             // Shortcuts received while a blocking operation runs cannot describe
             // the present key state. Never replay them as a new recording.
@@ -272,7 +272,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     if controller.apply_retention() {
                         let _ = app.emit("history-changed", ());
                     }
-                    controller.engines.preload(&controller.settings());
+                    controller.reload();
                     reload = false;
                     accept_after = Instant::now();
                 }
@@ -333,6 +333,10 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     }) => Some(true),
                     Err(RecvTimeoutError::Timeout) => {
                         if !controller.is_idle() {
+                            None
+                        } else if last_unload_check.elapsed() >= Duration::from_secs(1) {
+                            last_unload_check = Instant::now();
+                            controller.release_if_unused();
                             None
                         } else if last_retention_check.elapsed() > Duration::from_secs(60) {
                             last_retention_check = Instant::now();

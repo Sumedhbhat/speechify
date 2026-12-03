@@ -145,6 +145,12 @@ describe("models page", () => {
       expect.objectContaining({ speech: expect.objectContaining({ device: "cpu" }) }),
     );
 
+    change(byLabel<HTMLSelectElement>(document, "Keep speech model loaded"), "after_1_hour");
+    await settle();
+    expect(ctx.api.saveSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ speech: expect.objectContaining({ unload: "after_1_hour" }) }),
+    );
+
     ctx.api.getStatus.mockResolvedValue(status({ speech_device: "" }));
     await page.show();
     expect(document.body.textContent).toContain("The model loads when you first dictate.");
