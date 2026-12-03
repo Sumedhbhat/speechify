@@ -31,9 +31,11 @@ function needsTest(predicate) {
   return false;
 }
 
+const TEST = /^(\w+::)*test(\s*\([\s\S]*\))?$/;
+
 function testOnly(attribute) {
-  const body = attribute.replace(/^#\[\s*|\s*\]$/g, "");
-  if (/^(\w+::)*test$/.test(body)) return true;
+  const body = attribute.replace(/^#!?\[\s*|\s*\]$/g, "");
+  if (TEST.test(body)) return true;
   const cfg = body.match(/^cfg\s*\(([\s\S]*)\)$/);
   if (cfg) return needsTest(cfg[1].trim());
   const cfgAttr = body.match(/^cfg_attr\s*\(([\s\S]*)\)$/);
@@ -46,7 +48,7 @@ function testOnly(attribute) {
 
 function attributes(text) {
   const found = [];
-  const pattern = /#\[/g;
+  const pattern = /#!?\[/g;
   for (let match; (match = pattern.exec(text)); ) {
     let depth = 0;
     let end = match.index + 1;

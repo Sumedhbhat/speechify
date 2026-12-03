@@ -39,7 +39,7 @@ mod tests;
 
 That keeps each test file a child module of the code it tests, so it can reach private functions without making them public, and test builds compile it while normal builds never see it. Cargo treats only files directly in `tests/` as integration tests, so `tests/unit/` is not built on its own. Test-only helpers shared by several test files go in a test file too, as `pub(crate)` items (for example `Talker` in `packages/core/tests/unit/asr.rs`), or in `packages/core/src/testing.rs` when `application`'s tests need them. The interface's tests are in `packages/ui/tests/`.
 
-`node tools/ci/check-tests.mjs` fails if anything compiled only for tests appears under a `src/` folder: `#[test]` (or `#[tokio::test]`), and any `cfg` or `cfg_attr` whose condition needs `test`, such as `cfg(test)` or `cfg(all(test, unix))`, other than the three-line stub. Code under `cfg(any(test, feature = "fakes"))` is allowed, because the `fakes` feature also builds it: those are the doubles `application`'s tests import from `core`. CI runs the check on Linux with the lint step.
+`node tools/ci/check-tests.mjs` fails if anything compiled only for tests appears under a `src/` folder: `#[test]` and `#[tokio::test]` (with or without arguments), inner attributes such as `#![cfg(test)]`, and any `cfg` or `cfg_attr` whose condition needs `test`, such as `cfg(test)` or `cfg(all(test, unix))`, other than the three-line stub. Code under `cfg(any(test, feature = "fakes"))` is allowed, because the `fakes` feature also builds it: those are the doubles `application`'s tests import from `core`. CI runs the check on Linux with the lint step.
 
 ## What is tested, and how
 
