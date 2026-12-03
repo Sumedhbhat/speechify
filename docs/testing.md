@@ -16,7 +16,7 @@ On Windows run the script under Git Bash and pass `python`: `bash scripts/fetch-
 
 `fetch-test-fixtures.sh` runs `fetch-native.py`, then downloads two models pinned by revision and SHA-256 and cached in `.build/models`: Whisper tiny.en (Q8_0, 46 MB) and Parakeet TDT/CTC 110M (Q4_K_M, 90 MB, the only small model that reports per-word confidence). It writes `.build/test-env.sh`, which sets `SPEECHIFY_NATIVE_DIR`, `SPEECHIFY_TEST_MODEL` and `SPEECHIFY_TEST_TOKEN_MODEL`. Rerunning it is cheap: files that match their checksums are not downloaded again.
 
-The speech-engine tests in `packages/core/src/native.rs` run against the real runtime and those models, using `packages/core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `coverage.sh` set it, so a missing runtime cannot pass quietly.
+The speech-engine tests in `packages/core/tests/unit/native.rs` (for `packages/core/src/native.rs`) run against the real runtime and those models, using `packages/core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `coverage.sh` set it, so a missing runtime cannot pass quietly.
 
 Useful narrower runs:
 
@@ -27,9 +27,23 @@ npx vitest run --root ui tests/format.test.ts
 npx vitest                                 # watch mode
 ```
 
+## Where tests live
+
+Tests never sit in source files. A crate's Rust tests are in its `tests/unit/` folder, which mirrors `src/`: the tests for `packages/core/src/format/numbers.rs` are in `packages/core/tests/unit/format/numbers.rs`, and a binary's `main.rs` tests are named after the crate (`tools/performance/perf/tests/unit/perf.rs`). The source file ends with the only line that points at them:
+
+```rust
+#[cfg(test)]
+#[path = "../../tests/unit/format/numbers.rs"]
+mod tests;
+```
+
+That keeps each test file a child module of the code it tests, so it can reach private functions without making them public, and test builds compile it while normal builds never see it. Cargo treats only files directly in `tests/` as integration tests, so `tests/unit/` is not built on its own. Test-only helpers shared by several test files go in a test file too, as `pub(crate)` items (for example `Talker` in `packages/core/tests/unit/asr.rs`), or in `packages/core/src/testing.rs` when `application`'s tests need them. The interface's tests are in `packages/ui/tests/`.
+
+`node tools/ci/check-tests.mjs` fails if anything compiled only for tests appears under a `src/` folder: `#[test]` (or `#[tokio::test]`), and any `cfg` or `cfg_attr` whose condition needs `test`, such as `cfg(test)` or `cfg(all(test, unix))`, other than the three-line stub. Code under `cfg(any(test, feature = "fakes"))` is allowed, because the `fakes` feature also builds it: those are the doubles `application`'s tests import from `core`. CI runs the check on Linux with the lint step.
+
 ## What is tested, and how
 
-- **`packages/core/`**: unit tests sit beside the code. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`packages/core/src/testing.rs`). The SQLite store runs in memory.
+- **`packages/core/`**: unit tests in `packages/core/tests/unit/`, one file per module. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`packages/core/src/testing.rs`). The SQLite store runs in memory.
 - **`packages/application/`**: `session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `app.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature. The interface's operations (`library.rs`, `history.rs`, `review.rs`, `models.rs`, `preview.rs`) run against a database in a scratch folder, and the language model server and download progress against `core`'s local test server and a fake fetch.
 - **`packages/ui/`**: Vitest with jsdom. `packages/ui/tests/fakes.ts` provides a fake `api` and fake events, so each page and the bar are tested as DOM without Tauri.
 - **`packages/os/` and `desktop/`**: compiled and linted, not run in tests. They drive real devices and windows. Their logic is kept small on purpose. Only pure helpers (such as the key-name mapping in `packages/os/src/keys.rs`) have tests.
@@ -49,7 +63,7 @@ npx vitest                                 # watch mode
 
 You need `cargo-llvm-cov` 0.9.1 (`cargo install cargo-llvm-cov --version 0.9.1 --locked`) and the `llvm-tools-preview` component, which `rust-toolchain.toml` already lists.
 
-A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `packages/core/src/pipeline.rs`.
+A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `packages/core/tests/unit/pipeline.rs`.
 
 ## CI
 
