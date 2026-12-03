@@ -250,6 +250,7 @@ jobs:
           fi
           source .build/test-env.sh
           if [ "$RUNNER_OS" = macOS ]; then
+            sudo mdutil -a -i off || true
             { sysctl hw.memsize hw.ncpu; mdutil -s / ; sysctl vm.swapusage; } > .build/llm/sampler.log 2>&1
             ( while true; do echo "== $(date +%T)"; top -l 2 -s 1 -n 6 -o cpu -stats pid,command,cpu,rsize | tail -8; vm_stat | grep -E "Pages free|Pageouts|Swapouts|Pageins"; sysctl -n vm.swapusage; done >> .build/llm/sampler.log 2>&1 ) &
           fi
