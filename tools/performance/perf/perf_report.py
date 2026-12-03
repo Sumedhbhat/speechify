@@ -44,14 +44,14 @@ def answers(run):
     return {s["id"]: (s.get("llm") or {}).get("answer") for s in run.get("scenarios", [])}
 
 
-TIMINGS = "second fastest round"
+TIMINGS = "round rounds // 4 + 1, fastest first: the second fastest of 5 rounds, the fastest of 3 or fewer"
 
 
 def quick(values):
     return sorted(values)[len(values) // 4]
 
 
-def fastest(runs, combined):
+def take_timings(runs, combined):
     for section, keys in (("transcription", ("load_ms", "time_ms")), ("cleanup", ("rules_ms",))):
         for key in keys:
             combined[section][key] = quick([run[section][key] for run in runs])
@@ -65,7 +65,7 @@ def fastest(runs, combined):
 
 def combine(runs):
     combined = median(runs)
-    fastest(runs, combined)
+    take_timings(runs, combined)
     first = answers(runs[0])
     combined["rounds"] = len(runs)
     combined["round_values"] = {
