@@ -15,7 +15,7 @@ inputs:
     description: The commit on main that the Measure jobs built and ran alongside the pull request
     default: ''
   same-build:
-    description: Platforms, separated by spaces, where the pull request's perf binary is byte-for-byte the same as main's
+    description: Platforms, separated by spaces, where the pull request's perf binary is the same as main's
     default: ''
   not-measured:
     description: Platforms, separated by spaces, left unmeasured because the pull request changes only code built into perf and the builds are the same

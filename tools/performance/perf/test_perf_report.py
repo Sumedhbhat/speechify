@@ -145,13 +145,13 @@ class Render(unittest.TestCase):
 
     def test_a_measured_same_build_is_named(self):
         body = perf_report.render(everywhere(time_ms=1300.0), doc(everywhere()), "", same_build=["linux", "windows"])
-        self.assertIn("On Linux, Windows this branch's `perf` build is byte-for-byte the same as `main`'s", body)
+        self.assertIn("On Linux, Windows this branch's `perf` build is the same as `main`'s", body)
         self.assertIn("\n\nOn Linux, Windows", body)
 
     def test_a_same_build_without_main_results_is_not_named(self):
         current = everywhere()
         body = perf_report.render(current, None, "", same_build=["linux"])
-        self.assertNotIn("byte-for-byte", body)
+        self.assertNotIn("build is the same", body)
 
     def test_a_missing_platform_and_a_same_build_are_separate_paragraphs(self):
         current = everywhere()
