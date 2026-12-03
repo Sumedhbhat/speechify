@@ -14,11 +14,13 @@ COMMENT_LIMIT = 60_000
 FAILURE_ROWS = 40
 CELL_CHARS = 300
 TEMPLATE = Path(__file__).with_name("perf_comment.md")
+UNCHANGED = Path(__file__).with_name("perf_comment_unchanged.md")
 
 
 def load_platforms(directory):
     rounds = {"head": {}, "main": {}}
-    for path in sorted(Path(directory).rglob("*.json"), key=lambda p: (str(p.parent), len(p.name), p.name)):
+    files = Path(directory).rglob("*.json") if Path(directory).is_dir() else []
+    for path in sorted(files, key=lambda p: (str(p.parent), len(p.name), p.name)):
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("schema") == SCHEMA and "platform" in data:
             side = "main" if path.parent.name == "main" else "head"
@@ -278,7 +280,26 @@ def block(*lines):
     return "\n".join(["", *lines]) if lines else ""
 
 
-def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=""):
+def labels(keys):
+    return ", ".join(label for key, label in PLATFORMS if key in keys)
+
+
+def unchanged(baseline_doc, run_url, head_sha, not_measured):
+    values = {
+        "commit": head_sha[:7] or "this branch",
+        "ref": (baseline_doc or {}).get("ref") or "main",
+        "sha": ((baseline_doc or {}).get("head_sha") or "")[:7],
+        "platforms": labels(not_measured),
+        "run": f"[Run]({run_url})" if run_url else "",
+    }
+    return Template(UNCHANGED.read_text(encoding="utf-8")).substitute(values).strip("\n") + "\n"
+
+
+def render(
+    current, baseline_doc, run_url, limit=None, with_json=True, head_sha="", same_build=(), not_measured=()
+):
+    if not current and not_measured:
+        return unchanged(baseline_doc, run_url, head_sha, not_measured)
     baseline = (baseline_doc or {}).get("platforms", {})
     sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
     ref = (baseline_doc or {}).get("ref") or "main"
@@ -301,7 +322,19 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
         )
     else:
         comparison = "Not compared: no build of `main` was measured in this run."
-    missing = [label for key, label in PLATFORMS if key not in current]
+    missing = [label for key, label in PLATFORMS if key not in current and key not in not_measured]
+    notes = []
+    if not_measured:
+        notes.append(
+            f"Not measured on {labels(not_measured)}: this branch changes only code built into `perf`, "
+            f"and its build there is byte-for-byte the same as `{ref}`'s, so it performs the same."
+        )
+    alike = [key for key in same_build if key in current and key in baseline]
+    if alike:
+        notes.append(
+            f"On {labels(alike)} this branch's `perf` build is byte-for-byte the same as `{ref}`'s, "
+            "so any difference shown there comes from the runner, not the code."
+        )
     flags = []
     unsure = []
     transcription_rows = metric_table(transcription, current, baseline, flags, unsure, ref)
@@ -350,7 +383,14 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
         "commit": head_sha[:7] or "this branch",
         "comparison": comparison,
         "noise": f"{NOISE:.0%}",
-        "missing": block("", f"⚠️ No results from {', '.join(missing)}: that job failed or was cancelled.") if missing else "",
+        "missing": block(
+            *(
+                line
+                for note in ([f"⚠️ No results from {', '.join(missing)}: that job failed or was cancelled."] if missing else [])
+                + notes
+                for line in ("", note)
+            )
+        ),
         "seconds": next((round(p["transcription"]["audio_s"]) for p in current.values()), 0),
         "transcription": "\n".join(transcription_rows),
         "cleanup": "\n".join(cleanup_rows),
@@ -385,9 +425,9 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
     return "\n".join(lines).strip("\n") + "\n"
 
 
-def comment(current, baseline_doc, run_url, head_sha=""):
+def comment(current, baseline_doc, run_url, head_sha="", same_build=(), not_measured=()):
     for limit, with_json in ((FAILURE_ROWS, True), (FAILURE_ROWS, False), (0, False)):
-        body = render(current, baseline_doc, run_url, limit, with_json, head_sha)
+        body = render(current, baseline_doc, run_url, limit, with_json, head_sha, same_build, not_measured)
         if len(body) <= COMMENT_LIMIT:
             break
     return body
@@ -405,7 +445,11 @@ def main():
     parser.add_argument("--out-json", required=True)
     parser.add_argument("--out-md", required=True)
     parser.add_argument("--out-summary")
+    parser.add_argument("--same-build", default="")
+    parser.add_argument("--not-measured", default="")
     arguments = parser.parse_args()
+    same_build = arguments.same_build.split()
+    not_measured = arguments.not_measured.split()
     sides = load_platforms(arguments.results)
     current = sides["head"]
     missing = [label for key, label in PLATFORMS if key not in current]
@@ -423,9 +467,21 @@ def main():
         "platforms": current,
     }
     Path(arguments.out_json).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    Path(arguments.out_md).write_text(comment(current, baseline, arguments.run_url, arguments.head_sha), encoding="utf-8")
+    Path(arguments.out_md).write_text(
+        comment(current, baseline, arguments.run_url, arguments.head_sha, same_build, not_measured), encoding="utf-8"
+    )
     if arguments.out_summary:
-        Path(arguments.out_summary).write_text(render(current, baseline, arguments.run_url, head_sha=arguments.head_sha), encoding="utf-8")
+        Path(arguments.out_summary).write_text(
+            render(
+                current,
+                baseline,
+                arguments.run_url,
+                head_sha=arguments.head_sha,
+                same_build=same_build,
+                not_measured=not_measured,
+            ),
+            encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":

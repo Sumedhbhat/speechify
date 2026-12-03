@@ -49,6 +49,8 @@ jobs:
       coverage: ${{ steps.plan.outputs.coverage }}
       coverage_tasks: ${{ steps.plan.outputs.coverage_tasks }}
       main_sha: ${{ steps.main.outputs.sha }}
+      same_build: ${{ steps.same.outputs.same }}
+      skip_measure: ${{ steps.same.outputs.skip }}
     steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,6 +154,21 @@ jobs:
           mkdir -p .build/perf-bin/main
           cp "target/release/perf${{ matrix.exe }}" .build/perf-bin/main/
           git worktree remove --force .build/main-src
+      - name: Compare the two performance builds
+        id: same
+        if: steps.main.outputs.sha
+        env:
+          COMPILED_ONLY: ${{ steps.plan.outputs.compiled_only }}
+        run: |
+          if cmp -s ".build/perf-bin/head/perf${{ matrix.exe }}" ".build/perf-bin/main/perf${{ matrix.exe }}"; then
+            echo "same=true" >> "$GITHUB_OUTPUT"
+            if [ "$COMPILED_ONLY" = true ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "Performance gate: **not measured on ${{ matrix.platform }}**. This branch changes only code built into \`perf\`, and its build is byte-for-byte the same as main's." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "The \`perf\` build is byte-for-byte the same as main's on ${{ matrix.platform }}; it is measured because files it reads at run time changed." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.plan.outputs.measure == 'true'
         with:
@@ -195,7 +212,7 @@ jobs:
   measure-linux:
     name: &measure-name Measure (${{ matrix.platform }})
     needs: test-linux
-    if: ${{ !cancelled() && needs.test-linux.outputs.measure == 'true' }}
+    if: ${{ !cancelled() && needs.test-linux.outputs.measure == 'true' && needs.test-linux.outputs.skip_measure != 'true' }}
     continue-on-error: &measure-optional ${{ github.event_name != 'pull_request' }}
     runs-on: *runner
     timeout-minutes: 60
@@ -259,7 +276,7 @@ jobs:
   measure-macos:
     name: *measure-name
     needs: test-macos
-    if: ${{ !cancelled() && needs.test-macos.outputs.measure == 'true' }}
+    if: ${{ !cancelled() && needs.test-macos.outputs.measure == 'true' && needs.test-macos.outputs.skip_measure != 'true' }}
     continue-on-error: *measure-optional
     runs-on: *runner
     timeout-minutes: 60
@@ -272,7 +289,7 @@ jobs:
   measure-windows:
     name: *measure-name
     needs: test-windows
-    if: ${{ !cancelled() && needs.test-windows.outputs.measure == 'true' }}
+    if: ${{ !cancelled() && needs.test-windows.outputs.measure == 'true' && needs.test-windows.outputs.skip_measure != 'true' }}
     continue-on-error: *measure-optional
     runs-on: *runner
     timeout-minutes: 60
@@ -326,7 +343,7 @@ jobs:
 
   performance:
     name: Performance report
-    needs: [test-linux, measure-linux, measure-macos, measure-windows]
+    needs: [test-linux, test-macos, test-windows, measure-linux, measure-macos, measure-windows]
     if: ${{ !cancelled() && needs.test-linux.outputs.measure == 'true' && (github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && needs.measure-linux.result == 'success' && needs.measure-macos.result == 'success' && needs.measure-windows.result == 'success')) }}
     continue-on-error: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
@@ -342,3 +359,11 @@ jobs:
         with:
           target: ${{ github.event_name == 'pull_request' && 'branch' || 'main' }}
           main-sha: ${{ needs.test-linux.outputs.main_sha }}
+          same-build: >-
+            ${{ needs.test-linux.outputs.same_build == 'true' && 'linux' || '' }}
+            ${{ needs.test-macos.outputs.same_build == 'true' && 'macos' || '' }}
+            ${{ needs.test-windows.outputs.same_build == 'true' && 'windows' || '' }}
+          not-measured: >-
+            ${{ needs.test-linux.outputs.skip_measure == 'true' && 'linux' || '' }}
+            ${{ needs.test-macos.outputs.skip_measure == 'true' && 'macos' || '' }}
+            ${{ needs.test-windows.outputs.skip_measure == 'true' && 'windows' || '' }}

@@ -140,6 +140,25 @@ function changedFiles(base) {
   return [...files];
 }
 
+const COMPILED = [
+  "packages/core/",
+  "tools/performance/perf/src/",
+  "tools/performance/perf/moon.yml",
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain.toml",
+];
+
+function compiledOnly(base) {
+  const files = changedFiles(base);
+  return (
+    Boolean(files?.length) &&
+    files.every((file) =>
+      COMPILED.some((entry) => (entry.endsWith("/") ? file.startsWith(entry) : file === entry)),
+    )
+  );
+}
+
 function gatePinsOnly(base, tasks) {
   if (!GATE.some((id) => id in tasks)) return null;
   const files = changedFiles(base);
@@ -241,6 +260,7 @@ for (const [step, names] of Object.entries(STEPS)) {
 outputs.fixtures = "core:test" in tasks;
 outputs.native = ids.some((id) => id.startsWith("desktop:") || id === "e2e:run");
 outputs.measure = measure;
+outputs.compiled_only = Boolean(prBase && measure && compiledOnly(prBase));
 for (const [key, value] of Object.entries(outputs)) {
   appendFileSync(env.GITHUB_OUTPUT ?? "/dev/stdout", `${key}=${value}\n`);
 }
@@ -256,6 +276,12 @@ const summary = [
       : `Every task: this is not a pull request.`,
   ``,
   `Performance gate: **${measure ? "runs" : "skipped"}** (${measureWhy}).`,
+  ...(outputs.compiled_only
+    ? [
+        ``,
+        `Every change is in code built into \`perf\`, so a platform whose \`perf\` build is byte-for-byte the same as the base's is not measured.`,
+      ]
+    : []),
   ``,
   ...(rows.length ? [`| Task | Why |`, `| --- | --- |`, ...rows] : [`Nothing to run.`]),
   ``,
