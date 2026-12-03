@@ -23,7 +23,7 @@ let page: Page;
 
 async function setup() {
   page = createModelsPage(ctx.deps);
-  document.body.append(page.el);
+  document.body.append(page.element);
   await page.show();
 }
 
@@ -121,7 +121,7 @@ describe("models page", () => {
     page = createModelsPage(ctx.deps);
     ctx.emit("modelProgress", { id: "large", done: 1, total: 10, finished: false, error: "" });
     ctx.emit("modelProgress", { id: "large", done: 2, total: 10, finished: false, error: "" });
-    document.body.append(page.el);
+    document.body.append(page.element);
     await page.show();
     expect(card("Whisper large").querySelector("progress")!.value).toBe(2);
   });
@@ -302,7 +302,7 @@ describe("models page", () => {
     expect(toasts().slice(before)).toEqual([]);
 
     const field = byLabel<HTMLInputElement>(document, "Server");
-    page.el.remove();
+    page.element.remove();
     const calls = ctx.api.rewriteStatus.mock.calls.length;
     change(field, "http://fourth:11434");
     await settle();
@@ -313,7 +313,7 @@ describe("models page", () => {
     page = createModelsPage(ctx.deps);
     await ctx.deps.settings.update((s) => (s.theme = "dark"));
     expect(ctx.api.rewriteStatus).not.toHaveBeenCalled();
-    document.body.append(page.el);
+    document.body.append(page.element);
     await page.show();
     expect(button(document, "Download with Ollama").hidden).toBe(true);
   });
@@ -505,11 +505,11 @@ describe("models page", () => {
       await tick();
       expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(calls + 1);
 
-      page.el.remove();
+      page.element.remove();
       await tick();
       await tick();
       expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(calls + 1);
-      document.body.append(page.el);
+      document.body.append(page.element);
       await page.show();
       await page.show();
       await tick();
@@ -518,8 +518,8 @@ describe("models page", () => {
       let late!: (value: RewriteStatus) => void;
       ctx.api.rewriteStatus.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
       await tick();
-      page.el.remove();
-      document.body.append(page.el);
+      page.element.remove();
+      document.body.append(page.element);
       await page.show();
       expect(document.querySelector(".status-note.error")).not.toBeNull();
       late(UP);

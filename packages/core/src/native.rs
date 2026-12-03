@@ -290,7 +290,7 @@ const LIBRARY: &str = "libtranscribe.so";
 
 /// A struct fits when the runtime's version is no larger than the space
 /// reserved here and no smaller than the fields this file reads.
-fn abi_fits(actual: usize, reserved: usize) -> bool {
+fn abi_size_is_supported(actual: usize, reserved: usize) -> bool {
     actual <= reserved && actual + SPARE_BYTES >= reserved
 }
 
@@ -335,7 +335,7 @@ unsafe fn check_abi(api: &Api) -> Result<()> {
     ];
     let fits = sizes
         .iter()
-        .all(|(which, reserved)| abi_fits((api.transcribe_abi_struct_size)(*which), *reserved));
+        .all(|(which, reserved)| abi_size_is_supported((api.transcribe_abi_struct_size)(*which), *reserved));
     fits.then_some(())
         .ok_or_else(|| "The speech runtime does not match this version of Speechify; reinstall it".into())
 }

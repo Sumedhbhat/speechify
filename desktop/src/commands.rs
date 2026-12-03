@@ -1,5 +1,5 @@
 use crate::shell;
-use crate::worker::{Msg, Shared};
+use crate::worker::{Shared, WorkerMessage};
 use serde::Serialize;
 use speechify_application::app::Bar;
 use speechify_application::history::{Dictation, Replacement};
@@ -34,7 +34,7 @@ pub fn save_settings(app: AppHandle, shared: App, settings: Settings) -> Result<
     })?;
     shared.rebind()?;
     shell::place_bar(&app, &Bar::Idle);
-    shared.send(Msg::Reload);
+    shared.send(WorkerMessage::Reload);
     Ok(())
 }
 
@@ -135,21 +135,21 @@ pub fn flag_dictation(shared: App, id: i64, flagged: bool) -> Result<()> {
     shared.library.flag_dictation(id, flagged)
 }
 
-fn base64(bytes: &[u8]) -> String {
+fn encode_base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let n =
+        let packed_bytes =
             (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(TABLE[(n >> (18 - 6 * i) & 63) as usize] as char);
+        for character_index in 0..4 {
+            if character_index <= chunk.len() {
+                encoded.push(TABLE[(packed_bytes >> (18 - 6 * character_index) & 63) as usize] as char);
             } else {
-                out.push('=');
+                encoded.push('=');
             }
         }
     }
-    out
+    encoded
 }
 
 #[tauri::command(async)]
@@ -157,7 +157,7 @@ pub fn dictation_audio(shared: App, id: i64) -> Result<String> {
     Ok(shared
         .library
         .recording(id)?
-        .map(|bytes| format!("data:audio/wav;base64,{}", base64(&bytes)))
+        .map(|bytes| format!("data:audio/wav;base64,{}", encode_base64(&bytes)))
         .unwrap_or_default())
 }
 
@@ -251,7 +251,7 @@ pub fn download_model(app: AppHandle, shared: App, id: String) -> Result<()> {
         download.run(&shared.library.models_dir(), |progress: Progress| {
             let _ = app.emit("model-progress", progress);
         });
-        shared.send(Msg::Reload);
+        shared.send(WorkerMessage::Reload);
     });
     Ok(())
 }
@@ -286,7 +286,7 @@ pub fn teacher_status(shared: App) -> TeacherStatus {
 
 #[tauri::command]
 pub fn run_teacher(shared: App) {
-    shared.send(Msg::Teacher);
+    shared.send(WorkerMessage::Teacher);
 }
 
 #[tauri::command]
@@ -302,9 +302,9 @@ pub fn try_format(shared: App, text: String, app: String) -> String {
 #[tauri::command]
 pub fn bar_action(app: AppHandle, shared: App, action: String) {
     match action.as_str() {
-        "click" => shared.send(Msg::Input(Event::BarClick)),
-        "cancel" => shared.send(Msg::Input(Event::BarCancel)),
-        "undo" => shared.send(Msg::Input(Event::Undo)),
+        "click" => shared.send(WorkerMessage::Input(Event::BarClick)),
+        "cancel" => shared.send(WorkerMessage::Input(Event::BarCancel)),
+        "undo" => shared.send(WorkerMessage::Input(Event::Undo)),
         _ => shell::show_bar(&app, &Bar::Idle),
     }
 }

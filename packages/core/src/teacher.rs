@@ -9,7 +9,7 @@
 
 use crate::asr::{strip_tags, Hint, Recognizer};
 use crate::context::Target;
-use crate::diff::{normalize, wer, words};
+use crate::diff::{normalize, word_error_rate, words};
 use crate::format::Replacement;
 use crate::learn::{corrections, corroborated, evidence, notable_terms, Evidence};
 use crate::llm::{vet_cleanup, Rewriter};
@@ -160,7 +160,7 @@ pub fn review(
                 previous: "",
             },
         )?);
-        let score = wer(&heard, &dictation.raw);
+        let score = word_error_rate(&heard, &dictation.raw);
         let target = Target {
             app: dictation.app.clone(),
             process: dictation.process.clone(),
@@ -182,7 +182,7 @@ pub fn review(
         store.save_review(dictation.id, &heard, &ideal, score, clock)?;
         report.reviewed += 1;
         total_wer += score;
-        let agreed = wer(&heard, &dictation.raw).max(wer(&dictation.raw, &heard)) <= 0.4;
+        let agreed = word_error_rate(&heard, &dictation.raw).max(word_error_rate(&dictation.raw, &heard)) <= 0.4;
         if agreed {
             let learner = Learner {
                 store,
@@ -240,7 +240,7 @@ pub fn due(settings: &Settings, last_run: Option<i64>, clock: Clock) -> bool {
 }
 
 pub fn export(dictations: &[Dictation]) -> String {
-    let mut out = String::new();
+    let mut output = String::new();
     for d in dictations
         .iter()
         .filter(|d| d.teacher_raw.is_some() && !d.audio.is_empty())
@@ -256,10 +256,10 @@ pub fn export(dictations: &[Dictation]) -> String {
             "app": d.app,
             "category": d.category,
         });
-        out.push_str(&line.to_string());
-        out.push('\n');
+        output.push_str(&line.to_string());
+        output.push('\n');
     }
-    out
+    output
 }
 
 #[cfg(test)]

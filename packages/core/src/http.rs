@@ -101,12 +101,14 @@ impl Http {
 
     /// Downloads to `dest`, resuming a partial `dest.part` file. `progress`
     /// receives (bytes so far, total or 0) and returns false to cancel.
-    pub fn download(&self, url: &str, dest: &Path, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<()> {
-        let part = dest.with_extension("part");
-        let have = std::fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+    pub fn download(&self, url: &str, destination: &Path, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<()> {
+        let partial_path = destination.with_extension("part");
+        let existing_bytes = std::fs::metadata(&partial_path)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
         let mut request = self.agent.get(url);
-        if have > 0 {
-            request = request.header("Range", format!("bytes={have}-"));
+        if existing_bytes > 0 {
+            request = request.header("Range", format!("bytes={existing_bytes}-"));
         }
         let response = Self::check(url, request.call().map_err(|e| explain(url, e))?)?;
         // A server that ignores Range sends the whole file again.
@@ -114,18 +116,18 @@ impl Http {
         let length: u64 = response
             .headers()
             .get("content-length")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse().ok())
+            .and_then(|header| header.to_str().ok())
+            .and_then(|header| header.parse().ok())
             .unwrap_or(0);
-        let mut done = if resumed { have } else { 0 };
-        let total = if length > 0 { done + length } else { 0 };
+        let mut downloaded_bytes = if resumed { existing_bytes } else { 0 };
+        let total = if length > 0 { downloaded_bytes + length } else { 0 };
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .write(true)
             .append(resumed)
             .truncate(!resumed)
-            .open(&part)
-            .map_err(|e| format!("Could not write {}: {e}", part.display()))?;
+            .open(&partial_path)
+            .map_err(|e| format!("Could not write {}: {e}", partial_path.display()))?;
         let mut reader = response.into_body().into_reader();
         let mut buffer = vec![0u8; 1 << 16];
         loop {
@@ -136,14 +138,15 @@ impl Http {
                 break;
             }
             file.write_all(&buffer[..read])
-                .map_err(|e| format!("Could not write {}: {e}", part.display()))?;
-            done += read as u64;
-            if !progress(done, total) {
+                .map_err(|e| format!("Could not write {}: {e}", partial_path.display()))?;
+            downloaded_bytes += read as u64;
+            if !progress(downloaded_bytes, total) {
                 return Err("Download cancelled".into());
             }
         }
         drop(file);
-        std::fs::rename(&part, dest).map_err(|e| format!("Could not save {}: {e}", dest.display()))
+        std::fs::rename(&partial_path, destination)
+            .map_err(|e| format!("Could not save {}: {e}", destination.display()))
     }
 }
 

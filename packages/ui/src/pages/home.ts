@@ -1,18 +1,21 @@
 import type { Insights, Settings, Status } from "../shared/api";
-import type { Deps, Page } from "../shared/deps";
+import type { PageDependencies, Page } from "../shared/deps";
 import { formatNumber, greeting, plural } from "../shared/format";
-import { h, icon, type Child } from "../shared/ui";
+import { createElement, icon, type Child } from "../shared/ui";
 import { createHistory } from "../features/history";
 
 function stat(label: string, value: string, unit = ""): HTMLElement {
-  return h("div", { className: "stat" }, [
-    h("dt", { textContent: label }),
-    h("dd", {}, [value, unit && h("span", { className: "unit", textContent: unit })]),
+  return createElement("div", { className: "stat" }, [
+    createElement("dt", { textContent: label }),
+    createElement("dd", {}, [
+      value,
+      unit && createElement("span", { className: "unit", textContent: unit }),
+    ]),
   ]);
 }
 
 function stats(insights: Insights): HTMLElement {
-  return h("dl", { className: "stats" }, [
+  return createElement("dl", { className: "stats" }, [
     stat("Words this week", formatNumber(insights.week_words)),
     stat("Speaking speed", formatNumber(insights.wpm), "wpm"),
     stat("Streak", formatNumber(insights.streak), insights.streak === 1 ? "day" : "days"),
@@ -21,14 +24,16 @@ function stats(insights: Insights): HTMLElement {
 }
 
 function step(done: boolean, title: string, body: Child[], action?: HTMLElement): HTMLElement {
-  return h("li", { className: `step${done ? " done" : ""}` }, [
-    h("span", { className: "step-mark", "aria-hidden": "true" }, [done ? icon("check") : ""]),
-    h("div", { className: "step-body" }, [
-      h("p", { className: "step-title" }, [
+  return createElement("li", { className: `step${done ? " done" : ""}` }, [
+    createElement("span", { className: "step-mark", "aria-hidden": "true" }, [
+      done ? icon("check") : "",
+    ]),
+    createElement("div", { className: "step-body" }, [
+      createElement("p", { className: "step-title" }, [
         title,
-        h("span", { className: "sr-only", textContent: done ? " (done)" : "" }),
+        createElement("span", { className: "sr-only", textContent: done ? " (done)" : "" }),
       ]),
-      h("p", { className: "hint" }, body),
+      createElement("p", { className: "hint" }, body),
     ]),
     action,
   ]);
@@ -39,14 +44,14 @@ function checklist(
   settings: Settings,
   navigate: (page: string) => void,
 ): HTMLElement | null {
-  const go = (page: string, label: string) =>
-    h("button", {
+  const navigationButton = (page: string, label: string) =>
+    createElement("button", {
       type: "button",
       className: "btn",
       textContent: label,
       onclick: () => navigate(page),
     });
-  const key = h("kbd", { textContent: settings.hotkeys.push_to_talk });
+  const key = createElement("kbd", { textContent: settings.hotkeys.push_to_talk });
   const shortcut = status.shortcuts
     ? step(true, "Hold your shortcut and speak", [
         "Hold ",
@@ -56,7 +61,7 @@ function checklist(
     : status.wayland
       ? step(false, "Start dictating from the bar", [
           "Global shortcuts are not available on Wayland. Click the small bar at the bottom of the screen, or bind ",
-          h("code", { textContent: "speechify --toggle" }),
+          createElement("code", { textContent: "speechify --toggle" }),
           " to a shortcut in your system settings.",
         ])
       : status.platform === "macos"
@@ -65,7 +70,7 @@ function checklist(
           ])
         : step(false, "Start dictating from the bar", [
             "Speechify cannot read the keyboard on this system. Click the small bar at the bottom of the screen, or bind ",
-            h("code", { textContent: "speechify --toggle" }),
+            createElement("code", { textContent: "speechify --toggle" }),
             " to a shortcut in your system settings.",
           ]);
   const items = [
@@ -75,7 +80,7 @@ function checklist(
           false,
           "Get a speech model",
           ["Download one to start dictating. It stays on this computer."],
-          go("models", "Choose a model"),
+          navigationButton("models", "Choose a model"),
         ),
     status.rewrite_reachable
       ? step(true, "Language model connected", [
@@ -87,26 +92,26 @@ function checklist(
           [
             "A local model, through Ollama or any OpenAI-compatible server, tidies longer dictations more naturally than rules alone.",
           ],
-          go("models", "Set up"),
+          navigationButton("models", "Set up"),
         ),
     shortcut,
   ];
   if (items.every((item) => item.classList.contains("done"))) return null;
   const ready = status.speech_ready && status.rewrite_reachable;
-  return h("section", { className: "section checklist" }, [
-    h("h2", { textContent: ready ? "Ready when you are" : "Getting started" }),
-    h("ol", { className: "steps" }, items),
+  return createElement("section", { className: "section checklist" }, [
+    createElement("h2", { textContent: ready ? "Ready when you are" : "Getting started" }),
+    createElement("ol", { className: "steps" }, items),
   ]);
 }
 
-export function createHomePage(deps: Deps): Page {
-  const { api, settings } = deps;
-  const top = h("div");
-  const history = createHistory(deps);
-  const el = h("div", { className: "page home" }, [top, history.el]);
+export function createHomePage(dependencies: PageDependencies): Page {
+  const { api, settings } = dependencies;
+  const top = createElement("div");
+  const history = createHistory(dependencies);
+  const element = createElement("div", { className: "page home" }, [top, history.element]);
 
   return {
-    el,
+    element,
     async show() {
       const [insights, status, current] = await Promise.all([
         api.getInsights(),
@@ -114,9 +119,9 @@ export function createHomePage(deps: Deps): Page {
         settings.load(),
       ]);
       top.replaceChildren(
-        h("header", { className: "page-header" }, [
-          h("h1", { textContent: greeting(new Date().getHours()) }),
-          h("p", {
+        createElement("header", { className: "page-header" }, [
+          createElement("h1", { textContent: greeting(new Date().getHours()) }),
+          createElement("p", {
             className: "lede",
             textContent:
               insights.today_words > 0
@@ -130,7 +135,7 @@ export function createHomePage(deps: Deps): Page {
         ]),
         stats(insights),
       );
-      const steps = checklist(status, current, deps.navigate);
+      const steps = checklist(status, current, dependencies.navigate);
       if (steps) top.append(steps);
       await history.refresh();
     },

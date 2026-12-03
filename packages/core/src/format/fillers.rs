@@ -14,10 +14,10 @@ const STUTTERS: &[&str] = &[
 
 pub fn remove(text: &str, edits: &mut Edits) -> String {
     let mut count = 0;
-    let stripped = FILLER.replace_all(text, |caps: &regex::Captures| {
+    let stripped = FILLER.replace_all(text, |matches: &regex::Captures| {
         count += 1;
         // The separator before the filler stays: "so, um, yes" → "so, yes".
-        caps[1].to_string()
+        matches[1].to_string()
     });
     let mut words: Vec<&str> = Vec::new();
     for word in stripped.split(' ') {

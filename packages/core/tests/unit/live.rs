@@ -27,12 +27,12 @@ fn pieces_end_in_pauses_and_the_rest_waits_for_the_end() {
     assert!(!live.advance(&recording[..2000 * MS], &mut asr, &HINT).unwrap());
     assert!(!live.advance(&recording[..4300 * MS], &mut asr, &HINT).unwrap());
     assert!(live.advance(&recording[..4800 * MS], &mut asr, &HINT).unwrap());
-    assert_eq!(live.done(), 4400 * MS);
+    assert_eq!(live.consumed_samples(), 4400 * MS);
     assert_eq!(asr.heard.len(), 1);
     let scans = live.spans.iter().filter(|span| span.stage == Stage::Scan).count();
     assert_eq!(scans, 2);
     assert_eq!(live.spans[0].detail.audio_ms, Some(4300));
-    let rest = &recording[live.done()..];
+    let rest = &recording[live.consumed_samples()..];
     assert!(!live.advance(&rest[..2500 * MS], &mut asr, &HINT).unwrap());
     let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
     assert_eq!(heard.raw, "first part. and the rest.");
@@ -46,15 +46,15 @@ fn pieces_end_in_pauses_and_the_rest_waits_for_the_end() {
 fn a_slow_recogniser_gets_pieces_twice_as_long_as_it_takes() {
     let recording = join(&[tone(4000, 0.3), silence(1000), tone(3000, 0.3), silence(1000)]);
     let mut asr = Fixed::detecting(&["first", "second"]);
-    let mut live = Live::costing(4000);
-    assert_eq!(live.cost_ms(), 4000);
+    let mut live = Live::with_previous_recognition_time(4000);
+    assert_eq!(live.last_recognition_ms(), 4000);
     assert!(!live.advance(&recording[..5000 * MS], &mut asr, &HINT).unwrap());
     assert!(live.advance(&recording, &mut asr, &HINT).unwrap());
-    assert_eq!(live.done(), 8500 * MS);
-    assert!(live.cost_ms() < 1000);
-    let mut quiet = Live::costing(4000);
+    assert_eq!(live.consumed_samples(), 8500 * MS);
+    assert!(live.last_recognition_ms() < 1000);
+    let mut quiet = Live::with_previous_recognition_time(4000);
     assert_eq!(quiet.finish(&silence(2000), &mut asr, &HINT).unwrap(), None);
-    assert_eq!(quiet.cost_ms(), 4000);
+    assert_eq!(quiet.last_recognition_ms(), 4000);
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn short_pauses_end_a_piece_only_when_it_grows_too_long() {
     let mut live = Live::default();
     assert!(!live.advance(&breathless[..15_000 * MS], &mut asr, &HINT).unwrap());
     assert!(live.advance(&breathless, &mut asr, &HINT).unwrap());
-    assert_eq!(live.done(), 17_400 * MS);
+    assert_eq!(live.consumed_samples(), 17_400 * MS);
     let unbroken = tone(21_000, 0.3);
     let mut live = Live::default();
     assert!(!live.advance(&unbroken, &mut asr, &HINT).unwrap());
@@ -142,7 +142,7 @@ fn a_shared_recogniser_works_on_its_own_thread() {
     assert!(!live.advance(&recording[..4800 * MS], &mut asr, &HINT).unwrap());
     eventually(|| asr.busy());
     assert!(!live.advance(&recording[..8800 * MS], &mut asr, &HINT).unwrap());
-    assert_eq!(live.done(), 0);
+    assert_eq!(live.consumed_samples(), 0);
     drop(held);
     let mut landed = false;
     eventually(|| {
@@ -150,10 +150,10 @@ fn a_shared_recogniser_works_on_its_own_thread() {
         landed
     });
     assert_eq!(
-        (live.done(), live.pieces()),
+        (live.consumed_samples(), live.pieces()),
         (4400 * MS, &["first part.".to_string()][..])
     );
-    let pending = &recording[live.done()..9300 * MS];
+    let pending = &recording[live.consumed_samples()..9300 * MS];
     assert!(!live.advance(pending, &mut asr, &HINT).unwrap());
     let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
     assert_eq!(heard.raw, "first part. second part. the rest.");
@@ -177,8 +177,8 @@ fn a_piece_that_fails_on_its_own_thread_is_tried_again() {
         failed = live.advance(&recording, &mut asr, &HINT).err();
         failed.is_some()
     });
-    assert_eq!((failed.unwrap().as_str(), live.done()), ("busy", 0));
-    live.looked = 0;
+    assert_eq!((failed.unwrap().as_str(), live.consumed_samples()), ("busy", 0));
+    live.last_pause_check_samples = 0;
     assert!(!live.advance(&recording, &mut asr, &HINT).unwrap());
     assert_eq!(live.finish(&recording, &mut asr, &HINT).unwrap().unwrap().raw, "again");
 }
@@ -211,11 +211,11 @@ fn a_cancelled_piece_is_told_to_stop_and_holds_nothing_up() {
     eventually(|| asr.busy());
     let mut next = Live::default();
     assert!(!next.advance(&recording, &mut asr, &HINT).unwrap());
-    assert_eq!(next.looked, 0);
+    assert_eq!(next.last_pause_check_samples, 0);
     drop(live);
     eventually(|| !asr.busy());
     assert!(!next.advance(&recording, &mut asr, &HINT).unwrap());
-    assert!(next.flight.is_some());
+    assert!(next.pending_recognition.is_some());
 }
 
 #[test]
@@ -225,7 +225,7 @@ fn a_failed_piece_is_tried_again() {
     asr.answers = vec![Err("busy".into()), Ok("again".into())];
     let mut live = Live::default();
     assert_eq!(live.advance(&recording, &mut asr, &HINT).unwrap_err(), "busy");
-    assert_eq!(live.done(), 0);
+    assert_eq!(live.consumed_samples(), 0);
     let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
     assert_eq!(heard.raw, "again");
     struct Broken;
@@ -260,7 +260,7 @@ fn a_streaming_model_is_given_the_audio_as_it_comes() {
     assert!(!live.advance(&recording[..200 * MS], &mut asr, &HINT).unwrap());
     assert_eq!(asr.started, 0);
     assert!(!live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
-    assert_eq!((asr.started, live.done()), (1, 1000 * MS));
+    assert_eq!((asr.started, live.consumed_samples()), (1, 1000 * MS));
     assert!(live.advance(&recording[1000 * MS..2000 * MS], &mut asr, &HINT).unwrap());
     assert!(live.advance(&recording[2000 * MS..3000 * MS], &mut asr, &HINT).unwrap());
     assert_eq!(live.pieces(), ["Hello there.", "How are you?"]);
@@ -361,17 +361,17 @@ fn a_shared_streaming_model_is_fed_on_its_own_thread() {
     let held = gate.lock().unwrap();
     assert!(!live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
     assert!(!live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
-    assert_eq!(live.done(), 0);
+    assert_eq!(live.consumed_samples(), 0);
     drop(held);
     let mut settled = false;
     eventually(|| {
         settled = live
-            .advance(&recording[live.done()..1000 * MS], &mut asr, &HINT)
+            .advance(&recording[live.consumed_samples()..1000 * MS], &mut asr, &HINT)
             .unwrap();
         settled
     });
     assert_eq!(
-        (live.done(), live.pieces()),
+        (live.consumed_samples(), live.pieces()),
         (1000 * MS, &["Fed elsewhere.".to_string()][..])
     );
     assert!(!live.advance(&recording[1000 * MS..], &mut asr, &HINT).unwrap());
@@ -390,7 +390,7 @@ fn a_stream_that_falls_behind_is_given_up() {
     let mut asr = Shared::new(talker);
     let mut live = Live::default();
     eventually(|| {
-        live.advance(&recording[live.done()..1000 * MS], &mut asr, &HINT)
+        live.advance(&recording[live.consumed_samples()..1000 * MS], &mut asr, &HINT)
             .unwrap()
     });
     let held = gate.lock().unwrap();
@@ -416,7 +416,10 @@ fn a_feed_that_has_finished_counts_before_the_lag_is_judged() {
     // second feed finish without looking at it yet.
     let start = |asr: &mut Shared<Talker>| {
         let mut live = Live::default();
-        eventually(|| live.advance(&recording[live.done()..1000 * MS], asr, &HINT).unwrap());
+        eventually(|| {
+            live.advance(&recording[live.consumed_samples()..1000 * MS], asr, &HINT)
+                .unwrap()
+        });
         assert!(!live.advance(&recording[1000 * MS..4500 * MS], asr, &HINT).unwrap());
         eventually(|| !asr.busy());
         std::thread::sleep(std::time::Duration::from_millis(50));

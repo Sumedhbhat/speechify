@@ -1,48 +1,56 @@
 import type { Snippet } from "../shared/api";
-import type { Deps, Page } from "../shared/deps";
+import type { PageDependencies, Page } from "../shared/deps";
 import { plural } from "../shared/format";
-import { emptyState, errorText, h, iconButton, pageHeader, section, toast } from "../shared/ui";
+import {
+  emptyState,
+  errorText,
+  createElement,
+  iconButton,
+  pageHeader,
+  section,
+  toast,
+} from "../shared/ui";
 
-export function createSnippetsPage({ api }: Deps): Page {
+export function createSnippetsPage({ api }: PageDependencies): Page {
   let editing: number | null = null;
-  const trigger = h("input", {
+  const trigger = createElement("input", {
     id: "snippet-trigger",
     type: "text",
     placeholder: "my address",
     autocomplete: "off",
   });
-  const expansion = h("textarea", {
+  const expansion = createElement("textarea", {
     id: "snippet-expansion",
     rows: 4,
     placeholder: "42 Lake View Road\nBengaluru 560001",
   });
-  const error = h("p", { className: "field-error", role: "alert", hidden: true });
-  const heading = h("h2");
-  const submitButton = h("button", { type: "submit", className: "btn primary" });
-  const cancel = h("button", {
+  const error = createElement("p", { className: "field-error", role: "alert", hidden: true });
+  const heading = createElement("h2");
+  const submitButton = createElement("button", { type: "submit", className: "btn primary" });
+  const cancel = createElement("button", {
     type: "button",
     className: "btn",
     textContent: "Cancel",
     onclick: () => edit(null),
   });
-  const form = h(
+  const form = createElement(
     "form",
     { className: "snippet-form", onsubmit: (event: Event) => void submit(event) },
     [
       heading,
-      h("div", { className: "stacked" }, [
-        h("label", { htmlFor: trigger.id, textContent: "When I say" }),
+      createElement("div", { className: "stacked" }, [
+        createElement("label", { htmlFor: trigger.id, textContent: "When I say" }),
         trigger,
       ]),
-      h("div", { className: "stacked" }, [
-        h("label", { htmlFor: expansion.id, textContent: "Type this" }),
+      createElement("div", { className: "stacked" }, [
+        createElement("label", { htmlFor: expansion.id, textContent: "Type this" }),
         expansion,
       ]),
       error,
-      h("div", { className: "row" }, [submitButton, cancel]),
+      createElement("div", { className: "row" }, [submitButton, cancel]),
     ],
   );
-  const list = h("div");
+  const list = createElement("div");
 
   function edit(snippet: Snippet | null): void {
     editing = snippet?.id ?? null;
@@ -78,16 +86,16 @@ export function createSnippetsPage({ api }: Deps): Page {
   }
 
   function row(snippet: Snippet): HTMLElement {
-    return h("li", { className: "item" }, [
-      h("div", { className: "item-main" }, [
-        h("p", {}, [h("strong", { textContent: `“${snippet.trigger}”` })]),
-        h("p", { className: "expansion", textContent: snippet.expansion }),
-        h("p", {
+    return createElement("li", { className: "item" }, [
+      createElement("div", { className: "item-main" }, [
+        createElement("p", {}, [createElement("strong", { textContent: `“${snippet.trigger}”` })]),
+        createElement("p", { className: "expansion", textContent: snippet.expansion }),
+        createElement("p", {
           className: "hint",
           textContent: snippet.hits ? `Used ${plural(snippet.hits, "time")}` : "Not used yet",
         }),
       ]),
-      h("div", { className: "row" }, [
+      createElement("div", { className: "row" }, [
         iconButton("edit", `Edit ${snippet.trigger}`, () => edit(snippet)),
         iconButton("trash", `Delete ${snippet.trigger}`, () => void remove(snippet)),
       ]),
@@ -98,7 +106,7 @@ export function createSnippetsPage({ api }: Deps): Page {
     const snippets = await api.snippets();
     list.replaceChildren(
       snippets.length
-        ? h("ul", { className: "items" }, snippets.map(row))
+        ? createElement("ul", { className: "items" }, snippets.map(row))
         : emptyState(
             "No snippets yet",
             "Say “my address” and Speechify types the whole thing. Add your first one here.",
@@ -107,9 +115,12 @@ export function createSnippetsPage({ api }: Deps): Page {
   }
 
   edit(null);
-  const el = h("div", { className: "page snippets" }, [
+  const element = createElement("div", { className: "page snippets" }, [
     pageHeader("Snippets", "Short phrases that expand into text you type often."),
-    h("div", { className: "columns wide-left" }, [section("Your snippets", "", [list]), form]),
+    createElement("div", { className: "columns wide-left" }, [
+      section("Your snippets", "", [list]),
+      form,
+    ]),
   ]);
-  return { el, show: refresh };
+  return { element, show: refresh };
 }

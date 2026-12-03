@@ -28,33 +28,33 @@ fn main() {
         );
         return;
     }
-    let args: Vec<String> = std::env::args().collect();
-    if startup::answer_probe(&args) {
+    let arguments: Vec<String> = std::env::args().collect();
+    if startup::answer_probe(&arguments) {
         return;
     }
-    let toggle = args.iter().any(|arg| arg == "--toggle");
-    let cancel = args.iter().any(|arg| arg == "--cancel");
-    let background = args.iter().any(|arg| arg == "--background") || toggle || cancel;
+    let toggle = arguments.iter().any(|arg| arg == "--toggle");
+    let cancel = arguments.iter().any(|arg| arg == "--cancel");
+    let background = arguments.iter().any(|arg| arg == "--background") || toggle || cancel;
     #[cfg(feature = "e2e")]
     startup::test_data_dir();
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(not(feature = "e2e"))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
         // A second launch talks to the running app: `speechify --toggle`
         // starts or stops dictation (for system shortcuts on Wayland).
         let Some(shared) = app.try_state::<Arc<worker::Shared>>() else { return };
-        if args.iter().any(|arg| arg == "--toggle") {
-            shared.send(worker::Msg::Input(Event::BarClick));
-        } else if args.iter().any(|arg| arg == "--update") {
+        if arguments.iter().any(|arg| arg == "--toggle") {
+            shared.send(worker::WorkerMessage::Input(Event::BarClick));
+        } else if arguments.iter().any(|arg| arg == "--update") {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let _ = updates::install(&app).await;
             });
-        } else if args.iter().any(|arg| arg == "--cancel") {
-            shared.send(worker::Msg::Input(Event::BarCancel));
-        } else if !args.iter().any(|arg| arg == "--background") {
+        } else if arguments.iter().any(|arg| arg == "--cancel") {
+            shared.send(worker::WorkerMessage::Input(Event::BarCancel));
+        } else if !arguments.iter().any(|arg| arg == "--background") {
             shell::show_main(app, "home");
         }
     }));
@@ -129,7 +129,7 @@ fn main() {
             shell::bar_never_activates(app.handle());
             shell::place_bar(app.handle(), &Bar::Idle);
             if toggle {
-                shared.send(worker::Msg::StartupToggle);
+                shared.send(worker::WorkerMessage::StartupToggle);
             }
             if !background {
                 shell::show_main(app.handle(), "home");

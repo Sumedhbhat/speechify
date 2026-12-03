@@ -45,11 +45,11 @@ fn probe_devices(runtime_dir: &Path) -> Vec<Device> {
             }
         }
     }
-    let mut out = String::new();
+    let mut probe_output = String::new();
     if let Some(mut stdout) = child.stdout.take() {
-        let _ = stdout.read_to_string(&mut out);
+        let _ = stdout.read_to_string(&mut probe_output);
     }
-    serde_json::from_str(out.trim()).unwrap_or_default()
+    serde_json::from_str(probe_output.trim()).unwrap_or_default()
 }
 
 pub fn runtime_dir(app: &AppHandle) -> PathBuf {

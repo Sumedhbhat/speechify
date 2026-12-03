@@ -79,7 +79,7 @@ pub struct Transcript {
 type Answer = (String, Vec<Heard>, Instant, Duration);
 
 #[derive(Debug)]
-struct Flight {
+struct PendingRecognition {
     job: Job<Answer>,
     cut: usize,
     speech_ms: u64,
@@ -88,24 +88,24 @@ struct Flight {
 #[derive(Debug, Default)]
 pub struct Live {
     cuts: Cuts,
-    done: usize,
-    looked: usize,
+    consumed_samples: usize,
+    last_pause_check_samples: usize,
     pieces: Vec<String>,
     speech_ms: u64,
     heard: Vec<Heard>,
-    spoke: bool,
-    taken: usize,
+    detected_speech: bool,
+    recognized_piece_count: usize,
     /// The recogniser has no voice detector, so nothing ends early.
-    blind: bool,
-    cost_ms: u64,
+    no_voice_detector: bool,
+    last_recognition_ms: u64,
     /// The piece being recognised elsewhere, if any. Dropping it, as a
     /// cancel does, tells the recogniser to stop.
-    flight: Option<Flight>,
+    pending_recognition: Option<PendingRecognition>,
     stream: Option<Stream>,
     spans: Vec<Timed>,
 }
 
-type Fed = (Streamed, u64, Instant, Duration);
+type StreamResult = (Streamed, u64, Instant, Duration);
 
 #[derive(Debug, Default)]
 struct Stream {
@@ -117,7 +117,7 @@ struct Stream {
     broken: bool,
     settled: String,
     handed: usize,
-    feeding: Option<(Job<Fed>, usize)>,
+    feeding: Option<(Job<StreamResult>, usize)>,
 }
 
 impl Live {
@@ -128,35 +128,35 @@ impl Live {
         }
     }
 
-    /// A recording for a recogniser that took `cost_ms` for its last piece.
+    /// A recording for a recogniser that took `last_recognition_ms` for its last piece.
     /// A piece is never shorter than twice that, so recognising early can
     /// never fall behind the speaker: on a slow machine (Whisper without a
     /// graphics card spends half a minute on any piece) a short dictation is
     /// recognised in one go at the end, as before.
-    pub fn costing(cost_ms: u64) -> Live {
+    pub fn with_previous_recognition_time(last_recognition_ms: u64) -> Live {
         Live {
-            cost_ms,
+            last_recognition_ms,
             ..Live::default()
         }
     }
 
     /// How long the last piece with speech took to recognise. A piece of
     /// silence is not recognised and leaves this as it was.
-    pub fn cost_ms(&self) -> u64 {
-        self.cost_ms
+    pub fn last_recognition_ms(&self) -> u64 {
+        self.last_recognition_ms
     }
 
     /// Samples at the start of the recording already recognised. The next
     /// call to `advance` wants the recording from here on.
-    pub fn done(&self) -> usize {
-        self.done
+    pub fn consumed_samples(&self) -> usize {
+        self.consumed_samples
     }
 
     /// Whether `advance` can do anything: false once the recogniser turned
     /// out to have no voice detector, or a stream was given up, so the
     /// caller need not fetch audio.
     pub fn listening(&self) -> bool {
-        !self.blind && !self.stream.as_ref().is_some_and(|stream| stream.broken)
+        !self.no_voice_detector && !self.stream.as_ref().is_some_and(|stream| stream.broken)
     }
 
     pub fn pieces(&self) -> &[String] {
@@ -192,7 +192,7 @@ impl Live {
     }
 
     /// Recognises the finished part of what has been recorded so far, if a
-    /// pause ends it. `pending` is the recording from `done()` on. Returns
+    /// pause ends it. `pending` is the recording from `consumed_samples()` on. Returns
     /// whether a piece was recognised. On an error nothing is lost: the same
     /// audio is tried again later, at the latest when the recording ends.
     ///
@@ -200,25 +200,29 @@ impl Live {
     /// thread of its own and this returns at once; a later call collects
     /// the words and returns true then.
     pub fn advance(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer, hint: &Hint) -> Result<bool> {
-        if self.stream.is_none() && self.done == 0 && recognizer.streams() {
+        if self.stream.is_none() && self.consumed_samples == 0 && recognizer.streams() {
             self.stream = Some(Stream::default());
         }
         if self.stream.is_some() {
-            return self.flow(pending, recognizer, hint);
+            return self.feed_stream_if_ready(pending, recognizer, hint);
         }
-        if let Some(flight) = &self.flight {
-            let Some(answer) = flight.job.poll() else { return Ok(false) };
-            let Flight { cut, speech_ms, .. } = self.flight.take().expect("a piece in flight");
-            return self.land(cut, speech_ms, answer).map(|()| true);
+        if let Some(pending_recognition) = &self.pending_recognition {
+            let Some(answer) = pending_recognition.job.poll() else { return Ok(false) };
+            let PendingRecognition { cut, speech_ms, .. } = self.pending_recognition.take().expect("a piece in flight");
+            return self.record_piece_result(cut, speech_ms, answer).map(|()| true);
         }
-        let length = self.done + pending.len();
-        let shortest = self.cuts.min_piece.max(self.cost_ms as usize * 2 * MS);
+        let length = self.consumed_samples + pending.len();
+        let shortest = self.cuts.min_piece.max(self.last_recognition_ms as usize * 2 * MS);
         // A piece a cancelled recording left behind may still be finishing:
         // looking now would wait for it.
-        if self.blind || length < self.looked + self.cuts.look_every || pending.len() < shortest || recognizer.busy() {
+        if self.no_voice_detector
+            || length < self.last_pause_check_samples + self.cuts.look_every
+            || pending.len() < shortest
+            || recognizer.busy()
+        {
             return Ok(false);
         }
-        self.looked = length;
+        self.last_pause_check_samples = length;
         let scanning = Instant::now();
         let found = self.find_cut(pending, recognizer);
         let detail = Detail {
@@ -232,17 +236,17 @@ impl Live {
         if let Some(shared) = shared {
             let job = self.launch(shared, trimmed.samples, hint);
             let speech_ms = trimmed.speech_ms;
-            self.flight = Some(Flight { job, cut, speech_ms });
+            self.pending_recognition = Some(PendingRecognition { job, cut, speech_ms });
             return Ok(false);
         }
-        self.take(trimmed, recognizer, hint)?;
-        self.done += cut;
+        self.recognize_trimmed_audio(trimmed, recognizer, hint)?;
+        self.consumed_samples += cut;
         Ok(true)
     }
 
     /// Recognises what is left of `recording`, the whole of it, and returns
     /// the transcript, or `None` when there was no speech in it at all.
-    /// The recording is left behind, so `cost_ms` can still be read.
+    /// The recording is left behind, so `last_recognition_ms` can still be read.
     pub fn finish(
         &mut self,
         recording: &[f32],
@@ -252,24 +256,24 @@ impl Live {
         if self.stream.as_ref().is_some_and(|stream| stream.started) {
             return self.end_stream(recording, recognizer, hint);
         }
-        if let Some(Flight { job, cut, speech_ms }) = self.flight.take() {
+        if let Some(PendingRecognition { job, cut, speech_ms }) = self.pending_recognition.take() {
             // A piece that failed is simply recognised again with the rest.
-            let _ = self.land(cut, speech_ms, job.wait());
+            let _ = self.record_piece_result(cut, speech_ms, job.wait());
         }
-        let rest = &recording[self.done.min(recording.len())..];
+        let rest = &recording[self.consumed_samples.min(recording.len())..];
         let trimmed = self.isolate(recognizer, rest)?;
-        self.take(trimmed, recognizer, hint)?;
-        Ok(self.spoke.then(|| Transcript {
+        self.recognize_trimmed_audio(trimmed, recognizer, hint)?;
+        Ok(self.detected_speech.then(|| Transcript {
             raw: self.pieces.join(" "),
             speech_ms: self.speech_ms,
             heard: std::mem::take(&mut self.heard),
-            pieces: self.taken,
+            pieces: self.recognized_piece_count,
             parts: std::mem::take(&mut self.pieces),
             revised: false,
         }))
     }
 
-    fn flow(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer, hint: &Hint) -> Result<bool> {
+    fn feed_stream_if_ready(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer, hint: &Hint) -> Result<bool> {
         let stream = self.stream.as_mut().expect("a stream");
         if let Some((job, length)) = &stream.feeding {
             let Some(answer) = job.poll() else {
@@ -279,7 +283,7 @@ impl Live {
             // Lag is judged only once what the model has finished is counted.
             let length = *length;
             stream.feeding = None;
-            let settled = self.fed(length, answer);
+            let settled = self.record_stream_result(length, answer);
             let stream = self.stream.as_mut().expect("a stream");
             stream.keep_up(pending.len().saturating_sub(length));
             return settled;
@@ -313,7 +317,7 @@ impl Live {
                 let stop = std::sync::atomic::AtomicBool::new(false);
                 let answer = if begin { recognizer.stream_start(hint, &stop) } else { Ok(()) }
                     .and_then(|()| feed(recognizer, pending, &stop));
-                self.fed(length, answer)
+                self.record_stream_result(length, answer)
             }
         }
     }
@@ -321,7 +325,7 @@ impl Live {
     /// Takes in what the model made of `length` more samples, and hands out
     /// any sentences it has settled. On an error the stream is given up,
     /// and the whole recording is recognised when it ends.
-    fn fed(&mut self, length: usize, answer: Result<Fed>) -> Result<bool> {
+    fn record_stream_result(&mut self, length: usize, answer: Result<StreamResult>) -> Result<bool> {
         let (streamed, speech_ms, start, took) = match answer {
             Ok(answer) => answer,
             Err(error) => {
@@ -335,7 +339,7 @@ impl Live {
         };
         self.mark(Stage::Feed, start, took, detail);
         let stream = self.stream.as_mut().expect("a stream");
-        self.done += length;
+        self.consumed_samples += length;
         self.speech_ms += speech_ms;
         stream.answered = true;
         stream.settled = streamed.settled;
@@ -359,15 +363,15 @@ impl Live {
         let mut stream = self.stream.take().expect("a stream");
         let finished = stream.feeding.as_ref().and_then(|(job, _)| job.poll());
         if finished.is_none() {
-            stream.keep_up(recording.len().saturating_sub(self.done));
+            stream.keep_up(recording.len().saturating_sub(self.consumed_samples));
         }
         if let Some((job, length)) = stream.feeding.take() {
             self.stream = Some(stream);
-            let _ = self.fed(length, finished.unwrap_or_else(|| job.wait()));
+            let _ = self.record_stream_result(length, finished.unwrap_or_else(|| job.wait()));
             stream = self.stream.take().expect("a stream");
-            stream.keep_up(recording.len().saturating_sub(self.done));
+            stream.keep_up(recording.len().saturating_sub(self.consumed_samples));
         }
-        let rest = &recording[self.done.min(recording.len())..];
+        let rest = &recording[self.consumed_samples.min(recording.len())..];
         let ended = if stream.broken {
             Err(String::new())
         } else {
@@ -387,11 +391,11 @@ impl Live {
         let Ok(ended) = ended else {
             let handed = !self.pieces.is_empty();
             let spans = self.take_spans();
-            *self = Live::costing(self.cost_ms);
+            *self = Live::with_previous_recognition_time(self.last_recognition_ms);
             self.spans = spans;
             let trimmed = self.isolate(recognizer, recording)?;
-            self.take(trimmed, recognizer, hint)?;
-            return Ok(self.spoke.then(|| Transcript {
+            self.recognize_trimmed_audio(trimmed, recognizer, hint)?;
+            return Ok(self.detected_speech.then(|| Transcript {
                 raw: self.pieces.join(" "),
                 speech_ms: self.speech_ms,
                 heard: std::mem::take(&mut self.heard),
@@ -400,7 +404,7 @@ impl Live {
                 revised: handed,
             }));
         };
-        self.done = recording.len();
+        self.consumed_samples = recording.len();
         let raw = strip_tags(ended.full.trim());
         if self.speech_ms == 0 && raw.is_empty() {
             return Ok(None);
@@ -435,7 +439,7 @@ impl Live {
     fn find_cut(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer) -> Result<Option<usize>> {
         let Some(loud) = audio::normalize(pending) else { return Ok(None) };
         let Some(found) = recognizer.detect(&loud, audio::DETECTION.threshold) else {
-            self.blind = true;
+            self.no_voice_detector = true;
             return Ok(None);
         };
         let regions = found?;
@@ -447,7 +451,7 @@ impl Live {
             gaps.push(last.end..pending.len());
         }
         let middle = |gap: &Range<usize>| gap.start + gap.len() / 2;
-        let shortest = cuts.min_piece.max(self.cost_ms as usize * 2 * MS);
+        let shortest = cuts.min_piece.max(self.last_recognition_ms as usize * 2 * MS);
         let usable = |gap: &&Range<usize>| middle(gap) >= shortest;
         if let Some(gap) = gaps.iter().filter(|gap| gap.len() >= cuts.pause).rfind(usable) {
             return Ok(Some(middle(gap)));
@@ -461,7 +465,12 @@ impl Live {
         Ok(None)
     }
 
-    fn take(&mut self, trimmed: Trimmed, recognizer: &mut dyn Recognizer, hint: &Hint) -> Result<()> {
+    fn recognize_trimmed_audio(
+        &mut self,
+        trimmed: Trimmed,
+        recognizer: &mut dyn Recognizer,
+        hint: &Hint,
+    ) -> Result<()> {
         if trimmed.samples.is_empty() {
             return Ok(());
         }
@@ -496,10 +505,10 @@ impl Live {
 
     /// Takes in a piece recognised elsewhere. On an error nothing moves on,
     /// so the piece is tried again.
-    fn land(&mut self, cut: usize, speech_ms: u64, answer: Result<Answer>) -> Result<()> {
+    fn record_piece_result(&mut self, cut: usize, speech_ms: u64, answer: Result<Answer>) -> Result<()> {
         let (raw, heard, start, took) = answer?;
         self.record(&raw, heard, speech_ms, start, took);
-        self.done += cut;
+        self.consumed_samples += cut;
         Ok(())
     }
 
@@ -511,9 +520,9 @@ impl Live {
             ..Detail::default()
         };
         self.mark(Stage::Piece, start, took, detail);
-        self.cost_ms = took.as_millis() as u64;
-        self.spoke = true;
-        self.taken += 1;
+        self.last_recognition_ms = took.as_millis() as u64;
+        self.detected_speech = true;
+        self.recognized_piece_count += 1;
         self.speech_ms += speech_ms;
         if !raw.is_empty() && !is_phantom(&raw, speech_ms) {
             self.heard.extend(heard);
@@ -531,7 +540,7 @@ impl Stream {
     }
 }
 
-fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic::AtomicBool) -> Result<Fed> {
+fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic::AtomicBool) -> Result<StreamResult> {
     let started = Instant::now();
     let speech = match audio::normalize(audio) {
         None => 0,

@@ -19,7 +19,7 @@ const moonBin = path.join(
 
 function moon(args, input) {
   const { SPEECHIFY_REQUIRE_NATIVE, ...rest } = env;
-  const out = execFileSync(moonBin, args, {
+  const commandOutput = execFileSync(moonBin, args, {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     shell: process.platform === "win32",
@@ -27,7 +27,7 @@ function moon(args, input) {
     input,
     env: { ...rest, MOON_COLOR: "false" },
   });
-  return JSON.parse(out.slice(out.indexOf("{")));
+  return JSON.parse(commandOutput.slice(commandOutput.indexOf("{")));
 }
 
 function commitExists(sha) {
@@ -127,12 +127,12 @@ function changedFiles(base) {
   const files = new Set();
   for (const range of [[base, "HEAD"], [`${base}...HEAD`]]) {
     try {
-      const out = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", ...range], {
+      const commandOutput = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", ...range], {
         encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,
         stdio: ["ignore", "pipe", "ignore"],
       });
-      for (const file of out.split("\0")) if (file) files.add(file);
+      for (const file of commandOutput.split("\0")) if (file) files.add(file);
     } catch {
       return null;
     }
@@ -192,7 +192,7 @@ function skipped(fallback) {
   return `\`Cargo.toml\` changed only pins that \`${GATE_PROJECT}\` and its dependencies do not use: ${names}`;
 }
 
-function why(state) {
+function gateReason(state) {
   const files = [...(state.files ?? [])].sort();
   const shown = files.slice(0, 3).map((f) => `\`${f}\``);
   if (files.length > 3) shown.push(`and ${files.length - 3} more`);
@@ -211,7 +211,7 @@ let measure = false;
 let measureWhy = "measured only on pull requests and on main";
 if (prBase) {
   measure = "perf:measure" in tasks;
-  measureWhy = measure ? why(tasks["perf:measure"]) : skipped("nothing it measures changed");
+  measureWhy = measure ? gateReason(tasks["perf:measure"]) : skipped("nothing it measures changed");
 } else if (event === "pull_request") {
   measure = true;
   measureWhy = "the base commit is not in this clone";
@@ -221,7 +221,7 @@ if (prBase) {
     const since = affectedTasks(last.sha);
     measure = "perf:measure" in since;
     measureWhy = measure
-      ? why(since["perf:measure"])
+      ? gateReason(since["perf:measure"])
       : skipped(
           `nothing it measures changed since \`${last.sha.slice(0, 10)}\`, measured for ${last.tag}`,
         );
@@ -245,7 +245,7 @@ for (const [key, value] of Object.entries(outputs)) {
   appendFileSync(env.GITHUB_OUTPUT ?? "/dev/stdout", `${key}=${value}\n`);
 }
 
-const rows = ids.map((id) => `| \`${id}\` | ${why(tasks[id])} |`);
+const rows = ids.map((id) => `| \`${id}\` | ${gateReason(tasks[id])} |`);
 const summary = [
   `### What this run checks`,
   ``,

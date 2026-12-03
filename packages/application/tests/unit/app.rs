@@ -342,8 +342,8 @@ fn the_first_recording_goes_by_the_last_saved_dictation() {
         },
         store,
     );
-    assert_eq!(fresh.piece_cost_ms, 30_000);
-    assert_eq!(std::mem::take(&mut app.piece_cost_ms), 0);
+    assert_eq!(fresh.last_piece_recognition_ms, 30_000);
+    assert_eq!(std::mem::take(&mut app.last_piece_recognition_ms), 0);
     let mut speech = speechify_core::settings::Settings::default().speech;
     assert!(same_recogniser("parakeet-unified-en-0.6b-Q8_0", &speech));
     // Dictations from models older versions offered say nothing.
@@ -359,7 +359,7 @@ fn a_slow_recogniser_makes_the_next_recordings_pieces_longer() {
     let mut app = app(&["slow", "next"]);
     app.engines.asr.detects = true;
     dictate(&mut app);
-    app.piece_cost_ms = app.piece_cost_ms.max(30_000);
+    app.last_piece_recognition_ms = app.last_piece_recognition_ms.max(30_000);
     app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 5000;
@@ -368,12 +368,12 @@ fn a_slow_recogniser_makes_the_next_recordings_pieces_longer() {
     app.platform.now += 2000;
     app.handle(Event::Up(Bind::PushToTalk));
     assert_eq!(app.engines.asr.heard.len(), 2);
-    assert!(app.piece_cost_ms < 30_000);
-    app.piece_cost_ms = 30_000;
+    assert!(app.last_piece_recognition_ms < 30_000);
+    app.last_piece_recognition_ms = 30_000;
     set(&mut app, |s| s.speech.device = "cpu".into());
     app.engines.asr.answers = vec![Ok("faster".into())];
     app.handle(Event::Down(Bind::PushToTalk));
-    assert_eq!(app.piece_cost_ms, 0);
+    assert_eq!(app.last_piece_recognition_ms, 0);
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn a_modifier_only_press_chimes_as_soon_as_it_settles() {
     let mut app = app(&[]);
     set(&mut app, |s| s.mute_while_dictating = true);
     app.platform.now += 1000;
-    app.handle_ago(Event::Down(Bind::PushToTalk), crate::hotkey::SETTLE_MS);
+    app.handle_with_input_age(Event::Down(Bind::PushToTalk), crate::hotkey::SETTLE_MS);
     assert_eq!(app.platform.log, vec!["start:", "mute:true", "chime:Start"]);
     assert_eq!(
         app.platform.bars,
@@ -457,9 +457,9 @@ fn a_tap_is_timed_from_its_keys_not_from_when_it_was_handled() {
     let mut app = app(&[]);
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 700;
-    app.handle_ago(Event::Up(Bind::PushToTalk), 600);
+    app.handle_with_input_age(Event::Up(Bind::PushToTalk), 600);
     assert_eq!(app.platform.log, vec!["start:"]);
-    app.handle_ago(Event::Down(Bind::PushToTalk), 450);
+    app.handle_with_input_age(Event::Down(Bind::PushToTalk), 450);
     assert_eq!(app.platform.log, vec!["start:", "chime:Start"]);
 }
 
@@ -1007,11 +1007,11 @@ fn retrying_a_silent_recording_keeps_what_is_known_of_the_recognisers_speed() {
     app.platform.audio = vec![0.0; 32_000];
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 2000;
-    app.piece_cost_ms = 5000;
+    app.last_piece_recognition_ms = 5000;
     app.handle(Event::BarCancel);
     app.handle(Event::Undo);
     assert!(app.engines.asr.heard.is_empty());
-    assert_eq!(app.piece_cost_ms, 5000);
+    assert_eq!(app.last_piece_recognition_ms, 5000);
 }
 
 #[test]

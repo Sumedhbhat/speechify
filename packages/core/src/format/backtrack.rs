@@ -110,7 +110,7 @@ fn class(word: &str) -> Option<u8> {
 }
 
 pub fn apply(text: &str, edits: &mut Edits) -> String {
-    let mut out = Vec::new();
+    let mut corrected_words = Vec::new();
     for line in text.split('\n') {
         let mut words: Vec<String> = line.split(' ').map(str::to_string).collect();
         let mut from = 0;
@@ -124,9 +124,9 @@ pub fn apply(text: &str, edits: &mut Edits) -> String {
                 None => from = at + len,
             }
         }
-        out.push(words.join(" "));
+        corrected_words.push(words.join(" "));
     }
-    super::tidy::tidy(&out.join("\n"))
+    super::tidy::tidy(&corrected_words.join("\n"))
 }
 
 fn find(words: &[String], from: usize) -> Option<(usize, usize, Kind)> {

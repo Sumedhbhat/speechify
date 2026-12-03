@@ -42,7 +42,7 @@ function items(): Dictation[] {
 async function setup(list: Dictation[] = items()) {
   ctx.api.history.mockResolvedValue(list);
   const page = createHomePage(ctx.deps);
-  document.body.append(page.el);
+  document.body.append(page.element);
   await page.show();
   await settle();
   return page;

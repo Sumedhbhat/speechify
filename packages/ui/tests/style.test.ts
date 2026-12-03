@@ -6,7 +6,7 @@ let ctx: ReturnType<typeof makeDeps>;
 
 async function setup() {
   const page = createStylePage(ctx.deps);
-  document.body.append(page.el);
+  document.body.append(page.element);
   await page.show();
   await settle();
 }

@@ -47,23 +47,23 @@ pub fn apply_replacements(text: &str, replacements: &[Replacement]) -> (String, 
     }
     // Stable sorting preserves longest-rule priority at the same position.
     candidates.sort_by_key(|(found, _)| found.start());
-    let mut out = String::with_capacity(text.len());
+    let mut replaced_text = String::with_capacity(text.len());
     let mut fired = Vec::new();
     let mut last = 0;
     for (found, index) in candidates {
         if found.start() < last {
             continue;
         }
-        out.push_str(&text[last..found.start()]);
-        out.push_str(&replacements[index].to);
+        replaced_text.push_str(&text[last..found.start()]);
+        replaced_text.push_str(&replacements[index].to);
         last = found.end();
         if !fired.contains(&index) {
             fired.push(index);
         }
     }
-    out.push_str(&text[last..]);
+    replaced_text.push_str(&text[last..]);
     fired.sort_unstable();
-    (out, fired)
+    (replaced_text, fired)
 }
 
 fn contraction(rest: &str) -> bool {

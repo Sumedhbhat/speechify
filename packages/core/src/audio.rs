@@ -204,24 +204,24 @@ fn loudness(samples: &[f32]) -> Option<(std::ops::Range<usize>, u64, f32)> {
 }
 
 pub fn encode_wav(samples: &[f32]) -> Vec<u8> {
-    let data = samples.len() as u32 * 2;
-    let mut out = Vec::with_capacity(44 + data as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data.to_le_bytes());
+    let pcm_byte_count = samples.len() as u32 * 2;
+    let mut wav = Vec::with_capacity(44 + pcm_byte_count as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + pcm_byte_count).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&RATE.to_le_bytes());
+    wav.extend_from_slice(&(RATE * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&pcm_byte_count.to_le_bytes());
     for sample in samples {
-        out.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+        wav.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
     }
-    out
+    wav
 }
 
 pub fn decode_wav(bytes: &[u8]) -> Result<Vec<f32>> {
@@ -273,16 +273,16 @@ pub fn chime(kind: Chime, rate: u32) -> Vec<f32> {
         Chime::Error => [311.13, 233.08],
     };
     let per_note = (rate as f32 * 0.07) as usize;
-    let mut out = Vec::with_capacity(per_note * 2);
+    let mut samples = Vec::with_capacity(per_note * 2);
     for frequency in notes {
         for i in 0..per_note {
-            let t = i as f32 / rate as f32;
+            let elapsed_seconds = i as f32 / rate as f32;
             // Fast attack, smooth decay: a soft "tick" rather than a beep.
             let envelope = (i as f32 / 60.0).min(1.0) * (1.0 - i as f32 / per_note as f32).powi(2);
-            out.push((t * frequency * std::f32::consts::TAU).sin() * envelope * 0.25);
+            samples.push((elapsed_seconds * frequency * std::f32::consts::TAU).sin() * envelope * 0.25);
         }
     }
-    out
+    samples
 }
 
 #[cfg(any(test, feature = "fakes"))]

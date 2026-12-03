@@ -206,24 +206,24 @@ fn prepare(raw: &str, to: &Destination, (circuit, now_ms): (&RewriteCircuit, u64
         Part::Block { before, said, last } => (before, said, last),
     };
     let whole = part == Part::Whole;
-    let mut out = Composed::default();
+    let mut composed = Composed::default();
     let mut heard = raw.trim().to_string();
     if last && settings.press_enter && PRESS_ENTER.is_match(&heard) {
         heard = PRESS_ENTER.replace(&heard, "").trim().to_string();
-        out.press_enter = true;
+        composed.press_enter = true;
     }
     if heard.is_empty() {
         // "Press enter" alone still presses Enter.
-        return Err(out.press_enter.then_some(out));
+        return Err(composed.press_enter.then_some(composed));
     }
     let rules = store.replacement_rules();
     if settings.rewrite.level == Cleanup::None {
         // Raw mode still honours the user's own dictionary and snippets.
         let (text, fired) = format::apply_replacements(&heard, &rules.replacements);
-        hits(&mut out, to, &rules, &fired, whole);
-        out.fixes = fired.len() as u32;
-        out.text = text;
-        return Err(Some(out));
+        hits(&mut composed, to, &rules, &fired, whole);
+        composed.fixes = fired.len() as u32;
+        composed.text = text;
+        return Err(Some(composed));
     }
     let spoken = heard.split_whitespace().count() + said;
     let mut restarts = Edits::default();
@@ -236,11 +236,11 @@ fn prepare(raw: &str, to: &Destination, (circuit, now_ms): (&RewriteCircuit, u64
     let long_enough = spoken >= settings.rewrite.min_words;
     if settings.rewrite.enabled && long_enough && rewriter.is_some() {
         if circuit.cooling(now_ms) {
-            out.text = by_rules.text;
-            out.fixes = by_rules.edits.total();
-            out.fallback = Some("Language model temporarily skipped after repeated rewrite failures".into());
-            hits(&mut out, to, &rules, &by_rules.fired, whole);
-            return Err((!out.text.is_empty() || out.press_enter).then_some(out));
+            composed.text = by_rules.text;
+            composed.fixes = by_rules.edits.total();
+            composed.fallback = Some("Language model temporarily skipped after repeated rewrite failures".into());
+            hits(&mut composed, to, &rules, &by_rules.fired, whole);
+            return Err((!composed.text.is_empty() || composed.press_enter).then_some(composed));
         }
         let vocabulary = store.vocabulary();
         let examples = store.examples(category, 3);
@@ -257,7 +257,7 @@ fn prepare(raw: &str, to: &Destination, (circuit, now_ms): (&RewriteCircuit, u64
         };
         let (system, user) = cleanup_prompt(&heard, &brief);
         return Ok(Asking {
-            out,
+            out: composed,
             heard,
             whole,
             before: before.to_string(),
@@ -267,10 +267,10 @@ fn prepare(raw: &str, to: &Destination, (circuit, now_ms): (&RewriteCircuit, u64
             user,
         });
     }
-    hits(&mut out, to, &rules, &by_rules.fired, whole);
-    out.fixes = by_rules.edits.total();
-    out.text = by_rules.text;
-    Err((!out.text.is_empty() || out.press_enter).then_some(out))
+    hits(&mut composed, to, &rules, &by_rules.fired, whole);
+    composed.fixes = by_rules.edits.total();
+    composed.text = by_rules.text;
+    Err((!composed.text.is_empty() || composed.press_enter).then_some(composed))
 }
 
 fn conclude(
@@ -367,7 +367,7 @@ fn finish_blocks(
             last: true,
         },
     );
-    let mut out = last.clone().unwrap_or_default();
+    let mut composed = last.clone().unwrap_or_default();
     let all: Vec<(&str, &Composed)> = blocks
         .iter()
         .map(|(raw, block)| (raw.as_str(), block))
@@ -376,16 +376,19 @@ fn finish_blocks(
     let joined = join_blocks(all.iter().map(|(raw, block)| (*raw, block.text.as_str())), literal);
     let fired: Vec<(bool, i64)> = all.iter().flat_map(|(_, block)| block.fired.iter().copied()).collect();
     let _ = to.store.record_origin_hits(&fired);
-    out.fired.clear();
-    out.text = if to.category.literal() {
+    composed.fired.clear();
+    composed.text = if to.category.literal() {
         joined
     } else {
         format::apply_style(&joined, to.category.style(&to.settings.styles))
     };
-    out.rewritten = all.iter().any(|(_, block)| block.rewritten);
-    out.fixes = all.iter().map(|(_, block)| block.fixes).sum();
-    out.fallback = all.iter().rev().find_map(|(_, block)| block.fallback.clone());
-    ((!out.text.is_empty() || out.press_enter).then_some(out), asked)
+    composed.rewritten = all.iter().any(|(_, block)| block.rewritten);
+    composed.fixes = all.iter().map(|(_, block)| block.fixes).sum();
+    composed.fallback = all.iter().rev().find_map(|(_, block)| block.fallback.clone());
+    (
+        (!composed.text.is_empty() || composed.press_enter).then_some(composed),
+        asked,
+    )
 }
 
 pub fn run(
@@ -516,7 +519,7 @@ impl Draft {
         if let Some(cleaning) = &self.cleaning {
             let Some(answer) = cleaning.job.poll() else { return false };
             let cleaning = self.cleaning.take().expect("a block being cleaned up");
-            self.land(cleaning.block, answer, to, (&mut *circuit, now_ms));
+            self.record_cleanup_result(cleaning.block, answer, to, (&mut *circuit, now_ms));
             landed = true;
         }
         let rewrite = &to.settings.rewrite;
@@ -582,11 +585,11 @@ impl Draft {
 
     fn settle(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
         if let Some(Cleaning { job, block }) = self.cleaning.take() {
-            self.land(block, job.wait(), to, circuit);
+            self.record_cleanup_result(block, job.wait(), to, circuit);
         }
     }
 
-    fn land(
+    fn record_cleanup_result(
         &mut self,
         block: Waiting,
         answer: Result<Answered>,
@@ -608,16 +611,16 @@ impl Draft {
 /// those words literally, so `literal` joins with spaces.
 fn join_blocks<'a>(blocks: impl Iterator<Item = (&'a str, &'a str)>, literal: bool) -> String {
     static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+\.|-) ").unwrap());
-    let mut out = String::new();
+    let mut joined = String::new();
     for (raw, block) in blocks.filter(|(_, block)| !block.is_empty()) {
-        if !out.is_empty() {
-            let previous = out.lines().last().unwrap_or_default();
+        if !joined.is_empty() {
+            let previous = joined.lines().last().unwrap_or_default();
             let spoken = if literal { None } else { format::leading_break(raw) };
-            out.push_str(spoken.unwrap_or(if ITEM.is_match(block) || ITEM.is_match(previous) { "\n" } else { " " }));
+            joined.push_str(spoken.unwrap_or(if ITEM.is_match(block) || ITEM.is_match(previous) { "\n" } else { " " }));
         }
-        out.push_str(block);
+        joined.push_str(block);
     }
-    out
+    joined
 }
 
 /// Finishes a dictation whose start `draft` may already have recognised,

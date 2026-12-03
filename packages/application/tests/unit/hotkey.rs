@@ -345,7 +345,7 @@ fn parses_a_double_tap() {
         Shortcut::parse("Z x2").unwrap_err(),
         "A shortcut needs Ctrl, Alt, Shift or the Windows/Command key"
     );
-    assert!(Bind::HandsFree.unsure(&double_right_shift()));
+    assert!(Bind::HandsFree.is_modifier_only(&double_right_shift()));
 }
 
 #[test]
@@ -477,12 +477,12 @@ fn holding_off_forgets_a_first_tap() {
 }
 
 #[test]
-fn unsure_means_modifiers_only() {
+fn modifier_only_detection_uses_the_configured_chord() {
     let hotkeys = right_shift();
-    assert!(Bind::PushToTalk.unsure(&hotkeys));
-    assert!(Bind::Command.unsure(&hotkeys));
-    assert!(!Bind::HandsFree.unsure(&hotkeys));
-    assert!(!Bind::PasteLast.unsure(&hotkeys));
-    assert!(!Bind::Cancel.unsure(&hotkeys));
-    assert!(!Bind::CopyLast.unsure(&hotkeys));
+    assert!(Bind::PushToTalk.is_modifier_only(&hotkeys));
+    assert!(Bind::Command.is_modifier_only(&hotkeys));
+    assert!(!Bind::HandsFree.is_modifier_only(&hotkeys));
+    assert!(!Bind::PasteLast.is_modifier_only(&hotkeys));
+    assert!(!Bind::Cancel.is_modifier_only(&hotkeys));
+    assert!(!Bind::CopyLast.is_modifier_only(&hotkeys));
 }

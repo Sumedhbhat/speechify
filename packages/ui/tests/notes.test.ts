@@ -8,7 +8,7 @@ let page: Page;
 
 async function setup() {
   page = createNotesPage(ctx.deps);
-  document.body.append(page.el);
+  document.body.append(page.element);
   await page.show();
 }
 

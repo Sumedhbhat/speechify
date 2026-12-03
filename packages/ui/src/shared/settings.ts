@@ -33,12 +33,12 @@ export function createSettingsStore(
   };
 
   const save = async (change: (settings: Settings) => void) => {
-    let next: Settings;
+    let updatedSettings: Settings;
     try {
-      next = JSON.parse(JSON.stringify(await load())) as Settings;
-      change(next);
-      await api.saveSettings(next);
-      loaded = Promise.resolve(next);
+      updatedSettings = JSON.parse(JSON.stringify(await load())) as Settings;
+      change(updatedSettings);
+      await api.saveSettings(updatedSettings);
+      loaded = Promise.resolve(updatedSettings);
     } catch (error) {
       const message = errorText(error);
       onError(message);
@@ -48,7 +48,7 @@ export function createSettingsStore(
     // the control look as if the save was rejected.
     for (const listener of listeners) {
       try {
-        listener(next);
+        listener(updatedSettings);
       } catch (error) {
         console.error(error);
       }

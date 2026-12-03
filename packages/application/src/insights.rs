@@ -56,21 +56,24 @@ pub struct Insights {
     pub reviewed: u32,
 }
 
-fn local_day(d: &Dictation) -> i64 {
-    (d.created_at + d.offset_min as i64 * 60).div_euclid(86_400)
+fn local_day(dictation: &Dictation) -> i64 {
+    (dictation.created_at + dictation.offset_min as i64 * 60).div_euclid(86_400)
 }
 
 /// Days since the epoch to a calendar date (Howard Hinnant's algorithm).
 fn date(day: i64) -> String {
-    let z = day + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}")
+    let shifted_day = day + 719_468;
+    let era = shifted_day.div_euclid(146_097);
+    let day_of_era = shifted_day.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_based_month = (5 * day_of_year + 2) / 153;
+    let (day_of_month, month) = (
+        day_of_year - (153 * march_based_month + 2) / 5 + 1,
+        if march_based_month < 10 { march_based_month + 3 } else { march_based_month - 9 },
+    );
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day_of_month:02}")
 }
 
 fn band(words: u32) -> u8 {
@@ -107,63 +110,69 @@ fn percentile(sorted: &[u32], fraction: f64) -> u32 {
 
 pub(crate) fn compute(dictations: &[Dictation], clock: Clock) -> Insights {
     let today = (clock.now + clock.offset_min as i64 * 60).div_euclid(86_400);
-    let useful: Vec<&Dictation> = dictations
+    let delivered_dictations: Vec<&Dictation> = dictations
         .iter()
-        .filter(|d| matches!(d.outcome, Outcome::Pasted | Outcome::Copied) && d.words > 0)
+        .filter(|dictation| matches!(dictation.outcome, Outcome::Pasted | Outcome::Copied) && dictation.words > 0)
         .collect();
-    let mut out = Insights {
+    let mut insights = Insights {
         hours: vec![0; 24],
         weekdays: vec![0; 7],
         ..Insights::default()
     };
-    let mut per_day: BTreeMap<i64, u32> = BTreeMap::new();
+    let mut words_by_day: BTreeMap<i64, u32> = BTreeMap::new();
     let (mut apps, mut categories) = (BTreeMap::new(), BTreeMap::new());
     let (mut speech_ms, mut timed_words, mut saved, mut rewritten) = (0u64, 0u64, 0f64, 0u32);
     let mut latencies: Vec<u32> = Vec::new();
-    for d in &useful {
-        let day = local_day(d);
-        out.words += d.words;
-        out.fixes += d.fixes;
-        *per_day.entry(day).or_default() += d.words;
-        if d.speech_ms > 0 {
-            speech_ms += d.speech_ms as u64;
-            timed_words += if d.command { d.raw.split_whitespace().count() as u64 } else { d.words as u64 };
+    for dictation in &delivered_dictations {
+        let day = local_day(dictation);
+        insights.words += dictation.words;
+        insights.fixes += dictation.fixes;
+        *words_by_day.entry(day).or_default() += dictation.words;
+        if dictation.speech_ms > 0 {
+            speech_ms += dictation.speech_ms as u64;
+            timed_words += if dictation.command {
+                dictation.raw.split_whitespace().count() as u64
+            } else {
+                dictation.words as u64
+            };
         }
-        saved += d.words as f64 / TYPING_WPM - d.duration_ms as f64 / 60_000.0;
-        rewritten += u32::from(d.rewritten);
-        latencies.push(d.total_ms);
-        let local_seconds = (d.created_at + d.offset_min as i64 * 60).rem_euclid(86_400);
-        out.hours[(local_seconds / 3600) as usize] += d.words;
+        saved += dictation.words as f64 / TYPING_WPM - dictation.duration_ms as f64 / 60_000.0;
+        rewritten += u32::from(dictation.rewritten);
+        latencies.push(dictation.total_ms);
+        let local_seconds = (dictation.created_at + dictation.offset_min as i64 * 60).rem_euclid(86_400);
+        insights.hours[(local_seconds / 3600) as usize] += dictation.words;
         // 1 January 1970 was a Thursday.
-        out.weekdays[(day + 3).rem_euclid(7) as usize] += d.words;
-        let app = if d.app.is_empty() { "Unknown".to_string() } else { d.app.clone() };
+        insights.weekdays[(day + 3).rem_euclid(7) as usize] += dictation.words;
+        let app = if dictation.app.is_empty() { "Unknown".to_string() } else { dictation.app.clone() };
         let entry: &mut (u32, u32) = apps.entry(app).or_default();
-        *entry = (entry.0 + d.words, entry.1 + 1);
-        let entry: &mut (u32, u32) = categories.entry(d.category.label().to_string()).or_default();
-        *entry = (entry.0 + d.words, entry.1 + 1);
+        *entry = (entry.0 + dictation.words, entry.1 + 1);
+        let entry: &mut (u32, u32) = categories.entry(dictation.category.label().to_string()).or_default();
+        *entry = (entry.0 + dictation.words, entry.1 + 1);
     }
-    out.dictations = useful.len() as u32;
-    out.minutes_spoken = speech_ms as f64 / 60_000.0;
-    out.wpm = if speech_ms > 0 { (timed_words as f64 / out.minutes_spoken).round() as u32 } else { 0 };
-    out.minutes_saved = saved.max(0.0).round() as u32;
-    out.today_words = per_day.get(&today).copied().unwrap_or(0);
-    out.week_words = (today - 6..=today).filter_map(|day| per_day.get(&day)).sum();
-    out.active_days = per_day.len() as u32;
-    let mut run = 0;
-    let mut previous = None;
-    for day in per_day.keys() {
-        run = if previous == Some(day - 1) { run + 1 } else { 1 };
-        out.longest_streak = out.longest_streak.max(run);
-        previous = Some(*day);
+    insights.dictations = delivered_dictations.len() as u32;
+    insights.minutes_spoken = speech_ms as f64 / 60_000.0;
+    insights.wpm = if speech_ms > 0 { (timed_words as f64 / insights.minutes_spoken).round() as u32 } else { 0 };
+    insights.minutes_saved = saved.max(0.0).round() as u32;
+    insights.today_words = words_by_day.get(&today).copied().unwrap_or(0);
+    insights.week_words = (today - 6..=today).filter_map(|day| words_by_day.get(&day)).sum();
+    insights.active_days = words_by_day.len() as u32;
+    let mut current_streak = 0;
+    let mut previous_day = None;
+    for day in words_by_day.keys() {
+        current_streak = if previous_day == Some(day - 1) { current_streak + 1 } else { 1 };
+        insights.longest_streak = insights.longest_streak.max(current_streak);
+        previous_day = Some(*day);
     }
     // Today not dictated yet does not break a streak that ran through yesterday.
-    let anchor = if per_day.contains_key(&today) { today } else { today - 1 };
-    out.streak = (0..).take_while(|back| per_day.contains_key(&(anchor - back))).count() as u32;
+    let anchor = if words_by_day.contains_key(&today) { today } else { today - 1 };
+    insights.streak = (0..)
+        .take_while(|back| words_by_day.contains_key(&(anchor - back)))
+        .count() as u32;
     // Start the calendar on a Monday so it draws as whole weeks.
     let first = today - (today + 3).rem_euclid(7) - (WEEKS - 1) * 7;
-    out.days = (first..=today)
+    insights.days = (first..=today)
         .map(|day| {
-            let words = per_day.get(&day).copied().unwrap_or(0);
+            let words = words_by_day.get(&day).copied().unwrap_or(0);
             Day {
                 date: date(day),
                 words,
@@ -171,17 +180,20 @@ pub(crate) fn compute(dictations: &[Dictation], clock: Clock) -> Insights {
             }
         })
         .collect();
-    out.apps = shares(apps, out.words, 12);
-    out.categories = shares(categories, out.words, 8);
+    insights.apps = shares(apps, insights.words, 12);
+    insights.categories = shares(categories, insights.words, 8);
     latencies.sort_unstable();
-    out.median_ms = percentile(&latencies, 0.5);
-    out.p95_ms = percentile(&latencies, 0.95);
-    out.rewritten_share = rewritten as f64 / useful.len().max(1) as f64;
-    let scores: Vec<f64> = dictations.iter().filter_map(|d| d.teacher_wer).collect();
-    out.reviewed = scores.len() as u32;
-    out.teacher_agreement =
+    insights.median_ms = percentile(&latencies, 0.5);
+    insights.p95_ms = percentile(&latencies, 0.95);
+    insights.rewritten_share = rewritten as f64 / delivered_dictations.len().max(1) as f64;
+    let scores: Vec<f64> = dictations
+        .iter()
+        .filter_map(|dictation| dictation.teacher_wer)
+        .collect();
+    insights.reviewed = scores.len() as u32;
+    insights.teacher_agreement =
         (!scores.is_empty()).then(|| (1.0 - scores.iter().sum::<f64>() / scores.len() as f64).clamp(0.0, 1.0));
-    out
+    insights
 }
 
 #[cfg(test)]

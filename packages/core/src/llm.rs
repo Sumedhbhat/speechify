@@ -41,13 +41,13 @@ impl Chat {
     }
 
     /// A base URL ending in /v1 speaks the OpenAI API; anything else is Ollama.
-    fn openai(&self) -> bool {
+    fn uses_openai_api(&self) -> bool {
         self.url.ends_with("/v1")
     }
 
     pub fn models(&self) -> Result<Vec<String>> {
         let (path, list, field) =
-            if self.openai() { ("/models", "data", "id") } else { ("/api/tags", "models", "name") };
+            if self.uses_openai_api() { ("/models", "data", "id") } else { ("/api/tags", "models", "name") };
         let answer = self.http.get_json(&format!("{}{path}", self.url), &self.key)?;
         let names = answer[list].as_array().map(|items| {
             items
@@ -61,7 +61,7 @@ impl Chat {
     /// Loads the model into memory so the first dictation is not slow.
     /// Only Ollama needs this; other servers keep their model loaded.
     pub fn warm(&self) -> Result<()> {
-        if self.openai() {
+        if self.uses_openai_api() {
             return Ok(());
         }
         self.http
@@ -94,7 +94,7 @@ impl Chat {
 
     fn ask(&self, system: &str, user: &str, think_off: bool) -> Result<(String, ModelTime)> {
         let messages = json!([{"role": "system", "content": system}, {"role": "user", "content": user}]);
-        if self.openai() {
+        if self.uses_openai_api() {
             let mut body = json!({"model": self.model, "messages": messages, "temperature": 0, "stream": false});
             if think_off {
                 // OpenAI-compatible servers hand these to the chat template; Qwen3's

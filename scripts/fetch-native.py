@@ -19,7 +19,7 @@ import urllib.request
 import zipfile
 
 VERSION = "0.4.1"
-BASE = "https://files.pythonhosted.org/packages"
+WHEEL_BASE_URL = "https://files.pythonhosted.org/packages"
 WHEELS = {
     ("Linux", "x86_64"): (
         "89/90/745a4c6bf068a4aec400e32f81f6607475ca4dde8810f6c5c91534201cfa/transcribe_cpp_native-0.4.1-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
@@ -54,9 +54,9 @@ DETECTOR = (
 )
 
 
-def fetch_detector(dest: pathlib.Path) -> bool:
+def fetch_detector(destination: pathlib.Path) -> bool:
     name, url, digest = DETECTOR
-    target = dest / name
+    target = destination / name
     if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
         return True
     print("Downloading the voice detector")
@@ -64,7 +64,7 @@ def fetch_detector(dest: pathlib.Path) -> bool:
     if hashlib.sha256(data).hexdigest() != digest:
         print("Checksum mismatch: refusing to save the voice detector", file=sys.stderr)
         return False
-    dest.mkdir(parents=True, exist_ok=True)
+    destination.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     return True
 
@@ -82,44 +82,44 @@ def installed(marker: pathlib.Path, digest: str) -> bool:
 
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parents[1]
-    dest = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "desktop" / "resources" / "native"
+    destination = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "desktop" / "resources" / "native"
     key = (platform.system(), platform.machine().lower())
     if key not in WHEELS:
         print(f"No prebuilt speech runtime for {key[0]} {key[1]}", file=sys.stderr)
         return 1
     path, digest = WHEELS[key]
-    marker = dest / "provenance.json"
+    marker = destination / "provenance.json"
     if installed(marker, digest):
-        print(f"Speech runtime {VERSION} already in {dest}")
-        return 0 if fetch_detector(dest) else 1
-    url = f"{BASE}/{path}"
+        print(f"Speech runtime {VERSION} already in {destination}")
+        return 0 if fetch_detector(destination) else 1
+    url = f"{WHEEL_BASE_URL}/{path}"
     print(f"Downloading speech runtime {VERSION} for {key[0]} {key[1]}")
     data = urllib.request.urlopen(url, timeout=120).read()
     if hashlib.sha256(data).hexdigest() != digest:
         print("Checksum mismatch: refusing to unpack the download", file=sys.stderr)
         return 1
-    dest.mkdir(parents=True, exist_ok=True)
+    destination.mkdir(parents=True, exist_ok=True)
     files = []
     with zipfile.ZipFile(io.BytesIO(data)) as wheel:
         for name in wheel.namelist():
             if name.endswith("/"):
                 continue
             if "/_native/" in name:
-                target = dest / name.split("/_native/", 1)[1]
+                target = destination / name.split("/_native/", 1)[1]
             elif "/licenses/" in name:
-                target = dest / "licenses" / name.split("/licenses/", 1)[1]
+                target = destination / "licenses" / name.split("/licenses/", 1)[1]
             else:
                 continue
             # Never write outside the destination, whatever the archive says.
-            if not target.resolve().is_relative_to(dest.resolve()):
-                print(f"Refusing to unpack {name}: it points outside {dest}", file=sys.stderr)
+            if not target.resolve().is_relative_to(destination.resolve()):
+                print(f"Refusing to unpack {name}: it points outside {destination}", file=sys.stderr)
                 return 1
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(wheel.read(name))
-            files.append(target.relative_to(dest).as_posix())
+            files.append(target.relative_to(destination).as_posix())
     marker.write_text(json.dumps({"version": VERSION, "url": url, "sha256": digest, "files": files}, indent=2) + "\n")
-    print(f"Unpacked to {dest}")
-    return 0 if fetch_detector(dest) else 1
+    print(f"Unpacked to {destination}")
+    return 0 if fetch_detector(destination) else 1
 
 
 if __name__ == "__main__":

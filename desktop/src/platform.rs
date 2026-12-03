@@ -70,7 +70,7 @@ impl Platform for Desktop {
                 let _ = app.emit_to("bar", "level", audio::level(chunk));
             }
         });
-        let recorder = diagnostics::attempt("capture.start", || Recorder::start(microphone, on_chunk))?;
+        let recorder = diagnostics::trace_result("capture.start", || Recorder::start(microphone, on_chunk))?;
         self.converted = Vec::new();
         self.resampler = audio::Resampler::new(recorder.rate());
         self.recorder = Some(recorder);
@@ -78,7 +78,9 @@ impl Platform for Desktop {
     }
 
     fn stop_capture(&mut self) -> Vec<f32> {
-        if let Some((rest, _)) = diagnostics::scope("capture.stop", || self.recorder.take().map(Recorder::stop)) {
+        if let Some((rest, _)) =
+            diagnostics::trace_duration("capture.stop", || self.recorder.take().map(Recorder::stop))
+        {
             let tail = self.resampler.push(&rest);
             self.converted.extend(tail);
             self.converted.extend(self.resampler.finish());
@@ -95,7 +97,7 @@ impl Platform for Desktop {
     }
 
     fn target(&mut self) -> Target {
-        diagnostics::scope("focus.target", focus::active_window)
+        diagnostics::trace_duration("focus.target", focus::active_window)
             .map(|window| Target {
                 app: window.app,
                 process: window.process,
@@ -105,7 +107,7 @@ impl Platform for Desktop {
     }
 
     fn focus(&mut self) -> Focus {
-        match diagnostics::scope("focus.editable", focus::editable) {
+        match diagnostics::trace_duration("focus.editable", focus::editable) {
             focus::Editable::Yes => Focus::Editable,
             focus::Editable::No => Focus::NotEditable,
             focus::Editable::Unknown => Focus::Unknown,
@@ -113,7 +115,7 @@ impl Platform for Desktop {
     }
 
     fn selection(&mut self) -> String {
-        diagnostics::scope("typing.selection", typing::selection)
+        diagnostics::trace_duration("typing.selection", typing::selection)
     }
 
     fn paste(&mut self, text: &str, keys: PasteKeys, restore_ms: u64) -> Result<()> {
@@ -125,16 +127,16 @@ impl Platform for Desktop {
             PasteKeys::WithShift => typing::PasteKeys::WithShift,
             PasteKeys::ShiftInsert => typing::PasteKeys::ShiftInsert,
         };
-        diagnostics::attempt("typing.paste", || typing::paste(text, keys, restore_ms))
+        diagnostics::trace_result("typing.paste", || typing::paste(text, keys, restore_ms))
     }
 
     fn copy(&mut self, text: &str) -> Result<()> {
-        diagnostics::attempt("typing.copy", || typing::copy(text))
+        diagnostics::trace_result("typing.copy", || typing::copy(text))
     }
 
     fn press_enter(&mut self) {
         if !self.quitting.load(Ordering::SeqCst) {
-            diagnostics::scope("typing.enter", typing::press_enter);
+            diagnostics::trace_duration("typing.enter", typing::press_enter);
         }
     }
 

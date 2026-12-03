@@ -341,12 +341,12 @@ impl Store {
         self.set("rules", &serde_json::to_string(rules).map_err(err)?)
     }
 
-    pub fn add_dictation(&self, d: &Dictation) -> Result<i64> {
+    pub fn add_dictation(&self, dictation: &Dictation) -> Result<i64> {
         self.conn
             .execute(
                 "INSERT INTO dictations (created_at, offset_min, app, process, title, category, command, duration_ms, speech_ms, raw, text, words, rewritten, speech_model, rewrite_model, asr_ms, rewrite_ms, total_ms, outcome, fixes, audio, heard, trace)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
-                params![d.created_at, d.offset_min, d.app, d.process, d.title, category_name(d.category), d.command, d.duration_ms, d.speech_ms, d.raw, d.text, d.words, d.rewritten, d.speech_model, d.rewrite_model, d.asr_ms, d.rewrite_ms, d.total_ms, d.outcome.name(), d.fixes, d.audio, serde_json::to_string(&d.heard).map_err(err)?, serde_json::to_string(&d.trace).map_err(err)?],
+                params![dictation.created_at, dictation.offset_min, dictation.app, dictation.process, dictation.title, category_name(dictation.category), dictation.command, dictation.duration_ms, dictation.speech_ms, dictation.raw, dictation.text, dictation.words, dictation.rewritten, dictation.speech_model, dictation.rewrite_model, dictation.asr_ms, dictation.rewrite_ms, dictation.total_ms, dictation.outcome.name(), dictation.fixes, dictation.audio, serde_json::to_string(&dictation.heard).map_err(err)?, serde_json::to_string(&dictation.trace).map_err(err)?],
             )
             .map_err(err)?;
         Ok(self.conn.last_insert_rowid())
@@ -862,9 +862,16 @@ impl Store {
         )
     }
 
-    pub fn save_review(&self, id: i64, teacher_raw: &str, teacher_text: &str, wer: f64, clock: Clock) -> Result<()> {
+    pub fn save_review(
+        &self,
+        id: i64,
+        teacher_raw: &str,
+        teacher_text: &str,
+        word_error_rate: f64,
+        clock: Clock,
+    ) -> Result<()> {
         self.conn
-            .execute("UPDATE dictations SET teacher_raw = ?2, teacher_text = ?3, teacher_wer = ?4, reviewed_at = ?5 WHERE id = ?1", params![id, teacher_raw, teacher_text, wer, clock.now])
+            .execute("UPDATE dictations SET teacher_raw = ?2, teacher_text = ?3, teacher_wer = ?4, reviewed_at = ?5 WHERE id = ?1", params![id, teacher_raw, teacher_text, word_error_rate, clock.now])
             .map_err(err)?;
         Ok(())
     }

@@ -17,7 +17,7 @@ impl Recognizer for Diagnosed {
         self.0.name()
     }
     fn transcribe(&mut self, audio: &[f32], hint: &speechify_core::asr::Hint) -> Result<String> {
-        diagnostics::attempt("speech.transcribe", || self.0.transcribe(audio, hint))
+        diagnostics::trace_result("speech.transcribe", || self.0.transcribe(audio, hint))
     }
     fn transcribe_until(
         &mut self,
@@ -25,10 +25,10 @@ impl Recognizer for Diagnosed {
         hint: &speechify_core::asr::Hint,
         stop: &std::sync::atomic::AtomicBool,
     ) -> Result<String> {
-        diagnostics::attempt("speech.transcribe", || self.0.transcribe_until(audio, hint, stop))
+        diagnostics::trace_result("speech.transcribe", || self.0.transcribe_until(audio, hint, stop))
     }
     fn detect(&mut self, audio: &[f32], threshold: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-        diagnostics::scope("speech.detect", || {
+        diagnostics::trace_duration("speech.detect", || {
             let result = self.0.detect(audio, threshold);
             diagnostics::event(
                 "speech.detect",
@@ -48,17 +48,17 @@ impl Recognizer for Diagnosed {
         self.0.streams()
     }
     fn stream_start(&mut self, hint: &speechify_core::asr::Hint, stop: &std::sync::atomic::AtomicBool) -> Result<()> {
-        diagnostics::attempt("speech.stream_start", || self.0.stream_start(hint, stop))
+        diagnostics::trace_result("speech.stream_start", || self.0.stream_start(hint, stop))
     }
     fn stream_feed(
         &mut self,
         audio: &[f32],
         stop: &std::sync::atomic::AtomicBool,
     ) -> Result<speechify_core::asr::Streamed> {
-        diagnostics::attempt("speech.stream_feed", || self.0.stream_feed(audio, stop))
+        diagnostics::trace_result("speech.stream_feed", || self.0.stream_feed(audio, stop))
     }
     fn stream_end(&mut self, stop: &std::sync::atomic::AtomicBool) -> Result<speechify_core::asr::Streamed> {
-        diagnostics::attempt("speech.stream_end", || self.0.stream_end(stop))
+        diagnostics::trace_result("speech.stream_end", || self.0.stream_end(stop))
     }
 }
 
@@ -66,10 +66,10 @@ struct DiagnosedChat(Chat);
 
 impl Rewriter for DiagnosedChat {
     fn rewrite(&self, system: &str, user: &str) -> Result<String> {
-        diagnostics::attempt("rewrite", || self.0.rewrite(system, user))
+        diagnostics::trace_result("rewrite", || self.0.rewrite(system, user))
     }
     fn rewrite_timed(&self, system: &str, user: &str) -> Result<(String, speechify_core::trace::ModelTime)> {
-        diagnostics::attempt("rewrite", || self.0.rewrite_timed(system, user))
+        diagnostics::trace_result("rewrite", || self.0.rewrite_timed(system, user))
     }
     fn model(&self) -> &str {
         self.0.model()
@@ -118,14 +118,14 @@ impl Models {
                 model.name
             ));
         }
-        let mut engine = diagnostics::attempt("model.open", || {
+        let mut engine = diagnostics::trace_result("model.open", || {
             Engine::open(&self.runtime_dir, &catalog::path(&self.models_dir, model), device)
         })?;
         // The voice detector ships with the runtime. Without it, speech is
         // found by loudness, which can miss very quiet speech.
         let detector = self.runtime_dir.join(DETECTOR_FILE);
         if let Ok(found) =
-            diagnostics::attempt("detector.open", || Detector::open(&self.runtime_dir, &detector, device))
+            diagnostics::trace_result("detector.open", || Detector::open(&self.runtime_dir, &detector, device))
         {
             engine = engine.with_detector(found);
         }
@@ -179,7 +179,7 @@ impl Models {
     }
 
     pub fn preload(&mut self, settings: &Settings) {
-        let _ = diagnostics::attempt("model.preload", || self.load_everyday(settings));
+        let _ = diagnostics::trace_result("model.preload", || self.load_everyday(settings));
     }
 
     pub fn release_teacher(&mut self) {
@@ -270,7 +270,7 @@ impl Engines for Models {
         self.warmed = Some(Instant::now());
         let warmer = chat(settings, &settings.rewrite.model, Duration::from_secs(60));
         std::thread::spawn(move || {
-            let _ = diagnostics::attempt("rewrite.warm", || warmer.0.warm());
+            let _ = diagnostics::trace_result("rewrite.warm", || warmer.0.warm());
         });
     }
 }

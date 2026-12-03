@@ -1,4 +1,4 @@
-use crate::worker::{Msg, Shared};
+use crate::worker::{Shared, WorkerMessage};
 use speechify_application::app::Bar;
 use speechify_application::hotkey::Bind;
 use speechify_application::pointer::{self, Seen};
@@ -33,16 +33,11 @@ fn bar_visible(window: &tauri::WebviewWindow, visible: bool) {
         extern "system" {
             fn ShowWindow(window: *mut std::ffi::c_void, command: i32) -> i32;
         }
+        const SW_SHOWNOACTIVATE: i32 = 4;
+        const SW_HIDE: i32 = 0;
         if let Ok(handle) = window.hwnd() {
             unsafe {
-                ShowWindow(
-                    handle.0,
-                    if visible {
-                        4 /* SW_SHOWNOACTIVATE */
-                    } else {
-                        0 /* SW_HIDE */
-                    },
-                );
+                ShowWindow(handle.0, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
             }
         }
     });
@@ -252,14 +247,14 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         match event.id().as_ref() {
             "open" => show_main(app, "home"),
             "settings" | "update" => show_main(app, "settings"),
-            "toggle" => shared.send(Msg::Input(Event::BarClick)),
+            "toggle" => shared.send(WorkerMessage::Input(Event::BarClick)),
             "paste" => {
-                shared.send(Msg::Input(Event::Down(Bind::PasteLast)));
-                shared.send(Msg::Input(Event::Released));
+                shared.send(WorkerMessage::Input(Event::Down(Bind::PasteLast)));
+                shared.send(WorkerMessage::Input(Event::Released));
             }
             "copy" => {
-                shared.send(Msg::Input(Event::Down(Bind::CopyLast)));
-                shared.send(Msg::Input(Event::Released));
+                shared.send(WorkerMessage::Input(Event::Down(Bind::CopyLast)));
+                shared.send(WorkerMessage::Input(Event::Released));
             }
             "quit" => shared.quit(app),
             _ => {}

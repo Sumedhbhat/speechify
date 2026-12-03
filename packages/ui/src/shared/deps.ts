@@ -4,7 +4,7 @@ import type { SettingsStore } from "./settings";
 export type Api = typeof api;
 export type Events = typeof events;
 
-export interface Deps {
+export interface PageDependencies {
   api: Api;
   events: Events;
   settings: SettingsStore;
@@ -12,6 +12,6 @@ export interface Deps {
 }
 
 export interface Page {
-  el: HTMLElement;
+  element: HTMLElement;
   show(): Promise<void>;
 }

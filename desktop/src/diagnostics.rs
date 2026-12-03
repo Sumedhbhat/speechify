@@ -74,18 +74,21 @@ pub fn init(dir: &Path) -> io::Result<()> {
         // Panic payloads can contain user data. Keep only the source location.
         let location = info
             .location()
-            .map(|at| {
+            .map(|source_location| {
                 format!(
                     "{}:{}",
-                    Path::new(at.file()).file_name().unwrap_or_default().to_string_lossy(),
-                    at.line()
+                    Path::new(source_location.file())
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy(),
+                    source_location.line()
                 )
             })
             .unwrap_or_default();
         // Never block panic handling behind an in-progress filesystem write.
         if let Some(log) = LOG.get() {
             if let Ok(mut log) = log.try_lock() {
-                let _ = log.write(&line("panic", &location));
+                let _ = log.write(&format_log_entry("panic", &location));
             }
         }
         previous(info);
@@ -95,26 +98,30 @@ pub fn init(dir: &Path) -> io::Result<()> {
 
 pub fn event(stage: &str, outcome: &str) {
     let Some(log) = LOG.get() else { return };
-    let failed = if let Ok(mut log) = log.lock() { log.write(&line(stage, outcome)).is_err() } else { true };
+    let failed = if let Ok(mut log) = log.lock() {
+        log.write(&format_log_entry(stage, outcome)).is_err()
+    } else {
+        true
+    };
     if failed {
         // stderr may itself be unavailable. Reporting must never panic.
         let _ = writeln!(io::stderr(), "Speechify could not write diagnostics");
     }
 }
 
-fn line(stage: &str, outcome: &str) -> String {
-    let now = SystemTime::now()
+fn format_log_entry(stage: &str, outcome: &str) -> String {
+    let unix_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
     let thread = std::thread::current().id();
     format!(
-        "{now} pid={} thread={thread:?} stage={stage} {outcome}\n",
+        "{unix_ms} pid={} thread={thread:?} stage={stage} {outcome}\n",
         std::process::id()
     )
 }
 
-pub fn scope<T>(stage: &'static str, action: impl FnOnce() -> T) -> T {
+pub fn trace_duration<T>(stage: &'static str, action: impl FnOnce() -> T) -> T {
     let began = Instant::now();
     event(stage, "begin");
     let result = action();
@@ -122,8 +129,8 @@ pub fn scope<T>(stage: &'static str, action: impl FnOnce() -> T) -> T {
     result
 }
 
-pub fn attempt<T, E>(stage: &'static str, action: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-    scope(stage, || {
+pub fn trace_result<T, E>(stage: &'static str, action: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    trace_duration(stage, || {
         let result = action();
         event(stage, if result.is_ok() { "ok" } else { "error" });
         result

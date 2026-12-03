@@ -5,7 +5,7 @@ import {
   emptyState,
   errorText,
   flashSaved,
-  h,
+  createElement,
   icon,
   iconButton,
   nextId,
@@ -18,10 +18,10 @@ import { toasts } from "./fakes";
 describe("h", () => {
   it("sets properties, attributes, listeners and children", () => {
     const onclick = vi.fn();
-    const el = h(
+    const el = createElement(
       "button",
       { className: "x", "aria-label": "Go", role: "tab", title: undefined, onclick },
-      ["a", null, false, undefined, h("span", { textContent: "b" })],
+      ["a", null, false, undefined, createElement("span", { textContent: "b" })],
     );
     expect(el.className).toBe("x");
     expect(el.getAttribute("aria-label")).toBe("Go");
@@ -33,9 +33,9 @@ describe("h", () => {
   });
 
   it("treats non-function on* props as properties", () => {
-    const el = h("div", { one: "value" });
+    const el = createElement("div", { one: "value" });
     expect((el as unknown as Record<string, string>).one).toBe("value");
-    expect(h("p").outerHTML).toBe("<p></p>");
+    expect(createElement("p").outerHTML).toBe("<p></p>");
   });
 });
 
@@ -134,7 +134,7 @@ describe("layout helpers", () => {
     expect(section("Title", "Desc", ["x"]).querySelector(".lede")!.textContent).toBe("Desc");
     expect(section("Title", "", []).querySelector(".lede")).toBeNull();
     expect(pageHeader("Home", "Hello").querySelector("h1")!.textContent).toBe("Home");
-    const empty = emptyState("Nothing", "Yet", [h("button")]);
+    const empty = emptyState("Nothing", "Yet", [createElement("button")]);
     expect(empty.querySelector(".empty-title")!.textContent).toBe("Nothing");
     expect(empty.querySelector("button")).not.toBeNull();
     expect(emptyState("A", "B").children.length).toBe(2);

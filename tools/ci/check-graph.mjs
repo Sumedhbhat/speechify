@@ -11,8 +11,8 @@ const run = (bin, args) =>
   });
 
 const moon = process.platform === "win32" ? "moon.cmd" : "moon";
-const out = run(resolve(root, "node_modules/.bin", moon), ["query", "projects"]);
-const projects = JSON.parse(out.slice(out.indexOf("{"))).projects;
+const projectQueryOutput = run(resolve(root, "node_modules/.bin", moon), ["query", "projects"]);
+const projects = JSON.parse(projectQueryOutput.slice(projectQueryOutput.indexOf("{"))).projects;
 const bySource = new Map(projects.map((project) => [project.source, project]));
 
 const metadata = JSON.parse(

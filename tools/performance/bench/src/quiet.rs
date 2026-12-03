@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use speechify_core::{
     asr::{isolate, Hint, Recognizer},
     audio, catalog,
-    diff::wer,
+    diff::word_error_rate,
     native::{Detection, Detector, Engine, DETECTOR_FILE},
     Result,
 };
@@ -177,7 +177,7 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
                     (engine.transcribe(&trimmed.samples, &hint)?, ms(started))
                 };
                 row[key]["text"] = json!(text);
-                row[key]["wer"] = json!(wer(&clip.reference, &text));
+                row[key]["wer"] = json!(word_error_rate(&clip.reference, &text));
                 row[key]["asr_ms"] = json!(took);
             }
             row["reference"] = json!(clip.reference);

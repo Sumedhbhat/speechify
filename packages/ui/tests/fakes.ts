@@ -8,7 +8,7 @@ import type {
   TeacherStatus,
   Update,
 } from "../src/shared/api";
-import type { Api, Deps, Events } from "../src/shared/deps";
+import type { Api, PageDependencies, Events } from "../src/shared/deps";
 import { createSettingsStore } from "../src/shared/settings";
 
 export type FakeApi = { [K in keyof Api]: Mock<Api[K]> };
@@ -250,7 +250,7 @@ export function makeDeps() {
   const onError = vi.fn();
   const navigate = vi.fn();
   const store = createSettingsStore(api, onSaved, onError);
-  const deps: Deps = { api, events, settings: store, navigate };
+  const deps: PageDependencies = { api, events, settings: store, navigate };
   return { deps, api, events, emit, onSaved, onError, navigate };
 }
 

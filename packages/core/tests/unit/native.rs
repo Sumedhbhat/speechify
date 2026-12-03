@@ -30,8 +30,8 @@ fn status_codes_read_like_sentences() {
         assert!(check(code).unwrap_err().contains(word), "{code}");
     }
     assert_eq!(c_string("a\0b").to_str().unwrap(), "a b");
-    assert!(abi_fits(40, 40 + SPARE_BYTES) && abi_fits(48 + SPARE_BYTES, 48 + SPARE_BYTES));
-    assert!(!abi_fits(200, 100) && !abi_fits(8, 16 + SPARE_BYTES));
+    assert!(abi_size_is_supported(40, 40 + SPARE_BYTES) && abi_size_is_supported(48 + SPARE_BYTES, 48 + SPARE_BYTES));
+    assert!(!abi_size_is_supported(200, 100) && !abi_size_is_supported(8, 16 + SPARE_BYTES));
     assert!(trusted("vulkan NVIDIA GeForce RTX 4060") && !trusted("metal Apple Paravirtual device"));
     assert_eq!(unsafe { text(ptr::null()) }, "");
     assert_eq!(unsafe { sized_text(ptr::null(), 4) }, "");

@@ -42,14 +42,14 @@ def ratio(pairs):
 
 
 def confidence(a, b=None):
-    rng = random.Random(SEED)
+    random_generator = random.Random(SEED)
     samples = []
     for _ in range(TRIALS):
-        idx = [rng.randrange(len(a)) for _ in a]
-        den = sum(a[i][1] for i in idx)
-        score = sum(a[i][0] for i in idx) / den
+        resampled_indices = [random_generator.randrange(len(a)) for _ in a]
+        reference_word_count = sum(a[i][1] for i in resampled_indices)
+        score = sum(a[i][0] for i in resampled_indices) / reference_word_count
         if b is not None:
-            score = sum(b[i][0] for i in idx) / den - score
+            score = sum(b[i][0] for i in resampled_indices) / reference_word_count - score
         samples.append(score)
     return [percentile(samples, .025), percentile(samples, .975)]
 
@@ -61,11 +61,11 @@ def metric(rows, field='raw', reference='reference'):
 
 
 def timing(rows, field):
-    vals = [r[field] for r in rows if field in r]
-    if not vals:
+    values = [r[field] for r in rows if field in r]
+    if not values:
         return None
-    return dict(n=len(vals), median=statistics.median(vals), p95=percentile(vals, .95),
-                min=min(vals), max=max(vals))
+    return dict(n=len(values), median=statistics.median(values), p95=percentile(values, .95),
+                min=min(values), max=max(values))
 
 
 def paired(base, learned):
@@ -88,8 +88,8 @@ def correlation(a,b):
         return None
     ma, mb = statistics.mean(a), statistics.mean(b)
     num = sum((x-ma)*(y-mb) for x,y in zip(a,b))
-    den = math.sqrt(sum((x-ma)**2 for x in a)*sum((y-mb)**2 for y in b))
-    return num / den if den else None
+    reference_word_count = math.sqrt(sum((x-ma)**2 for x in a)*sum((y-mb)**2 for y in b))
+    return num / reference_word_count if reference_word_count else None
 
 
 def study(path):
@@ -101,15 +101,15 @@ def study(path):
     teacher_ids = {r['id'] for r in teacher['rows']}
     history_ids = {r['id'] for r in baseline['rows'] if r['split']=='history' and r['status']=='text'}
     assert teacher_ids == all_ids or teacher_ids == history_ids
-    out = dict(student=baseline['model'], teacher=teacher['model'], scenarios={},
+    summary = dict(student=baseline['model'], teacher=teacher['model'], scenarios={},
                timings={}, process_load_ms={k:v.get('load_observations_ms') or [v['load_ms']] for k,v in [('baseline',baseline),('teacher',teacher),('learned',learned)]})
     for name, obj in [('baseline',baseline),('teacher',teacher),('learned',learned)]:
         rows = obj['rows']
-        out['timings'][name] = {field:timing(rows,field) for field in ['trim_ms','recognize_ms','rules_ms','pipeline_ms','cpu_ms']}
+        summary['timings'][name] = {field:timing(rows,field) for field in ['trim_ms','recognize_ms','rules_ms','pipeline_ms','cpu_ms']}
         rtf = [r['recognize_ms']/1000/r['duration_s'] for r in rows]
-        out['timings'][name]['rtf'] = dict(n=len(rtf),median=statistics.median(rtf),p95=percentile(rtf,.95))
+        summary['timings'][name]['rtf'] = dict(n=len(rtf),median=statistics.median(rtf),p95=percentile(rtf,.95))
         cpu_rows = [r for r in rows if 'cpu_ms' in r]
-        out['timings'][name]['cpu_seconds_per_wall_second'] = (sum(r['cpu_ms'] for r in cpu_rows)/sum(r['pipeline_ms'] for r in cpu_rows)) if cpu_rows else None
+        summary['timings'][name]['cpu_seconds_per_wall_second'] = (sum(r['cpu_ms'] for r in cpu_rows)/sum(r['pipeline_ms'] for r in cpu_rows)) if cpu_rows else None
     for scenario in ['general','recurring']:
         b = [r for r in baseline['rows'] if r['scenario']==scenario]
         t = [r for r in teacher['rows'] if r['scenario']==scenario]
@@ -120,7 +120,7 @@ def study(path):
         true_rates = [e/n for e,n in true_scores]
         displayed = [r['display_wer'] for r in hist]
         learning = json.loads((path/f'{scenario}-learning.json').read_text())
-        out['scenarios'][scenario] = dict(student_raw=metric(b),teacher_raw=metric(t),student_raw_matched_teacher=metric([by_id[r['id']] for r in t]),
+        summary['scenarios'][scenario] = dict(student_raw=metric(b),teacher_raw=metric(t),student_raw_matched_teacher=metric([by_id[r['id']] for r in t]),
             teacher_vs_student_matched=paired([dict(by_id[r['id']],text=by_id[r['id']]['raw']) for r in t],[dict(r,text=r['raw']) for r in t]),
             history=paired([r for r in b if r['split']=='history'],l),
             heldout=paired([r for r in b if r['split']=='test'],l),
@@ -131,20 +131,20 @@ def study(path):
                 standard_student_vs_teacher=metric([dict(reference=r['raw'],raw=by_id[r['id']]['raw']) for r in hist])),
             dictionary=learning['dictionary'],suggestions=learning['suggestions'],examples=learning['examples'],
             review_reports=[r['report'] for r in hist])
-    return out
+    return summary
 
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('study',type=Path)
-    args=parser.parse_args()
+    arguments=parser.parse_args()
     # Hand-check the metric against published WER definitions before trusting runs.
     assert errors('the quick brown fox','the quick red fox') == (1,4)
     assert errors('one two','one') == (1,2)
     assert errors('one two','one three four') == (2,2)
     assert errors("Hello, WORLD!",'hello world') == (0,2)
-    result=study(args.study)
-    (args.study/'summary.json').write_text(json.dumps(result,indent=2,ensure_ascii=False)+'\n')
+    result=study(arguments.study)
+    (arguments.study/'summary.json').write_text(json.dumps(result,indent=2,ensure_ascii=False)+'\n')
     for scenario,s in result['scenarios'].items():
         print(scenario,json.dumps({k:v for k,v in s.items() if k in ['student_raw','teacher_raw']}))
         print('heldout',json.dumps({k:v for k,v in s['heldout'].items() if k!='examples'}))

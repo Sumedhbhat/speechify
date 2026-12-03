@@ -49,19 +49,19 @@ def main():
     parser.add_argument('mode', choices=['history', 'final'])
     parser.add_argument('directory', type=Path)
     parser.add_argument('--original', type=Path)
-    args = parser.parse_args()
-    if args.mode == 'history':
-        result = history(args.directory)
+    arguments = parser.parse_args()
+    if arguments.mode == 'history':
+        result = history(arguments.directory)
     else:
-        assert args.original is not None
-        result = final(args.original, args.directory)
-    dest = args.directory / 'fixes-summary.json'
-    dest.write_text(json.dumps(result, indent=2) + '\n')
+        assert arguments.original is not None
+        result = final(arguments.original, arguments.directory)
+    summary_path = arguments.directory / 'fixes-summary.json'
+    summary_path.write_text(json.dumps(result, indent=2) + '\n')
     for scenario, groups in result.items():
         for name, score in groups.items():
-            value = score if args.mode == 'history' else score['learning']
+            value = score if arguments.mode == 'history' else score['learning']
             print(scenario, name, f"{value['before_wer']:.4%} -> {value['after_wer']:.4%}", value['counts'])
-    print(dest)
+    print(summary_path)
 
 
 if __name__ == '__main__':

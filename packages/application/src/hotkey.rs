@@ -242,7 +242,7 @@ impl Bind {
 
     /// Whether this shortcut is made only of modifiers, so that a press let
     /// go before `SETTLE_MS` comes as a tap that should stay quiet.
-    pub fn unsure(self, hotkeys: &speechify_core::settings::Hotkeys) -> bool {
+    pub fn is_modifier_only(self, hotkeys: &speechify_core::settings::Hotkeys) -> bool {
         Shortcut::parse(self.shortcut(hotkeys)).is_ok_and(|shortcut| shortcut.chord.modifiers_only())
     }
 }

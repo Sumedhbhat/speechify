@@ -13,7 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
-pub enum Msg {
+pub enum WorkerMessage {
     Input(Event),
     Reload,
     Teacher,
@@ -23,14 +23,14 @@ pub enum Msg {
 
 const PAUSE_LIMIT: Duration = Duration::from_secs(30);
 
-struct Queued {
-    message: Msg,
-    at: Instant,
-    happened: Instant,
+struct QueuedMessage {
+    message: WorkerMessage,
+    queued_at: Instant,
+    occurred_at: Instant,
 }
 
 pub struct Shared {
-    tx: Mutex<Sender<Queued>>,
+    message_sender: Mutex<Sender<QueuedMessage>>,
     pub library: Library,
     tracker: Mutex<Option<Tracker>>,
     binding_revision: AtomicUsize,
@@ -43,7 +43,7 @@ pub struct Shared {
     pub quitting: Arc<AtomicBool>,
     exiting: AtomicBool,
     stopped: (Mutex<bool>, Condvar),
-    wanted: AtomicUsize,
+    queued_inputs: AtomicUsize,
     pub downloads: Downloads,
     pub runtime_dir: PathBuf,
     pub keyboard_available: AtomicBool,
@@ -54,13 +54,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
-    pub fn send(&self, msg: Msg) {
-        self.send_from(msg, Instant::now());
+    pub fn send(&self, message_to_send: WorkerMessage) {
+        self.send_from(message_to_send, Instant::now());
     }
 
-    fn send_from(&self, msg: Msg, happened: Instant) {
-        let input = matches!(msg, Msg::Input(_));
-        if let Msg::Input(event) = &msg {
+    fn send_from(&self, message_to_send: WorkerMessage, occurred_at: Instant) {
+        let input = matches!(message_to_send, WorkerMessage::Input(_));
+        if let WorkerMessage::Input(event) = &message_to_send {
             if !matches!(event, Event::Tick) {
                 // Events contain binding names, never the raw keys being typed.
                 crate::diagnostics::event("input.queued", &format!("{event:?}"));
@@ -69,18 +69,18 @@ impl Shared {
         if input {
             // Count queued input rather than resetting a flag at review start:
             // a start already in the channel must also interrupt the review.
-            self.wanted.fetch_add(1, Ordering::SeqCst);
+            self.queued_inputs.fetch_add(1, Ordering::SeqCst);
         }
-        if lock(&self.tx)
-            .send(Queued {
-                message: msg,
-                at: Instant::now(),
-                happened,
+        if lock(&self.message_sender)
+            .send(QueuedMessage {
+                message: message_to_send,
+                queued_at: Instant::now(),
+                occurred_at,
             })
             .is_err()
         {
             if input {
-                self.wanted.fetch_sub(1, Ordering::SeqCst);
+                self.queued_inputs.fetch_sub(1, Ordering::SeqCst);
             }
             let mut status = lock(&self.speech);
             status.ready = false;
@@ -93,11 +93,11 @@ impl Shared {
         self.quitting.store(true, Ordering::SeqCst);
         // Let the owning thread close the microphone and restore system sound
         // before exiting. If it has already stopped, its resources are gone.
-        if lock(&self.tx)
-            .send(Queued {
-                message: Msg::Quit,
-                at: Instant::now(),
-                happened: Instant::now(),
+        if lock(&self.message_sender)
+            .send(QueuedMessage {
+                message: WorkerMessage::Quit,
+                queued_at: Instant::now(),
+                occurred_at: Instant::now(),
             })
             .is_err()
         {
@@ -116,10 +116,10 @@ impl Shared {
     pub fn release_for_exit(&self, wait: Duration) {
         self.exiting.store(true, Ordering::SeqCst);
         self.quitting.store(true, Ordering::SeqCst);
-        let _ = lock(&self.tx).send(Queued {
-            message: Msg::Quit,
-            at: Instant::now(),
-            happened: Instant::now(),
+        let _ = lock(&self.message_sender).send(QueuedMessage {
+            message: WorkerMessage::Quit,
+            queued_at: Instant::now(),
+            occurred_at: Instant::now(),
         });
         let (stopped, signal) = &self.stopped;
         let (stopped, _) = signal
@@ -138,11 +138,11 @@ impl Shared {
 
     pub fn rebind(&self) -> speechify_application::Result<()> {
         let tracker = Tracker::new(&self.library.settings().hotkeys)?;
-        let old = lock(&self.tracker).replace(tracker);
+        let previous_tracker = lock(&self.tracker).replace(tracker);
         // The new tracker waits for held keys to be let go without reporting
         // it, so a shortcut held now must not be left down.
-        for bind in old.as_ref().map(Tracker::down).unwrap_or_default() {
-            self.send(Msg::Input(Event::Up(bind)));
+        for bind in previous_tracker.as_ref().map(Tracker::down).unwrap_or_default() {
+            self.send(WorkerMessage::Input(Event::Up(bind)));
         }
         self.binding_revision.fetch_add(1, Ordering::Release);
         Ok(())
@@ -151,14 +151,14 @@ impl Shared {
 
 pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> {
     let library = crate::startup::library(&app)?;
-    let (tx, rx) = channel();
+    let (message_sender, message_receiver) = channel();
     // The key reader is tied to the thread that creates it, so this one only
     // answers "can we read keys at all?".
     let keyboard_available =
-        !cfg!(feature = "e2e") && crate::diagnostics::scope("keyboard.open", || Keyboard::new().available());
+        !cfg!(feature = "e2e") && crate::diagnostics::trace_duration("keyboard.open", || Keyboard::new().available());
     crate::diagnostics::event("keyboard.available", if keyboard_available { "yes" } else { "no" });
     let shared = Arc::new(Shared {
-        tx: Mutex::new(tx),
+        message_sender: Mutex::new(message_sender),
         library,
         tracker: Mutex::new(None),
         binding_revision: AtomicUsize::new(0),
@@ -168,7 +168,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
         quitting: Arc::new(AtomicBool::new(false)),
         exiting: AtomicBool::new(false),
         stopped: (Mutex::new(false), Condvar::new()),
-        wanted: AtomicUsize::new(0),
+        queued_inputs: AtomicUsize::new(0),
         downloads: Downloads::default(),
         runtime_dir: crate::startup::runtime_dir(&app),
         keyboard_available: AtomicBool::new(keyboard_available),
@@ -181,7 +181,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
         if cfg!(feature = "e2e") {
             return;
         }
-        let mut keyboard = crate::diagnostics::scope("keyboard.reader.open", Keyboard::new);
+        let mut keyboard = crate::diagnostics::trace_duration("keyboard.reader.open", Keyboard::new);
         keys.keyboard_available.store(keyboard.available(), Ordering::Relaxed);
         let mut access_checked = Instant::now();
         let mut previous = Vec::new();
@@ -202,7 +202,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     if !available {
                         // Revoking keyboard access must not leave a held
                         // recording running with no way to observe key-up.
-                        keys.send(Msg::Input(Event::BarCancel));
+                        keys.send(WorkerMessage::Input(Event::BarCancel));
                     }
                 }
                 access_checked = Instant::now();
@@ -244,7 +244,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     Edge::Up(bind) => Event::Up(bind),
                     Edge::Released => Event::Released,
                 };
-                keys.send_from(Msg::Input(event), clock + Duration::from_millis(at));
+                keys.send_from(WorkerMessage::Input(event), clock + Duration::from_millis(at));
             }
         }
     });
@@ -266,8 +266,8 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
             if controller.apply_retention() {
                 let _ = app.emit("history-changed", ());
             }
-            let mut checked = Instant::now();
-            let mut ticked = Instant::now();
+            let mut last_retention_check = Instant::now();
+            let mut last_recording_tick = Instant::now();
             // Shortcuts received while a blocking operation runs cannot describe
             // the present key state. Never replay them as a new recording.
             let mut accept_after = Instant::now();
@@ -284,18 +284,20 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     reload = false;
                     accept_after = Instant::now();
                 }
-                let review = match rx.recv_timeout(Duration::from_millis(100)) {
-                    Ok(Queued {
-                        message: Msg::Input(event),
-                        at,
-                        happened,
+                let review = match message_receiver.recv_timeout(Duration::from_millis(100)) {
+                    Ok(QueuedMessage {
+                        message: WorkerMessage::Input(event),
+                        queued_at,
+                        occurred_at,
                     }) => {
-                        state.wanted.fetch_sub(1, Ordering::SeqCst);
-                        if at >= accept_after || matches!(event, Event::Up(_)) {
+                        state.queued_inputs.fetch_sub(1, Ordering::SeqCst);
+                        if queued_at >= accept_after || matches!(event, Event::Up(_)) {
                             let was_idle = controller.is_idle();
                             let began = Instant::now();
-                            let ago = happened.elapsed().as_millis() as u64;
-                            crate::diagnostics::scope("input.handle", || controller.handle_ago(event, ago));
+                            let input_age_ms = occurred_at.elapsed().as_millis() as u64;
+                            crate::diagnostics::trace_duration("input.handle", || {
+                                controller.handle_with_input_age(event, input_age_ms)
+                            });
                             if controller.is_idle() && (!was_idle || began.elapsed() >= Duration::from_millis(100)) {
                                 accept_after = Instant::now();
                             }
@@ -315,28 +317,33 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                         }
                         None
                     }
-                    Ok(Queued { message: Msg::Quit, .. }) => break,
-                    Ok(Queued {
-                        message: Msg::StartupToggle,
+                    Ok(QueuedMessage {
+                        message: WorkerMessage::Quit,
+                        ..
+                    }) => break,
+                    Ok(QueuedMessage {
+                        message: WorkerMessage::StartupToggle,
                         ..
                     }) => {
                         controller.handle(Event::BarClick);
                         None
                     }
-                    Ok(Queued {
-                        message: Msg::Reload, ..
+                    Ok(QueuedMessage {
+                        message: WorkerMessage::Reload,
+                        ..
                     }) => {
                         reload = true;
                         None
                     }
-                    Ok(Queued {
-                        message: Msg::Teacher, ..
+                    Ok(QueuedMessage {
+                        message: WorkerMessage::Teacher,
+                        ..
                     }) => Some(true),
                     Err(RecvTimeoutError::Timeout) => {
                         if !controller.is_idle() {
                             None
-                        } else if checked.elapsed() > Duration::from_secs(60) {
-                            checked = Instant::now();
+                        } else if last_retention_check.elapsed() > Duration::from_secs(60) {
+                            last_retention_check = Instant::now();
                             // Dictations kept "for a day" expire even when nobody dictates.
                             if controller.apply_retention() {
                                 let _ = app.emit("history-changed", ());
@@ -348,21 +355,21 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     }
                     Err(RecvTimeoutError::Disconnected) => return,
                 };
-                if ticked.elapsed() >= Duration::from_millis(100)
+                if last_recording_tick.elapsed() >= Duration::from_millis(100)
                     && !controller.is_idle()
-                    && state.wanted.load(Ordering::SeqCst) == 0
+                    && state.queued_inputs.load(Ordering::SeqCst) == 0
                 {
                     controller.handle(Event::Tick);
-                    ticked = Instant::now();
+                    last_recording_tick = Instant::now();
                     if controller.is_idle() {
                         accept_after = Instant::now();
                     }
                 }
                 if let Some(forced) = review {
                     state.teacher_running.store(true, Ordering::Relaxed);
-                    let result = if state.wanted.load(Ordering::SeqCst) == 0 {
+                    let result = if state.queued_inputs.load(Ordering::SeqCst) == 0 {
                         controller.review_if_due(forced, &|| {
-                            state.wanted.load(Ordering::SeqCst) == 0 && !state.quitting.load(Ordering::SeqCst)
+                            state.queued_inputs.load(Ordering::SeqCst) == 0 && !state.quitting.load(Ordering::SeqCst)
                         })
                     } else {
                         None

@@ -49,13 +49,17 @@ struct Results {
     rows: Vec<Value>,
 }
 
-fn read<T: for<'de> Deserialize<'de>>(p: &Path) -> Result<T> {
-    serde_json::from_slice(&fs::read(p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+fn read<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
+    serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
-fn save<T: Serialize>(p: &Path, value: &T) -> Result<()> {
-    let tmp = p.with_extension("json.part");
-    fs::write(&tmp, serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    fs::rename(tmp, p).map_err(|e| e.to_string())
+fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let temporary_path = path.with_extension("json.part");
+    fs::write(
+        &temporary_path,
+        serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    fs::rename(temporary_path, path).map_err(|e| e.to_string())
 }
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
@@ -111,8 +115,8 @@ fn open(model: &str) -> Result<(Timed, f64)> {
     ))
 }
 fn cpu_ticks() -> u64 {
-    let stat = fs::read_to_string("/proc/self/stat").unwrap_or_default();
-    let fields: Vec<_> = stat
+    let process_stats = fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let fields: Vec<_> = process_stats
         .rsplit_once(')')
         .map_or("", |(_, s)| s)
         .split_whitespace()
@@ -242,14 +246,14 @@ fn review(clips: &[Clip], study: &Path, model: &str, history_only: bool) -> Resu
         let flight: Value = read(&marker)?;
         let scenario = flight["scenario"].as_str().ok_or("Invalid checkpoint scenario")?;
         let id = flight["id"].as_str().ok_or("Invalid checkpoint clip")?;
-        let db = store_path(study, scenario);
+        let database_path = store_path(study, scenario);
         for suffix in ["-wal", "-shm"] {
-            let path = format!("{}{suffix}", db.display());
+            let path = format!("{}{suffix}", database_path.display());
             if Path::new(&path).exists() {
                 fs::remove_file(path).map_err(|e| e.to_string())?;
             }
         }
-        fs::copy(study.join("review-checkpoint.sqlite"), db).map_err(|e| e.to_string())?;
+        fs::copy(study.join("review-checkpoint.sqlite"), database_path).map_err(|e| e.to_string())?;
         result.rows.retain(|r| r["id"] != id);
         save(&output, &result)?;
         fs::remove_file(&marker).map_err(|e| e.to_string())?;
@@ -445,14 +449,14 @@ fn cleanup_study(clips: &[Clip], native_study: &Path, output_dir: &Path) -> Resu
     if marker.exists() {
         let flight: Value = read(&marker)?;
         let scenario = flight["scenario"].as_str().ok_or("Invalid checkpoint")?;
-        let db = store_path(output_dir, scenario);
+        let database_path = store_path(output_dir, scenario);
         for suffix in ["-wal", "-shm"] {
-            let path = format!("{}{suffix}", db.display());
+            let path = format!("{}{suffix}", database_path.display());
             if Path::new(&path).exists() {
                 fs::remove_file(path).map_err(|e| e.to_string())?;
             }
         }
-        fs::copy(output_dir.join("review-checkpoint.sqlite"), db).map_err(|e| e.to_string())?;
+        fs::copy(output_dir.join("review-checkpoint.sqlite"), database_path).map_err(|e| e.to_string())?;
         rows.retain(|r| r["phase"] != "review" || r["id"] != flight["id"]);
         save(&output, &rows)?;
         fs::remove_file(&marker).map_err(|e| e.to_string())?;
@@ -706,10 +710,10 @@ fn main() {
     }
 }
 fn run() -> Result<()> {
-    let args: Vec<String> = std::env::args().collect();
-    match args.get(1).map(String::as_str) {
+    let arguments: Vec<String> = std::env::args().collect();
+    match arguments.get(1).map(String::as_str) {
         Some("download") => {
-            let model = catalog::find(args.get(2).ok_or("model required")?)?;
+            let model = catalog::find(arguments.get(2).ok_or("model required")?)?;
             let mut previous = 0;
             let path = catalog::download(&Path::new(ROOT).join("models"), &model, &mut |done,total| {
                 if done / 50_000_000 != previous { previous = done / 50_000_000; eprintln!("{done}/{total}"); } true
@@ -718,57 +722,57 @@ fn run() -> Result<()> {
             println!("{}",path.display()); Ok(())
         }
         Some("student" | "teacher") => {
-            let manifest = args.get(2).ok_or("manifest required")?;
-            let study = Path::new(args.get(3).ok_or("study directory required")?);
-            let model = args.get(4).ok_or("model required")?;
+            let manifest = arguments.get(2).ok_or("manifest required")?;
+            let study = Path::new(arguments.get(3).ok_or("study directory required")?);
+            let model = arguments.get(4).ok_or("model required")?;
             let clips: Vec<Clip> = read(Path::new(manifest))?;
-            if args[1] == "teacher" { review(&clips, study, model, args.get(5).is_some_and(|s| s == "history-only")) }
-            else { let phase = args.get(5).ok_or("baseline or learned required")?;
+            if arguments[1] == "teacher" { review(&clips, study, model, arguments.get(5).is_some_and(|s| s == "history-only")) }
+            else { let phase = arguments.get(5).ok_or("baseline or learned required")?;
                 if !["baseline", "learned"].contains(&phase.as_str()) { return Err("Unknown phase".into()); }
                 student(&clips, study, model, phase) }
         }
         Some("history-audit") => {
-            let clips: Vec<Clip> = read(Path::new(args.get(2).ok_or("manifest required")?))?;
-            history_audit(&clips, Path::new(args.get(3).ok_or("native study required")?), Path::new(args.get(4).ok_or("output directory required")?))
+            let clips: Vec<Clip> = read(Path::new(arguments.get(2).ok_or("manifest required")?))?;
+            history_audit(&clips, Path::new(arguments.get(3).ok_or("native study required")?), Path::new(arguments.get(4).ok_or("output directory required")?))
         }
         Some("cleanup-study") => {
-            let clips: Vec<Clip> = read(Path::new(args.get(2).ok_or("manifest required")?))?;
-            cleanup_study(&clips, Path::new(args.get(3).ok_or("native study required")?), Path::new(args.get(4).ok_or("output directory required")?))
+            let clips: Vec<Clip> = read(Path::new(arguments.get(2).ok_or("manifest required")?))?;
+            cleanup_study(&clips, Path::new(arguments.get(3).ok_or("native study required")?), Path::new(arguments.get(4).ok_or("output directory required")?))
         }
-        Some("quiet-probe") => quiet_probe(args.get(2).ok_or("model required")?,args.get(3).ok_or("audio required")?,Path::new(args.get(4).ok_or("output required")?)),
-        Some("example-probe") => example_probe(Path::new(args.get(2).ok_or("study required")?),Path::new(args.get(3).ok_or("output required")?)),
+        Some("quiet-probe") => quiet_probe(arguments.get(2).ok_or("model required")?,arguments.get(3).ok_or("audio required")?,Path::new(arguments.get(4).ok_or("output required")?)),
+        Some("example-probe") => example_probe(Path::new(arguments.get(2).ok_or("study required")?),Path::new(arguments.get(3).ok_or("output required")?)),
         Some("cleanup-probe") => {
-            let clips: Vec<Clip>=read(Path::new(args.get(2).ok_or("manifest required")?))?;
-            cleanup_probe(&clips,Path::new(args.get(3).ok_or("native study required")?),Path::new(args.get(4).ok_or("learned study required")?),Path::new(args.get(5).ok_or("output required")?))
+            let clips: Vec<Clip>=read(Path::new(arguments.get(2).ok_or("manifest required")?))?;
+            cleanup_probe(&clips,Path::new(arguments.get(3).ok_or("native study required")?),Path::new(arguments.get(4).ok_or("learned study required")?),Path::new(arguments.get(5).ok_or("output required")?))
         }
         Some("quiet-examples") => quiet::examples(
-            Path::new(args.get(2).ok_or("manifest required")?),
-            Path::new(args.get(3).ok_or("output required")?),
-            args.get(4).ok_or("model required")?,
-            &args[5..],
+            Path::new(arguments.get(2).ok_or("manifest required")?),
+            Path::new(arguments.get(3).ok_or("output required")?),
+            arguments.get(4).ok_or("model required")?,
+            &arguments[5..],
         ),
         Some("quiet") => quiet::run(
-            Path::new(args.get(2).ok_or("manifest required")?),
-            Path::new(args.get(3).ok_or("output required")?),
-            args.get(4).ok_or("model required")?,
-            args.get(5).is_none_or(|flag| flag != "no-asr"),
+            Path::new(arguments.get(2).ok_or("manifest required")?),
+            Path::new(arguments.get(3).ok_or("output required")?),
+            arguments.get(4).ok_or("model required")?,
+            arguments.get(5).is_none_or(|flag| flag != "no-asr"),
         ),
         Some("latency") => latency::run(
-            Path::new(args.get(2).ok_or("manifest required")?),
-            Path::new(args.get(3).ok_or("output required")?),
-            args.get(4).ok_or("model required")?,
-            args.get(5).map_or(Ok(60.0), |s| s.parse::<f64>().map_err(|e| e.to_string()))?,
-            args.get(6).map_or(Ok(3), |s| s.parse::<usize>().map_err(|e| e.to_string()))?,
-            &args.get(7).map_or(vec!["whole".to_string(), "live".to_string()], |m| m.split(',').map(String::from).collect()),
+            Path::new(arguments.get(2).ok_or("manifest required")?),
+            Path::new(arguments.get(3).ok_or("output required")?),
+            arguments.get(4).ok_or("model required")?,
+            arguments.get(5).map_or(Ok(60.0), |s| s.parse::<f64>().map_err(|e| e.to_string()))?,
+            arguments.get(6).map_or(Ok(3), |s| s.parse::<usize>().map_err(|e| e.to_string()))?,
+            &arguments.get(7).map_or(vec!["whole".to_string(), "live".to_string()], |m| m.split(',').map(String::from).collect()),
         ),
         Some("blocks") => latency::blocks(
-            Path::new(args.get(2).ok_or("manifest required")?),
-            Path::new(args.get(3).ok_or("output required")?),
-            args.get(4).ok_or("model required")?,
-            args.get(5).map_or(Ok(60.0), |s| s.parse::<f64>().map_err(|e| e.to_string()))?,
-            args.get(6).map_or(Ok(3), |s| s.parse::<usize>().map_err(|e| e.to_string()))?,
+            Path::new(arguments.get(2).ok_or("manifest required")?),
+            Path::new(arguments.get(3).ok_or("output required")?),
+            arguments.get(4).ok_or("model required")?,
+            arguments.get(5).map_or(Ok(60.0), |s| s.parse::<f64>().map_err(|e| e.to_string()))?,
+            arguments.get(6).map_or(Ok(3), |s| s.parse::<usize>().map_err(|e| e.to_string()))?,
         ),
-        Some("format") => formatting(Path::new(args.get(2).ok_or("cases required")?), Path::new(args.get(3).ok_or("output required")?), args.get(4).is_some_and(|s| s == "llm"), args.get(5).map_or(Ok(6), |s| s.parse::<u64>().map_err(|e|e.to_string()))?),
+        Some("format") => formatting(Path::new(arguments.get(2).ok_or("cases required")?), Path::new(arguments.get(3).ok_or("output required")?), arguments.get(4).is_some_and(|s| s == "llm"), arguments.get(5).map_or(Ok(6), |s| s.parse::<u64>().map_err(|e|e.to_string()))?),
         _ => Err("Usage: speechify-bench download MODEL | student MANIFEST STUDY MODEL baseline|learned | teacher MANIFEST STUDY MODEL [history-only] | format CASES OUTPUT [llm] [timeout-seconds] | cleanup-study MANIFEST NATIVE_STUDY OUTPUT_DIR | quiet MANIFEST OUTPUT MODEL [no-asr] | quiet-examples MANIFEST OUTPUT MODEL ID... | quiet-probe MODEL AUDIO OUTPUT | example-probe STUDY OUTPUT | cleanup-probe MANIFEST NATIVE_STUDY LEARNED_STUDY OUTPUT".into()),
     }
 }

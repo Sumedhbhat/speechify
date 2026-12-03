@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Span } from "../src/shared/api";
-import { modelLine, stepsLine, wait, waitLine } from "../src/features/history/timing";
+import { modelLine, stepsLine, waitBreakdown, waitLine } from "../src/features/history/timing";
 import { dictation } from "./fakes";
 
 const trace: Span[] = [
@@ -26,7 +26,7 @@ const trace: Span[] = [
 describe("timing", () => {
   it("splits the wait after stopping into speech, clean-up and the rest", () => {
     const item = dictation({ trace });
-    expect(wait(item)).toEqual({ speech: 300, cleanup: 648, other: 57, total: 1005 });
+    expect(waitBreakdown(item)).toEqual({ speech: 300, cleanup: 648, other: 57, total: 1005 });
     expect(waitLine(item)).toBe("0.30 s + 0.65 s + 0.06 s = 1.01 s");
   });
 
@@ -44,7 +44,7 @@ describe("timing", () => {
     expect(waitLine(old)).toBe("0.32 s + 0.21 s + 0.07 s = 0.60 s");
     expect(stepsLine(old)).toBeNull();
     expect(modelLine(old)).toBeNull();
-    expect(wait(dictation({ asr_ms: 500, rewrite_ms: 200, total_ms: 600 })).other).toBe(0);
+    expect(waitBreakdown(dictation({ asr_ms: 500, rewrite_ms: 200, total_ms: 600 })).other).toBe(0);
   });
 
   it("shows tokens alone when the server reports no times", () => {

@@ -1,7 +1,7 @@
 import type { Settings } from "../shared/api";
 import { select, shortcut, toggle, type Binding } from "../shared/controls";
-import type { Api, Deps, Page } from "../shared/deps";
-import { errorText, h, pageHeader, section } from "../shared/ui";
+import type { Api, PageDependencies, Page } from "../shared/deps";
+import { errorText, createElement, pageHeader, section } from "../shared/ui";
 
 type Hotkey = keyof Settings["hotkeys"];
 
@@ -41,10 +41,10 @@ const LANGUAGES: [string, string][] = [
   ["zh", "Chinese"],
 ];
 
-export function createSettingsPage({ api, settings: store }: Deps): Page {
-  const body = h("div");
-  const diagnosticStatus = h("p", { className: "hint", "aria-live": "polite" });
-  const download = h("button", {
+export function createSettingsPage({ api, settings: store }: PageDependencies): Page {
+  const body = createElement("div");
+  const diagnosticStatus = createElement("p", { className: "hint", "aria-live": "polite" });
+  const download = createElement("button", {
     type: "button",
     className: "btn",
     textContent: "Download diagnostics",
@@ -53,7 +53,7 @@ export function createSettingsPage({ api, settings: store }: Deps): Page {
       diagnosticStatus.textContent = "Saving diagnostics…";
       try {
         const path = await api.exportDiagnostics();
-        diagnosticStatus.replaceChildren("Saved to ", h("code", { textContent: path }));
+        diagnosticStatus.replaceChildren("Saved to ", createElement("code", { textContent: path }));
       } catch (error) {
         diagnosticStatus.textContent = String(error);
       } finally {
@@ -61,13 +61,13 @@ export function createSettingsPage({ api, settings: store }: Deps): Page {
       }
     },
   });
-  const el = h("div", { className: "page settings" }, [
+  const element = createElement("div", { className: "page settings" }, [
     pageHeader("Settings", "Changes are saved as you make them."),
     body,
   ]);
 
   return {
-    el,
+    element,
     async show() {
       const [settings, status] = await Promise.all([store.load(), api.getStatus()]);
       const on = (binding: Binding<boolean>) => toggle(store, settings, binding);
@@ -183,7 +183,7 @@ export function createSettingsPage({ api, settings: store }: Deps): Page {
           }),
         ]),
         ...(status.updates ? [updatesSection(api)] : []),
-        h("p", {
+        createElement("p", {
           className: "about hint",
           textContent: `Speechify ${status.version} · ${status.platform}`,
         }),
@@ -193,8 +193,8 @@ export function createSettingsPage({ api, settings: store }: Deps): Page {
 }
 
 function updatesSection(api: Api): HTMLElement {
-  const line = h("p", { className: "hint", role: "status" });
-  const button = h("button", { type: "button" });
+  const line = createElement("p", { className: "hint", role: "status" });
+  const button = createElement("button", { type: "button" });
   const offer = (label: string, primary: boolean, action: () => Promise<void>) => {
     button.textContent = label;
     button.className = primary ? "btn primary" : "btn";

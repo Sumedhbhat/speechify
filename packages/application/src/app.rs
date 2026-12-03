@@ -101,18 +101,17 @@ pub struct Controller<P: Platform, E: Engines> {
     session: Session,
     target: Target,
     command: bool,
-    kept: Option<(Vec<f32>, Target, bool, String)>,
+    retry_recording: Option<(Vec<f32>, Target, bool, String)>,
     muted: bool,
     /// A recording started by a modifier-only shortcut, which may still be a
     /// quick tap until this time (`SETTLE_MS` after the press): its chime,
     /// mute and Listening bar are held back until then, and for good if it
     /// was a tap waiting for a second press.
-    unsure: Option<(u64, Option<Bar>)>,
+    deferred_feedback: Option<(u64, Option<Bar>)>,
     /// How long the recogniser took over its last piece, which sets how
     /// long the next recording's pieces must be.
-    piece_cost_ms: u64,
-    /// The speech settings `piece_cost_ms` was measured with.
-    cost_for: speechify_core::settings::Speech,
+    last_piece_recognition_ms: u64,
+    timed_speech_settings: speechify_core::settings::Speech,
     rewrite_circuit: RewriteCircuit,
     rewrite_settings: speechify_core::settings::Rewrite,
 }
@@ -123,7 +122,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         // Until a piece has been timed, the last dictation says how slow the
         // recogniser is, so even the first recording cannot block for long.
         let speech = store.settings().speech;
-        let piece_cost_ms = store
+        let last_piece_recognition_ms = store
             .last()
             .filter(|last| same_recogniser(&last.speech_model, &speech))
             .map_or(0, |last| last.asr_ms as u64);
@@ -134,12 +133,12 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             session: Session::new(),
             target: Target::default(),
             command: false,
-            kept: None,
+            retry_recording: None,
             muted: false,
-            unsure: None,
+            deferred_feedback: None,
             draft: Draft::default(),
-            piece_cost_ms,
-            cost_for: speech,
+            last_piece_recognition_ms,
+            timed_speech_settings: speech,
             rewrite_circuit: RewriteCircuit::default(),
             rewrite_settings,
         }
@@ -182,26 +181,26 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     }
 
     pub fn handle(&mut self, event: Event) {
-        self.handle_ago(event, 0);
+        self.handle_with_input_age(event, 0);
     }
 
-    pub fn handle_ago(&mut self, event: Event, ago_ms: u64) {
+    pub fn handle_with_input_age(&mut self, event: Event, input_age_ms: u64) {
         let settings = self.store.settings();
-        let unsure = matches!(event, Event::Down(bind) if bind.unsure(&settings.hotkeys));
+        let defer_feedback = matches!(event, Event::Down(bind) if bind.is_modifier_only(&settings.hotkeys));
         let mut started = false;
-        let at = self.platform.now_ms().saturating_sub(ago_ms);
+        let at = self.platform.now_ms().saturating_sub(input_age_ms);
         for effect in self.session.handle(event, at) {
             match effect {
                 Effect::Start => {
-                    if !self.start(&settings, unsure, at) {
+                    if !self.start(&settings, defer_feedback, at) {
                         break;
                     }
-                    started = unsure;
+                    started = defer_feedback;
                 }
                 Effect::Mode { command, locked } => {
                     self.command = command;
                     let bar = Bar::Listening { command, locked };
-                    match &mut self.unsure {
+                    match &mut self.deferred_feedback {
                         Some((_, held)) if !locked || started => *held = Some(bar),
                         _ => self.reveal(&settings, Some(bar)),
                     }
@@ -223,7 +222,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                     self.session.handle(Event::Finished, self.platform.now_ms());
                 }
                 Effect::Discard { keep } => {
-                    self.unsure = None;
+                    self.deferred_feedback = None;
                     let released = Instant::now();
                     let audio = self.platform.stop_capture();
                     let mut draft = std::mem::take(&mut self.draft);
@@ -239,15 +238,15 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                         );
                     }
                     self.unmute();
-                    self.kept = keep.then(|| {
+                    self.retry_recording = keep.then(|| {
                         let selection = if self.command { self.platform.selection() } else { String::new() };
                         (audio, self.target.clone(), self.command, selection)
                     });
                     self.platform.show(Bar::Idle);
                 }
                 Effect::Retry => {
-                    if let Some((audio, target, command, selection)) = self.kept.take() {
-                        let draft = Draft::new(Live::costing(self.piece_cost_ms));
+                    if let Some((audio, target, command, selection)) = self.retry_recording.take() {
+                        let draft = Draft::new(Live::with_previous_recognition_time(self.last_piece_recognition_ms));
                         self.process(&settings, audio, draft, target, command, selection);
                     }
                     self.session.handle(Event::Finished, self.platform.now_ms());
@@ -269,7 +268,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         if self.session.is_recording()
             && !self.session.awaits_tap()
             && self
-                .unsure
+                .deferred_feedback
                 .as_ref()
                 .is_some_and(|(until, _)| self.platform.now_ms() >= *until)
         {
@@ -288,7 +287,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         if !self.draft.live.listening() {
             return;
         }
-        let pending = self.platform.recorded(self.draft.live.done());
+        let pending = self.platform.recorded(self.draft.live.consumed_samples());
         self.sync_rewrite_settings(settings);
         let Ok((recognizer, rewriter)) = self.engines.everyday(settings) else { return };
         let vocabulary = self.store.vocabulary();
@@ -316,7 +315,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     /// then shows `bar`, or the bar held back.
     fn reveal(&mut self, settings: &Settings, bar: Option<Bar>) {
         let mut bar = bar;
-        if let Some((_, held)) = self.unsure.take() {
+        if let Some((_, held)) = self.deferred_feedback.take() {
             if settings.mute_while_dictating {
                 self.platform.mute(true);
                 self.muted = true;
@@ -331,23 +330,23 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         }
     }
 
-    fn start(&mut self, settings: &Settings, unsure: bool, at: u64) -> bool {
+    fn start(&mut self, settings: &Settings, defer_feedback: bool, at: u64) -> bool {
         // Remember where the text is headed before the bar or anything else can take focus.
         self.target = self.platform.target();
         // Another model or device has its own speed, still to be measured.
-        if self.cost_for != settings.speech {
-            self.piece_cost_ms = 0;
-            self.cost_for = settings.speech.clone();
+        if self.timed_speech_settings != settings.speech {
+            self.last_piece_recognition_ms = 0;
+            self.timed_speech_settings = settings.speech.clone();
         }
-        self.draft = Draft::new(Live::costing(self.piece_cost_ms));
+        self.draft = Draft::new(Live::with_previous_recognition_time(self.last_piece_recognition_ms));
         if let Err(error) = self.platform.start_capture(&settings.microphone) {
             self.session = Session::new();
             self.platform.chime(Chime::Error);
             self.notice(&error, true, false);
             return false;
         }
-        self.unsure = Some((at + crate::hotkey::SETTLE_MS, None));
-        if !unsure {
+        self.deferred_feedback = Some((at + crate::hotkey::SETTLE_MS, None));
+        if !defer_feedback {
             self.reveal(settings, None);
         }
         self.sync_rewrite_settings(settings);
@@ -395,7 +394,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         });
         // The last speech actually recognised says how slow the recogniser
         // is; a silent ending says nothing and leaves the measure as it was.
-        self.piece_cost_ms = draft.live.cost_ms();
+        self.last_piece_recognition_ms = draft.live.last_recognition_ms();
         let ending = match &outcome {
             Ok(Outcome::Silent) => Some((store::Ending::Silent, String::new())),
             Ok(Outcome::Nothing) => Some((store::Ending::Nothing, String::new())),
@@ -440,7 +439,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                 if settings.sounds {
                     self.platform.chime(Chime::Error);
                 }
-                self.kept = Some((audio, target, command, selection));
+                self.retry_recording = Some((audio, target, command, selection));
                 self.session.offer_undo();
                 self.notice(&error, true, true);
             }

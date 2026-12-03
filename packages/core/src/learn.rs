@@ -1,5 +1,5 @@
 use crate::asr::Heard;
-use crate::diff::{align, normalize, words, Op};
+use crate::diff::{align, normalize, words, AlignmentOperation};
 use crate::format::Replacement;
 
 /// Below this the recogniser was close to guessing between words, as in
@@ -34,18 +34,18 @@ fn strip(word: &str) -> &str {
 /// Corrections found by comparing `before` with the corrected `after`.
 /// Only small swaps count: a rewritten sentence teaches nothing about spelling.
 pub fn corrections(before: &str, after: &str) -> Vec<Replacement> {
-    let ops = align(before, after);
+    let operations = align(before, after);
     let total = words(before).len().max(1);
-    let changed: usize = ops
+    let changed: usize = operations
         .iter()
-        .map(|op| if let Op::Change(left, _) = op { left.len().max(1) } else { 0 })
+        .map(|operation| if let AlignmentOperation::Change(left, _) = operation { left.len().max(1) } else { 0 })
         .sum();
     if changed * 2 > total && total > 3 {
         return vec![];
     }
     let mut found: Vec<Replacement> = Vec::new();
-    for op in &ops {
-        let Op::Change(left, right) = op else {
+    for operation in &operations {
+        let AlignmentOperation::Change(left, right) = operation else {
             continue;
         };
         if left.is_empty() || right.is_empty() || left.len() > 3 || right.len() > 3 {
@@ -71,8 +71,8 @@ pub fn corrections(before: &str, after: &str) -> Vec<Replacement> {
         found.push(Replacement { from, to });
     }
     // Capitalisation fixes ("github" → "GitHub") align as equal words.
-    for op in &ops {
-        let Op::Same(left, right) = op else { continue };
+    for operation in &operations {
+        let AlignmentOperation::Same(left, right) = operation else { continue };
         let (left, right) = (strip(left), strip(right));
         let cased = right.chars().skip(1).any(char::is_uppercase);
         if left != right && cased && learnable(right) && !found.iter().any(|known| known.from == left.to_lowercase()) {

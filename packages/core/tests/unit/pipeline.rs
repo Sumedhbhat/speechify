@@ -347,7 +347,7 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     let mut draft = drafted(&mut asr, &longer);
     assert!(draft.clean(&to, (&mut circuit, 0)));
     let hint = Hint::default();
-    let now = &longer[draft.live.done()..];
+    let now = &longer[draft.live.consumed_samples()..];
     assert!(draft.live.advance(now, &mut asr, &hint).unwrap());
     assert!(!draft.clean(&to, (&mut circuit, 0)));
     assert!(draft.whole);

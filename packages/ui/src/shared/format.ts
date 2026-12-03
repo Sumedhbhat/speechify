@@ -32,16 +32,16 @@ export function todayKey(now: Date = new Date()): string {
   return dayKey(now.getTime() / 1000, -now.getTimezoneOffset());
 }
 
-function keyDate(key: string): Date {
+function parseDayKey(key: string): Date {
   return new Date(`${key}T00:00:00Z`);
 }
 
 export function dayLabel(key: string, today: string): string {
   if (key === today) return "Today";
-  const yesterday = new Date(keyDate(today).getTime() - DAY_MS).toISOString().slice(0, 10);
+  const yesterday = new Date(parseDayKey(today).getTime() - DAY_MS).toISOString().slice(0, 10);
   if (key === yesterday) return "Yesterday";
   const sameYear = key.slice(0, 4) === today.slice(0, 4);
-  return keyDate(key).toLocaleDateString(undefined, {
+  return parseDayKey(key).toLocaleDateString(undefined, {
     timeZone: "UTC",
     weekday: "long",
     day: "numeric",
@@ -51,7 +51,7 @@ export function dayLabel(key: string, today: string): string {
 }
 
 export function shortDate(key: string): string {
-  return keyDate(key).toLocaleDateString(undefined, {
+  return parseDayKey(key).toLocaleDateString(undefined, {
     timeZone: "UTC",
     day: "numeric",
     month: "short",
@@ -60,7 +60,7 @@ export function shortDate(key: string): string {
 }
 
 export function monthName(key: string): string {
-  return keyDate(key).toLocaleDateString(undefined, { timeZone: "UTC", month: "short" });
+  return parseDayKey(key).toLocaleDateString(undefined, { timeZone: "UTC", month: "short" });
 }
 
 export function timeOfDay(unixSeconds: number, offsetMin: number): string {
@@ -79,8 +79,8 @@ export function dateTime(unixSeconds: number): string {
 }
 
 export function hourLabel(hour: number): string {
-  const h12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${h12} ${hour < 12 ? "am" : "pm"}`;
+  const twelveHourClock = hour % 12 === 0 ? 12 : hour % 12;
+  return `${twelveHourClock} ${hour < 12 ? "am" : "pm"}`;
 }
 
 export function greeting(hour: number): string {
