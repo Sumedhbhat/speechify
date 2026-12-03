@@ -39,6 +39,8 @@ export function settings(): Settings {
       model: "qwen2.5:1.5b",
       timeout_ms: 3000,
       min_words: 4,
+      use_custom_prompt: false,
+      custom_prompt: "",
     },
     teacher: {
       enabled: false,

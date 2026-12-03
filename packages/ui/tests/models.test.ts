@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RewriteStatus, Status } from "../src/shared/api";
+import type { RewriteStatus, Settings, Status } from "../src/shared/api";
 import { createModelsPage, HEARTBEAT_MS, ollamaHas } from "../src/pages/models";
 import type { Page } from "../src/shared/deps";
 import {
@@ -190,6 +190,29 @@ describe("models page", () => {
       }),
     );
     expect(byLabel<HTMLInputElement>(document, "Key").type).toBe("password");
+  });
+
+  it("keeps the custom cleanup prompt when switching back to the built-in prompt", async () => {
+    await setup();
+    const useCustom = byLabel<HTMLInputElement>(document, "Use a custom cleanup prompt");
+    const field = byLabel<HTMLTextAreaElement>(document, "Custom cleanup prompt");
+    const prompt = "Use a friendly tone.\nReturn only the revised text.";
+    expect(useCustom.checked).toBe(false);
+    change(field, prompt);
+    change(useCustom, true);
+    await settle();
+    expect((ctx.api.saveSettings.mock.lastCall![0] as Settings).rewrite).toMatchObject({
+      use_custom_prompt: true,
+      custom_prompt: prompt,
+    });
+    change(useCustom, false);
+    await settle();
+    expect((ctx.api.saveSettings.mock.lastCall![0] as Settings).rewrite).toMatchObject({
+      use_custom_prompt: false,
+      custom_prompt: prompt,
+    });
+    await page.show();
+    expect(byLabel<HTMLTextAreaElement>(document, "Custom cleanup prompt").value).toBe(prompt);
   });
 
   it("downloads a language model through Ollama", async () => {

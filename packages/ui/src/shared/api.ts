@@ -31,6 +31,8 @@ export interface Settings {
     model: string;
     timeout_ms: number;
     min_words: number;
+    use_custom_prompt: boolean;
+    custom_prompt: string;
   };
   teacher: {
     enabled: boolean;

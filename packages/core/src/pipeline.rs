@@ -3,7 +3,7 @@ use crate::context::{categorize, Category, Target};
 use crate::format::{self, Edits, Options};
 use crate::job::Job;
 use crate::live::Live;
-use crate::llm::{cleanup_prompt, command_prompt, vet_cleanup_after, vet_command, Brief, Rewriter};
+use crate::llm::{cleanup_input, cleanup_prompt, command_prompt, vet_cleanup_after, vet_command, Brief, Rewriter};
 use crate::settings::{Cleanup, Settings, Style};
 use crate::store::{Clock, Dictation, Store};
 use crate::trace::{self, Detail, ModelTime, Stage, Timed};
@@ -238,20 +238,28 @@ fn prepare(raw: &str, to: &Destination, (circuit, now_ms): (&RewriteCircuit, u64
             hits(&mut composed, to, &rules, &by_rules.fired, whole);
             return Err((!composed.text.is_empty() || composed.press_enter).then_some(composed));
         }
-        let vocabulary = store.vocabulary();
-        let examples = store.examples(category, 3);
-        let brief = Brief {
-            level: settings.rewrite.level,
-            style: category.style(&settings.styles),
-            category,
-            spelling: settings.spelling,
-            numbers: settings.numbers,
-            target,
-            vocabulary: &vocabulary,
-            examples: &examples,
-            before,
+        let custom = settings.rewrite.custom_prompt.trim();
+        let (system, user) = if settings.rewrite.use_custom_prompt && !custom.is_empty() {
+            (
+                format!("{custom}\n\nEdit only the transcript inside RAW. Use CONTEXT and EARLIER as context, and omit labels and delimiters from the output."),
+                cleanup_input(&heard, target, before),
+            )
+        } else {
+            let vocabulary = store.vocabulary();
+            let examples = store.examples(category, 3);
+            let brief = Brief {
+                level: settings.rewrite.level,
+                style: category.style(&settings.styles),
+                category,
+                spelling: settings.spelling,
+                numbers: settings.numbers,
+                target,
+                vocabulary: &vocabulary,
+                examples: &examples,
+                before,
+            };
+            cleanup_prompt(&heard, &brief)
         };
-        let (system, user) = cleanup_prompt(&heard, &brief);
         return Ok(Asking {
             out: composed,
             heard,

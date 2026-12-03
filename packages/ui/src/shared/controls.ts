@@ -104,19 +104,22 @@ export function text(
     placeholder?: string;
     type?: string;
     list?: string;
+    rows?: number;
     reset?: { label: string; value: string };
   },
 ): HTMLElement {
   const id = nextId("text");
   const error = errorSlot();
-  const input = createElement("input", {
+  const attrs = {
     id,
-    type: binding.type ?? "text",
     placeholder: binding.placeholder ?? "",
     spellcheck: false,
     autocomplete: "off",
     "aria-describedby": describedBy(id, binding),
-  });
+  };
+  const input = binding.rows
+    ? createElement("textarea", { ...attrs, rows: binding.rows })
+    : createElement("input", { ...attrs, type: binding.type ?? "text" });
   if (binding.list) input.setAttribute("list", binding.list);
   const write = (value: string) => {
     if (input.value === value) return;

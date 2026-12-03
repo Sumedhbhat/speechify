@@ -332,6 +332,19 @@ export function createModelsPage(dependencies: PageDependencies): Page {
         get: (s) => s.rewrite.min_words,
         set: (s, v) => (s.rewrite.min_words = v),
       }),
+      toggle(store, settings, {
+        label: "Use a custom cleanup prompt",
+        hint: "Switch off to use the built-in prompt and keep your custom text saved.",
+        get: (s) => s.rewrite.use_custom_prompt,
+        set: (s, v) => (s.rewrite.use_custom_prompt = v),
+      }),
+      text(store, settings, {
+        label: "Custom cleanup prompt",
+        hint: "Replaces the built-in model instructions for style, spelling, numbers, vocabulary, and learned examples. An empty field uses the built-in prompt.",
+        rows: 5,
+        get: (s) => s.rewrite.custom_prompt,
+        set: (s, v) => (s.rewrite.custom_prompt = v),
+      }),
       createElement("details", { className: "advanced" }, [
         createElement("summary", { textContent: "Remote speech server" }),
         createElement("p", {
