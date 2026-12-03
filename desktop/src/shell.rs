@@ -237,13 +237,21 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         menu.insert(&update, 7)?;
         crate::updates::watch(app, update);
     }
-    let mut tray = TrayIconBuilder::with_id("main")
+    let tray = TrayIconBuilder::with_id("main")
         .tooltip("Speechify")
         .menu(&menu)
         .show_menu_on_left_click(true);
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
+    #[cfg(target_os = "macos")]
+    let tray = tray
+        .icon(tauri::image::Image::from_bytes(include_bytes!(
+            "../icons/tray-template.png"
+        ))?)
+        .icon_as_template(true);
+    #[cfg(not(target_os = "macos"))]
+    let tray = match app.default_window_icon() {
+        Some(icon) => tray.icon(icon.clone()),
+        None => tray,
+    };
     tray.on_menu_event(|app, event| {
         let shared = app.state::<Arc<Shared>>();
         match event.id().as_ref() {
