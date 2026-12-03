@@ -298,7 +298,7 @@ def unchanged(baseline_doc, run_url, head_sha, not_measured):
 def render(
     current, baseline_doc, run_url, limit=None, with_json=True, head_sha="", same_build=(), not_measured=()
 ):
-    if not current and not_measured:
+    if not current and {key for key, _ in PLATFORMS} <= set(not_measured):
         return unchanged(baseline_doc, run_url, head_sha, not_measured)
     baseline = (baseline_doc or {}).get("platforms", {})
     sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
