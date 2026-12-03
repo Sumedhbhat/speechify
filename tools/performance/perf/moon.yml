@@ -35,7 +35,7 @@ tasks:
       - "group://workspace"
       - "$SPEECHIFY_REQUIRE_NATIVE"
   test-report:
-    script: 'python3 -m unittest discover -s tools/performance/perf -p "test_*.py" && python3 -m unittest discover -s tools/ci -p "test_*.py"'
+    script: 'python3 -m unittest discover -s tools/performance/perf -p "test_*.py" && python3 -m unittest discover -s tools/ci -p "test_*.py" && node --test "tools/ci/*.test.mjs"'
     inputs:
       - "**/*"
       - "group://workspace"

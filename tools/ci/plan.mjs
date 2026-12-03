@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { compiledOnly } from "./compiled.mjs";
 
 const STEPS = {
   lint: ["lint", "test-report"],
@@ -140,23 +141,10 @@ function changedFiles(base) {
   return [...files];
 }
 
-const COMPILED = [
-  "packages/core/",
-  "tools/performance/perf/src/",
-  "tools/performance/perf/moon.yml",
-  "Cargo.toml",
-  "Cargo.lock",
-  "rust-toolchain.toml",
-];
-
-function compiledOnly(base) {
-  const files = changedFiles(base);
-  return (
-    Boolean(files?.length) &&
-    files.every((file) =>
-      COMPILED.some((entry) => (entry.endsWith("/") ? file.startsWith(entry) : file === entry)),
-    )
-  );
+function gateAffectedBy(files) {
+  const query = ["query", "affected", "--downstream", "deep"];
+  const { tasks = {} } = moon(query, JSON.stringify({ files }));
+  return GATE.some((id) => id in tasks);
 }
 
 function gatePinsOnly(base, tasks) {
@@ -164,11 +152,7 @@ function gatePinsOnly(base, tasks) {
   const files = changedFiles(base);
   if (!files?.includes("Cargo.toml")) return null;
   const others = files.filter((file) => file !== "Cargo.toml");
-  if (others.length) {
-    const query = ["query", "affected", "--downstream", "deep"];
-    const { tasks: without = {} } = moon(query, JSON.stringify({ files: others }));
-    if (GATE.some((id) => id in without)) return null;
-  }
+  if (others.length && gateAffectedBy(others)) return null;
   try {
     const used = gateDependencies();
     if (!used) return null;
@@ -260,7 +244,7 @@ for (const [step, names] of Object.entries(STEPS)) {
 outputs.fixtures = "core:test" in tasks;
 outputs.native = ids.some((id) => id.startsWith("desktop:") || id === "e2e:run");
 outputs.measure = measure;
-outputs.compiled_only = Boolean(prBase && measure && compiledOnly(prBase));
+outputs.compiled_only = Boolean(prBase && measure && compiledOnly(changedFiles(prBase), gateAffectedBy));
 for (const [key, value] of Object.entries(outputs)) {
   appendFileSync(env.GITHUB_OUTPUT ?? "/dev/stdout", `${key}=${value}\n`);
 }
@@ -279,7 +263,7 @@ const summary = [
   ...(outputs.compiled_only
     ? [
         ``,
-        `Every change is in code built into \`perf\`, so a platform whose \`perf\` build is the same as the base's is not measured.`,
+        `Every change that reaches the gate is in code built into \`perf\`, so a platform whose \`perf\` build is the same as the base's is not measured.`,
       ]
     : []),
   ``,
