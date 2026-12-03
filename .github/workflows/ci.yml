@@ -115,6 +115,8 @@ jobs:
           npx moon run ${{ steps.plan.outputs.test_tasks }}
       - name: Build the performance binary
         if: steps.plan.outputs.measure == 'true'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C link-arg=/Brepro
         run: |
           npx moon run perf:release
           mkdir -p .build/perf-bin/head
@@ -128,12 +130,13 @@ jobs:
         if: steps.main.outputs.sha
         with:
           path: .build/perf-bin/main
-          key: perf-main-${{ matrix.platform }}-${{ steps.main.outputs.sha }}
+          key: perf-main-reproducible-${{ matrix.platform }}-${{ steps.main.outputs.sha }}
       - name: Build the performance binary from main
         if: steps.main.outputs.sha && steps.main-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         env:
           MAIN_SHA: ${{ steps.main.outputs.sha }}
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C link-arg=/Brepro
         run: |
           git worktree add --detach .build/main-src "$MAIN_SHA"
           if [ -f .build/main-src/tools/ci/cargo-manifests.mjs ]; then node .build/main-src/tools/ci/cargo-manifests.mjs; fi

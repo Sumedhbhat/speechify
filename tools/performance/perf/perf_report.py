@@ -450,7 +450,10 @@ def main():
     args = parser.parse_args()
     same_build = args.same_build.split()
     not_measured = args.not_measured.split()
-    sides = load_platforms(args.results)
+    sides = {
+        side: {key: value for key, value in found.items() if key not in not_measured}
+        for side, found in load_platforms(args.results).items()
+    }
     current = sides["head"]
     missing = [label for key, label in PLATFORMS if key not in current]
     if args.complete and missing:
