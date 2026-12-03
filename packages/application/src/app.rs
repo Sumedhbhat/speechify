@@ -844,13 +844,17 @@ mod tests {
         };
         let first = library.controller(Fake::default(), models(), probe).unwrap();
         assert!(!first.settings().rewrite.enabled, "no graphics card: rules only");
+        assert_eq!(first.settings().rewrite.url, "http://127.0.0.1:11434");
+        assert_eq!(first.settings().rewrite.model, "qwen3:1.7b");
         assert!(first.store.get("first_run_plan").is_some());
 
         let mut settings = library.settings();
         settings.sounds = false;
+        settings.rewrite.url = "http://127.0.0.1:18080/v1".into();
         library.save_settings(&settings, |_| Ok(())).unwrap();
         let again = library.controller(Fake::default(), models(), probe).unwrap();
         assert!(!again.settings().sounds);
+        assert_eq!(again.settings().rewrite.url, settings.rewrite.url);
         assert_eq!(probes.get(), 1, "only the first start probes devices");
 
         let library = crate::library::tests::with_missing_data_dir(library);

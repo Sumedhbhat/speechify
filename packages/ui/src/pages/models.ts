@@ -9,6 +9,8 @@ import { confirmButton, errorText, h, icon, pageHeader, section, toast } from ".
 /** How often the open Models page asks the language-model server again. */
 export const HEARTBEAT_MS = 10_000;
 
+const OLLAMA_URL = "http://127.0.0.1:11434";
+
 const DEVICES: [string, string][] = [
   ["auto", "Automatic"],
   ["cpu", "Processor (CPU)"],
@@ -298,11 +300,12 @@ export function createModelsPage(deps: Deps): Page {
       }),
       text(store, settings, {
         label: "Server",
-        hint: "Ollama (the default) or any OpenAI-compatible server, with an address ending in /v1.",
-        placeholder: "http://127.0.0.1:11434",
+        hint: "Use local Ollama or enter an OpenAI-compatible address ending in /v1.",
+        placeholder: OLLAMA_URL,
         type: "url",
         get: (s) => s.rewrite.url,
         set: (s, v) => (s.rewrite.url = v),
+        reset: { label: "Use Ollama default", value: OLLAMA_URL },
       }),
       reachRow,
       modelField,
