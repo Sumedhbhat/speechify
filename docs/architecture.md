@@ -304,7 +304,7 @@ The bar is its own window (`packages/ui/bar.html`), transparent, always on top, 
 
 1. Pick the pass in `packages/core/src/format/` that owns the behaviour, or add a file and declare it in `format/mod.rs`. Order matters: the passes run in the order written in `format()`.
 2. A pass takes text and `&mut Edits`, and returns text. Increment the matching counter in `Edits` for each change, and add a field there if it is a new kind of change. `Edits::total` is the "fixes made" figure.
-3. Write the tests first, in the same file, as input and output pairs. Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
+3. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/unit/format/` (a new pass gets a new test file there and the three-line `#[cfg(test)] #[path] mod tests;` stub at the end of its source; see [Where tests live](testing.md#where-tests-live)). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
 4. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm.rs`. The rule still matters, because it is the fallback.
 5. If the rule must hold even after the model has written the text (spelling, grouping, tone), put it in `format::finish`, not only in `format::format`.
 6. Run `cargo test -p speechify-core` and `bash scripts/coverage.sh core`. Every line must be covered. The change also runs the performance gate on the pull request, so check the scenarios in its comment.
