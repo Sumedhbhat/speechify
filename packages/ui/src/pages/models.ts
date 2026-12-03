@@ -86,6 +86,7 @@ export function createModelsPage(dependencies: PageDependencies): Page {
   );
   const reachRow = createElement("div", { className: "reach" }, [reachNote, refreshButton]);
   let shown = "";
+  // Page loads and server checks share this ID so a stale reply from either path cannot replace newer status.
   let latestStatusRequestId = 0;
   let heartbeat: ReturnType<typeof setTimeout> | undefined;
   const pullButton = createElement(

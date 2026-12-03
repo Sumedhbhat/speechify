@@ -173,10 +173,12 @@ export interface Insights {
   streak: number;
   longest_streak: number;
   active_days: number;
+  /** Calendar days in chronological order, starting on a Monday. */
   days: Day[];
   apps: Share[];
   categories: Share[];
   hours: number[];
+  /** Seven word counts, from Monday through Sunday. */
   weekdays: number[];
   median_ms: number;
   p95_ms: number;
