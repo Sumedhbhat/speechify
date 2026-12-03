@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 const files = execFileSync("git", ["ls-files", "-z", "*.rs"], { encoding: "utf8" })
   .split("\0")
@@ -38,7 +39,7 @@ function testOnly(attribute) {
   const cfgAttr = body.match(/^cfg_attr\s*\(([\s\S]*)\)$/);
   if (cfgAttr) {
     const [predicate, ...applied] = split(cfgAttr[1]);
-    return needsTest(predicate) || applied.some((part) => /^(\w+::)*test$/.test(part));
+    return needsTest(predicate) || applied.some((part) => testOnly(`#[${part}]`));
   }
   return false;
 }
@@ -58,13 +59,23 @@ function attributes(text) {
   return found;
 }
 
-const STUB = /^\s*#\[path = "[^"]*\/tests\/unit\/[^"]+\.rs"\]\s*(pub\(crate\) )?mod tests;/;
+const STUB = /^\s*#\[path = "([^"]+)"\]\s*(pub\(crate\) )?mod tests;/;
+
+function stubIsAllowed(file, rest) {
+  const stub = rest.match(STUB);
+  if (!stub) return false;
+  const parts = file.split("/");
+  const crate = parts.slice(0, parts.lastIndexOf("src")).join("/");
+  const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), stub[1]));
+  return target.startsWith(`${crate}/tests/unit/`) && target.endsWith(".rs");
+}
+
 const problems = [];
 for (const file of files) {
   const text = readFileSync(file, "utf8");
   for (const attribute of attributes(text)) {
     if (!testOnly(attribute.text)) continue;
-    const allowed = attribute.text === "#[cfg(test)]" && STUB.test(text.slice(attribute.end));
+    const allowed = attribute.text === "#[cfg(test)]" && stubIsAllowed(file, text.slice(attribute.end));
     if (!allowed) {
       const line = text.slice(0, attribute.at).split("\n").length;
       problems.push(`${file}:${line}: ${attribute.text} in a source file`);
