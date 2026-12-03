@@ -55,6 +55,7 @@ runs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
+        mkdir -p .build/perf
         args=(--head-sha "$HEAD_SHA" --run-url "$RUN_URL" --out-json .build/perf/performance.json \
           --out-md .build/perf/comment.md --out-summary .build/perf/summary.md)
         if [ "$TARGET" = branch ]; then

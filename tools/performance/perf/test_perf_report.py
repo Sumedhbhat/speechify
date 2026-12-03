@@ -301,6 +301,16 @@ class Command(unittest.TestCase):
         self.assertIn("No results from Windows", body)
         self.assertIn("Not measured on Linux, macOS", body)
 
+    def test_results_from_an_earlier_attempt_are_ignored_for_a_platform_not_measured(self):
+        out, record, body = self.run_report(
+            everywhere(time_ms=1300.0), "--main-sha", "feedface99", "--not-measured", "windows", main=everywhere()
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("windows", record["platforms"])
+        self.assertNotIn("| Windows", body)
+        self.assertNotIn("Time to text on Windows", body)
+        self.assertIn("Not measured on Windows", body)
+
     def test_rounds_are_combined_by_their_median(self):
         rounds = {key: [platform(key, time_ms=t) for t in (900.0, 5000.0, 1000.0)] for key, _ in perf_report.PLATFORMS}
         process_result, record, _ = self.run_report(rounds, "--complete")
