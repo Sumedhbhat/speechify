@@ -28,7 +28,11 @@ impl Library {
     }
 
     pub(crate) fn connect(&self) -> Result<Store> {
-        Store::open(&self.data_dir.join(DATABASE))
+        Store::open(&self.database())
+    }
+
+    pub fn database(&self) -> PathBuf {
+        self.data_dir.join(DATABASE)
     }
 
     pub fn controller<P: Platform, E: Engines>(
@@ -156,6 +160,7 @@ pub(crate) mod tests {
         let dir = speechify_core::testing::temp_dir("library-open").join("nested");
         let library = Library::open(&dir, clock).unwrap();
         assert!(dir.join("speechify.db").exists());
+        assert_eq!(library.database(), dir.join("speechify.db"));
         assert_eq!(library.data_dir(), dir);
         assert_eq!(library.models_dir(), dir.join("models"));
         assert_eq!(library.audio_dir(), dir.join("audio"));

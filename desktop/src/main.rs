@@ -11,6 +11,7 @@ mod updates;
 mod worker;
 
 use speechify_application::app::Bar;
+#[cfg(not(feature = "e2e"))]
 use speechify_application::session::Event;
 use std::sync::Arc;
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -33,25 +34,29 @@ fn main() {
     let toggle = args.iter().any(|arg| arg == "--toggle");
     let cancel = args.iter().any(|arg| arg == "--cancel");
     let background = args.iter().any(|arg| arg == "--background") || toggle || cancel;
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            // A second launch talks to the running app: `speechify --toggle`
-            // starts or stops dictation (for system shortcuts on Wayland).
-            let Some(shared) = app.try_state::<Arc<worker::Shared>>() else { return };
-            if args.iter().any(|arg| arg == "--toggle") {
-                shared.send(worker::Msg::Input(Event::BarClick));
-            } else if args.iter().any(|arg| arg == "--update") {
-                // `speechify --update` installs the newest release, if any.
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = updates::install(&app).await;
-                });
-            } else if args.iter().any(|arg| arg == "--cancel") {
-                shared.send(worker::Msg::Input(Event::BarCancel));
-            } else if !args.iter().any(|arg| arg == "--background") {
-                shell::show_main(app, "home");
-            }
-        }))
+    let builder = tauri::Builder::default();
+    #[cfg(feature = "e2e")]
+    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+    #[cfg(not(feature = "e2e"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        // A second launch talks to the running app: `speechify --toggle`
+        // starts or stops dictation (for system shortcuts on Wayland).
+        let Some(shared) = app.try_state::<Arc<worker::Shared>>() else { return };
+        if args.iter().any(|arg| arg == "--toggle") {
+            shared.send(worker::Msg::Input(Event::BarClick));
+        } else if args.iter().any(|arg| arg == "--update") {
+            // `speechify --update` installs the newest release, if any.
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = updates::install(&app).await;
+            });
+        } else if args.iter().any(|arg| arg == "--cancel") {
+            shared.send(worker::Msg::Input(Event::BarCancel));
+        } else if !args.iter().any(|arg| arg == "--background") {
+            shell::show_main(app, "home");
+        }
+    }));
+    builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -100,7 +105,7 @@ fn main() {
             commands::install_update,
         ])
         .setup(move |app| {
-            match app.path().app_log_dir() {
+            match startup::log_dir(app.handle()) {
                 Ok(dir) => {
                     if let Err(error) = diagnostics::init(&dir) {
                         eprintln!("Could not start Speechify diagnostics: {error}");

@@ -1,6 +1,6 @@
 # Working in this repository
 
-Speechify is a [moon](https://moonrepo.dev) workspace over a Cargo workspace and one TypeScript project. Each directory with a `moon.yml` is one moon project, listed in `.moon/workspace.yml`. The executable is `desktop/`, the libraries it is built from are in `packages/`, and the offline quality tools are in `tools/performance/`:
+Speechify is a [moon](https://moonrepo.dev) workspace over a Cargo workspace and one TypeScript project. Each directory with a `moon.yml` is one moon project, listed in `.moon/workspace.yml`. The executable is `desktop/`, the libraries it is built from are in `packages/`, the offline quality tools are in `tools/performance/`, and the end-to-end tests are in `tests/e2e/`:
 
 | Project | Directory | What it is | Gate |
 | --- | --- | --- | --- |
@@ -11,12 +11,13 @@ Speechify is a [moon](https://moonrepo.dev) workspace over a Cargo workspace and
 | `ui` | `packages/ui/` | The interface (Vite, Vitest) | `lint`, `test`, `build`, `coverage` (100%) |
 | `perf` | `tools/performance/perf/` | The performance gate: model speed and cleanup scenarios | `lint`, `test`, `test-report`, `release`, `measure` |
 | `bench` | `tools/performance/bench/` | Offline evaluation on recorded clips | `lint`, `test` |
+| `e2e` | `tests/e2e/` | End-to-end tests: the real app on seeded data, driven through WebDriver, with a step-by-step replay | `lint`, `test`, `run` |
 
 `perf` and `bench` depend on `core` alone. Only `packages/core/`, `tools/performance/perf/`, the Rust toolchain, the native runtime pin, the performance report action and the CI setup can change what the performance gate measures, so CI runs it for nothing else. Keep it that way: model, prompt, formatting and pipeline code goes in `core`; anything about keys, sessions, windows or the interface goes in `application`, `os`, `desktop` or `ui`. If `core` needs something from those, the design is wrong.
 
 Project edges are `dependsOn` in each `moon.yml`. Only the root `Cargo.toml` is tracked; it holds every external dependency version. Each crate's `Cargo.toml` is generated from `dependsOn` and `project.metadata.cargo` in its `moon.yml` by `npm ci` or `npm run sync:cargo`, so edit the `moon.yml`, never the generated file. `node tools/ci/check-graph.mjs` compares `cargo metadata` with Moon's edges, and CI fails if they drift. See [Cargo manifests](docs/architecture.md#cargo-manifests).
 
-Moon enforces project dependencies using the layer and tag constraints in `.moon/workspace.yml`. `desktop` uses `application`, `os`, `ui` and `core`. `application` uses `core` only and reaches the OS through its `Platform` trait. `ui`, `os` and `core` use nothing in the workspace. `bench` and `perf` use `core` only. Within projects, keep desktop's direct engine access in `startup.rs`, `models.rs` and `platform.rs`. Use cases go in `application`, and a Tauri command calls one of its operations. In `packages/ui/src`, imports go from the shell to `pages/`, then to `features/<name>/` and `shared/`. See [Architecture layers](docs/architecture.md#layers).
+Moon enforces project dependencies using the layer and tag constraints in `.moon/workspace.yml`. `desktop` uses `application`, `os`, `ui` and `core`. `application` uses `core` only and reaches the OS through its `Platform` trait. `ui`, `os` and `core` use nothing in the workspace. `bench` and `perf` use `core` only. `e2e` uses `application` and `core` for its seeder and runs `desktop` as a separate process. Within projects, keep desktop's direct engine access in `startup.rs`, `models.rs` and `platform.rs`. Use cases go in `application`, and a Tauri command calls one of its operations. In `packages/ui/src`, imports go from the shell to `pages/`, then to `features/<name>/` and `shared/`. See [Architecture layers](docs/architecture.md#layers).
 
 Before you finish a change, see what it reaches and run that:
 
@@ -26,6 +27,6 @@ npx moon query affected origin/main:HEAD --downstream deep  # the whole branch, 
 npx moon run :lint :test :build --affected --downstream deep
 ```
 
-`measure` needs the default models and a language model server; leave it to CI unless you are changing `tools/performance/perf/`.
+`measure` needs the default models and a language model server; leave it to CI unless you are changing `tools/performance/perf/`. `e2e:run` builds and opens the real app; run it when you change what a user sees or does (see [docs/testing.md](docs/testing.md#end-to-end-tests)).
 
 More: [docs/architecture.md](docs/architecture.md) (projects, edges, modules), [docs/testing.md](docs/testing.md) (tests, coverage, CI, the performance gate), [docs/building.md](docs/building.md).

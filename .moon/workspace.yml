@@ -6,6 +6,7 @@ projects:
   ui: packages/ui
   perf: tools/performance/perf
   bench: tools/performance/bench
+  e2e: tests/e2e
 
 vcs:
   client: git
@@ -26,5 +27,6 @@ constraints:
     "layer/engine": ["layer/foundation"]
     "layer/benchmark": ["layer/engine"]
     "layer/performance": ["layer/engine"]
+    "layer/e2e": ["layer/application", "layer/engine", "layer/presentation"]
 
 telemetry: false

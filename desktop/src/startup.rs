@@ -79,8 +79,33 @@ pub fn runtime_dir(app: &AppHandle) -> PathBuf {
         .join("native")
 }
 
+fn data_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+    match test_data_dir() {
+        Some(dir) => Ok(dir),
+        None => app.path().app_data_dir(),
+    }
+}
+
+pub fn log_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+    match test_data_dir() {
+        Some(dir) => Ok(dir.join("logs")),
+        None => app.path().app_log_dir(),
+    }
+}
+
+#[cfg(feature = "e2e")]
+fn test_data_dir() -> Option<PathBuf> {
+    let dir = std::env::var_os("SPEECHIFY_E2E_DATA_DIR").filter(|dir| !dir.is_empty());
+    Some(PathBuf::from(dir.expect("an e2e build needs SPEECHIFY_E2E_DATA_DIR")))
+}
+
+#[cfg(not(feature = "e2e"))]
+fn test_data_dir() -> Option<PathBuf> {
+    None
+}
+
 pub fn library(app: &AppHandle) -> Result<Library, Box<dyn std::error::Error>> {
-    Ok(Library::open(&app.path().app_data_dir()?, platform::clock)?)
+    Ok(Library::open(&data_dir(app)?, platform::clock)?)
 }
 
 pub fn controller(app: &AppHandle, state: &Shared) -> speechify_application::Result<Controller<Desktop, Models>> {

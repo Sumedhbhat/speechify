@@ -1,0 +1,55 @@
+language: rust
+layer: automation
+tags: ["layer/e2e", "scope/desktop"]
+dependsOn: ["application", "core"]
+
+project:
+  metadata:
+    cargo:
+      package:
+        name: speechify-e2e
+        description: "End-to-end tests: seeds a scratch library and drives the real app through WebDriver"
+        publish: false
+      bin:
+        - name: seed
+          path: src/main.rs
+      dependencies:
+        serde: { features: ["derive"] }
+        serde_json: {}
+        chrono: { features: ["clock"] }
+
+tasks:
+  lint:
+    script: "cargo fmt -p speechify-e2e --check && cargo clippy -p speechify-e2e --all-targets --locked -- -D warnings && prettier --check tests/e2e && tsc -p tests/e2e"
+    inputs:
+      - "**/*"
+      - "group://rust"
+      - "group://npm"
+      - "group://workspace"
+      - "/rustfmt.toml"
+      - "/.prettierrc.json"
+  test:
+    command: "cargo test -p speechify-e2e --locked"
+    inputs:
+      - "**/*"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://rust"
+      - "group://workspace"
+  run:
+    script: "cargo build -p speechify --features e2e --locked && cargo build -p speechify-e2e --locked && wdio run tests/e2e/wdio.conf.ts"
+    deps: ["ui:build"]
+    inputs:
+      - "**/*"
+      - "!**/*.md"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "/desktop/**/*"
+      - "!/desktop/**/*.md"
+      - "/packages/os/**/*"
+      - "/packages/ui/**/*"
+      - "!/packages/ui/**/*.md"
+      - "group://rust"
+      - "group://npm"
+      - "group://workspace"
+      - "group://native"
+    options:
+      cache: false

@@ -7,6 +7,7 @@ const STEPS = {
   lint: ["lint", "test-report"],
   test: ["test", "build"],
   coverage: ["coverage"],
+  e2e: ["run"],
 };
 const TARGETS = [...Object.values(STEPS).flat(), "release", "measure"];
 const env = process.env;
@@ -238,7 +239,7 @@ for (const [step, names] of Object.entries(STEPS)) {
   outputs[`${step}_tasks`] = selected.join(" ");
 }
 outputs.fixtures = "core:test" in tasks;
-outputs.native = ids.some((id) => id.startsWith("desktop:"));
+outputs.native = ids.some((id) => id.startsWith("desktop:") || id === "e2e:run");
 outputs.measure = measure;
 for (const [key, value] of Object.entries(outputs)) {
   appendFileSync(env.GITHUB_OUTPUT ?? "/dev/stdout", `${key}=${value}\n`);
