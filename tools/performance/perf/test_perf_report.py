@@ -272,7 +272,7 @@ class Command(unittest.TestCase):
         self.assertIn("No results from Windows", process_result.stderr)
 
     def test_nothing_measured_because_every_build_is_the_same(self):
-        out, record, body = self.run_report(
+        process_result, record, body = self.run_report(
             {},
             "--main-sha",
             "feedface99",
@@ -285,7 +285,7 @@ class Command(unittest.TestCase):
             "--not-measured",
             "linux  macos windows",
         )
-        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertEqual(record["platforms"], {})
         self.assertTrue(body.startswith("## Performance for `0123456`\n"))
         self.assertIn("Not measured on Linux, macOS, Windows", body)
@@ -295,17 +295,17 @@ class Command(unittest.TestCase):
         self.assertTrue(body.endswith("[Run](https://run)\n"))
 
     def test_a_failed_platform_is_not_hidden_when_the_others_were_not_measured(self):
-        out, _, body = self.run_report({}, "--main-sha", "feedface99", "--not-measured", "linux macos")
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, _, body = self.run_report({}, "--main-sha", "feedface99", "--not-measured", "linux macos")
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertNotIn("No change from", body)
         self.assertIn("No results from Windows", body)
         self.assertIn("Not measured on Linux, macOS", body)
 
     def test_results_from_an_earlier_attempt_are_ignored_for_a_platform_not_measured(self):
-        out, record, body = self.run_report(
+        process_result, record, body = self.run_report(
             everywhere(time_ms=1300.0), "--main-sha", "feedface99", "--not-measured", "windows", main=everywhere()
         )
-        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertNotIn("windows", record["platforms"])
         self.assertNotIn("| Windows", body)
         self.assertNotIn("Time to text on Windows", body)
@@ -316,8 +316,8 @@ class Command(unittest.TestCase):
         for key, runs in rounds.items():
             for run, (llm, rejected) in zip(runs, ((9500.0, 2), (8000.0, 0), (9000.0, 1))):
                 run["cleanup"]["llm"].update(median_ms=llm, p90_ms=llm + 1000, rejected=rejected)
-        out, record, _ = self.run_report(rounds, "--complete")
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, record, _ = self.run_report(rounds, "--complete")
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         linux = record["platforms"]["linux"]
         self.assertEqual(linux["transcription"]["time_ms"], 900.0)
         self.assertAlmostEqual(linux["transcription"]["realtime"], 11.0 * 1000 / 900.0)
@@ -372,16 +372,16 @@ class Command(unittest.TestCase):
     def test_one_quick_round_does_not_set_the_result(self):
         main = {"linux": [platform("linux", time_ms=t) for t in (750.0, 1050.0, 1055.0, 1060.0, 1070.0)]}
         head = {"linux": [platform("linux", time_ms=t) for t in (1100.0, 1105.0, 1110.0, 1115.0, 1120.0)]}
-        out, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("1105 ms (+5%)", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_mostly_slower_rounds_are_not_hidden_by_one_quick_round(self):
         main = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1005.0, 1010.0, 1015.0, 1020.0)]}
         head = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1390.0, 1400.0, 1410.0, 1420.0)]}
-        out, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("1390 ms (~)", body)
         self.assertIn("Too noisy to tell from main, because the rounds overlap: Time to text on Linux", body)
 
@@ -393,16 +393,16 @@ class Command(unittest.TestCase):
 
         main = {"linux": [rejecting(n) for n in (0, 1, 2)]}
         head = {"linux": [rejecting(n) for n in (1, 2, 3)]}
-        out, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("2/10 (~)", body)
         self.assertIn("Too noisy to tell from main, because the rounds overlap: Answers rejected", body)
 
     def test_rounds_that_separate_are_marked(self):
         main = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1010.0, 990.0)]}
         head = {"linux": [platform("linux", time_ms=t) for t in (1150.0, 1140.0, 1160.0)]}
-        out, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("1140 ms (+15% ⚠️)", body)
         self.assertNotIn("Too noisy", body)
 
