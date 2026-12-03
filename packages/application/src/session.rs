@@ -90,7 +90,6 @@ impl Session {
         }
     }
 
-    /// Lets Undo retry a recording the app kept after a failure.
     pub fn offer_undo(&mut self) {
         self.undoable = true;
     }
@@ -107,7 +106,6 @@ impl Session {
         self.state == State::Busy
     }
 
-    /// Advances the machine. `now` is a monotonic clock in milliseconds.
     pub fn handle(&mut self, event: Event, now: u64) -> Vec<Effect> {
         use Bind::*;
         use Event::*;

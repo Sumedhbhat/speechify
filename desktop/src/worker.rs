@@ -173,7 +173,6 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
         runtime_dir: crate::startup::runtime_dir(&app),
         keyboard_available: AtomicBool::new(keyboard_available),
     });
-    // Unusable shortcuts in a hand-edited database must not stop the app.
     let _ = shared.rebind();
 
     let keys = shared.clone();
@@ -219,14 +218,11 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                 if let Some(tracker) = lock(&keys.tracker).as_mut() {
                     tracker.hold_off();
                 }
-                // Feed the tracker even if no key changed, so that what is
-                // not held goes back up.
                 keys.binding_revision.fetch_add(1, Ordering::Release);
             }
             was_paused = paused;
             let names = if paused { Vec::new() } else { keyboard.pressed() };
             let current_revision = keys.binding_revision.load(Ordering::Acquire);
-            // A settling shortcut goes down after a while with no key change.
             let settling = lock(&keys.tracker).as_ref().is_some_and(Tracker::settling);
             if names == previous && current_revision == revision && !settling {
                 continue;
@@ -344,7 +340,6 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                             None
                         } else if last_retention_check.elapsed() > Duration::from_secs(60) {
                             last_retention_check = Instant::now();
-                            // Dictations kept "for a day" expire even when nobody dictates.
                             if controller.apply_retention() {
                                 let _ = app.emit("history-changed", ());
                             }

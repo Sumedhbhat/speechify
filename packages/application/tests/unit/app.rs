@@ -93,7 +93,7 @@ impl Platform for Fake {
             offset_min: 330,
         }
     }
-    fn now_ms(&self) -> u64 {
+    fn monotonic_ms(&self) -> u64 {
         self.now
     }
 }
@@ -101,7 +101,6 @@ impl Platform for Fake {
 struct Models {
     asr: Fixed,
     llm: Option<Scripted>,
-    /// Used instead of `asr` and `llm` when set: they work on threads of their own.
     shared: Option<Shared<Fixed>>,
     sharing: Option<Sharing>,
     teacher_asr: Fixed,
@@ -345,13 +344,15 @@ fn the_first_recording_goes_by_the_last_saved_dictation() {
     assert_eq!(fresh.last_piece_recognition_ms, 30_000);
     assert_eq!(std::mem::take(&mut app.last_piece_recognition_ms), 0);
     let mut speech = speechify_core::settings::Settings::default().speech;
-    assert!(same_recogniser("parakeet-unified-en-0.6b-Q8_0", &speech));
-    // Dictations from models older versions offered say nothing.
-    assert!(!same_recogniser("whisper-large-v3-turbo-Q8_0", &speech));
-    assert!(!same_recogniser("anything", &speech));
+    assert!(matches_configured_speech_model(
+        "parakeet-unified-en-0.6b-Q8_0",
+        &speech
+    ));
+    assert!(!matches_configured_speech_model("whisper-large-v3-turbo-Q8_0", &speech));
+    assert!(!matches_configured_speech_model("anything", &speech));
     speech.remote_url = "http://server".into();
-    assert!(same_recogniser("whisper-large-v3-turbo", &speech));
-    assert!(!same_recogniser("whisper-large-v3-turbo-Q8_0", &speech));
+    assert!(matches_configured_speech_model("whisper-large-v3-turbo", &speech));
+    assert!(!matches_configured_speech_model("whisper-large-v3-turbo-Q8_0", &speech));
 }
 
 #[test]
@@ -597,10 +598,21 @@ fn apps_are_matched_by_process_or_by_name() {
         process: process.into(),
         title: "x".into(),
     };
-    assert!(same_app(&target("Slack", "Slack.EXE"), &target("Slack", "slack.exe")));
-    assert!(!same_app(&target("Slack", "slack.exe"), &target("Slack", "teams.exe")));
-    assert!(same_app(&target("Notes", ""), &target("notes", "notes.app")));
-    assert!(!same_app(&target("Notes", ""), &target("Mail", "")));
+    let recorded = target("Slack", "Slack.EXE");
+    let focused = Target {
+        title: "Different channel".into(),
+        ..target("Slack", "slack.exe")
+    };
+    assert!(targets_share_application(&focused, &recorded));
+    assert!(!targets_share_application(
+        &target("Slack", "slack.exe"),
+        &target("Slack", "teams.exe")
+    ));
+    assert!(targets_share_application(
+        &target("Notes", ""),
+        &target("notes", "notes.app")
+    ));
+    assert!(!targets_share_application(&target("Notes", ""), &target("Mail", "")));
     assert_eq!(app_name(&target("", "")), "that app");
 }
 

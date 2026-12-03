@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Delegates every recognizer operation without logging audio, hints or text.
 struct Diagnosed(Box<dyn Recognizer + Send>);
 
 impl Recognizer for Diagnosed {
@@ -121,8 +120,6 @@ impl Models {
         let mut engine = diagnostics::trace_result("model.open", || {
             Engine::open(&self.runtime_dir, &catalog::path(&self.models_dir, model), device)
         })?;
-        // The voice detector ships with the runtime. Without it, speech is
-        // found by loudness, which can miss very quiet speech.
         let detector = self.runtime_dir.join(DETECTOR_FILE);
         if let Ok(found) =
             diagnostics::trace_result("detector.open", || Detector::open(&self.runtime_dir, &detector, device))
@@ -142,7 +139,6 @@ impl Models {
         if self.everyday.as_ref().is_some_and(|(loaded, _)| *loaded == key) {
             return Ok(());
         }
-        // Free the old model before loading the new one.
         self.everyday = None;
         let loaded = if speech.remote_url.trim().is_empty() {
             self.open(&catalog::dictation(), &speech.device)
@@ -192,9 +188,6 @@ fn chat(settings: &Settings, model: &str, timeout: Duration) -> DiagnosedChat {
     DiagnosedChat(Chat::new(&settings.rewrite.url, &settings.rewrite.key, model, timeout))
 }
 
-/// How long dropping the models waits for a piece still being recognised
-/// to let go of the model. The exit path waits a little longer than this
-/// for the worker, so the process never ends with the model still loaded.
 pub const RELEASE_WAIT: Duration = Duration::from_secs(60);
 
 impl Drop for Models {

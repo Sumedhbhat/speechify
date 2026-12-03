@@ -11,7 +11,6 @@ export interface BarDependencies {
 }
 
 const WAVEFORM_BAR_COUNT = 9;
-// Taller in the middle so the waveform reads as a voice, not a meter.
 const WAVEFORM_BAR_HEIGHTS = [0.45, 0.6, 0.78, 0.92, 1, 0.92, 0.78, 0.6, 0.45];
 const DONE_MS = 1200;
 const COPIED_MS = 1000;

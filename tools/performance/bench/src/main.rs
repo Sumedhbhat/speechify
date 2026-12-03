@@ -210,7 +210,6 @@ fn student(clips: &[Clip], study: &Path, model: &str, phase: &str) -> Result<()>
                     serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
                 d.audio = c.audio.clone();
                 d.outcome = speechify_core::store::Outcome::Pasted;
-                // Audio is already a stored PCM16 WAV; save precisely the same bytes as the app.
                 if !store.all()?.iter().any(|old| old.audio == d.audio) {
                     store.add_dictation(&d)?;
                 }
@@ -664,7 +663,6 @@ fn history_audit(clips: &[Clip], native: &Path, output: &Path) -> Result<()> {
             let raw = &d.raw;
             let heard = teacher["raw"].as_str().ok_or("Missing history teacher")?;
             for correction in speechify_core::learn::corrections(raw, heard) {
-                // Candidate ablation: remove independent spelling evidence.
                 if speechify_core::learn::corroborated(&correction, raw, std::slice::from_ref(&correction.to)) {
                     naive.add_word(&correction.from, &correction.to, "teacher", CLOCK)?;
                 }

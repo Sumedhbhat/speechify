@@ -39,8 +39,6 @@ fn cuts() -> Cuts {
     }
 }
 
-/// Recordings of about `seconds` each, from consecutive clips with a short
-/// breath between them, and the reference text of each.
 fn recordings(clips: &[Clip], seconds: f64, gap_ms: usize, limit: usize) -> Result<Vec<(String, Vec<f32>, String)>> {
     let mut recordings = Vec::new();
     let (mut ids, mut joined_samples, mut text) = (Vec::new(), Vec::new(), Vec::new());

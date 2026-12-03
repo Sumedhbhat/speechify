@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# The coverage gate: every line of the engine, the application and the
-# interface must be exercised by a test. Reports land in coverage/.
-#
-# What is and is not measured:
-#   packages/core/        recognition, cleanup, storage, learning    100% of lines required
-#   packages/application/ dictation, review, history, settings, models  100% of lines required
-#   packages/ui/src/      the interface (TypeScript)                 100% required (packages/ui/vitest.config.ts)
-#   packages/os/          adapters that drive real devices           compiled and linted, not measurable headless
-#   desktop/     window, tray, threads and service wiring   compiled and linted, not measurable headless
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

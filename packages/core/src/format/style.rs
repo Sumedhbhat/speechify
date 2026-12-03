@@ -1,6 +1,5 @@
 use crate::settings::Style;
 
-/// Casual drops the closing full stop only on messages this short.
 const CASUAL_SENTENCES: usize = 10;
 
 fn sentences(text: &str) -> usize {
@@ -21,7 +20,6 @@ fn drop_final_stop(text: &str) -> String {
     }
 }
 
-/// Lowercases sentence starts, keeping "I", acronyms and mixed-case names.
 fn lowercase_starts(text: &str) -> String {
     let mut lowercased = String::with_capacity(text.len());
     let mut start = true;

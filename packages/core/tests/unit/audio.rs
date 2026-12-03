@@ -60,7 +60,6 @@ fn mixes_and_resamples() {
 
 #[test]
 fn resampling_in_parts_matches_resampling_the_whole() {
-    // The interpolation the app has always used, written out directly.
     let whole = |mono: &[f32], rate: u32| -> Vec<f32> {
         if rate == RATE || mono.is_empty() {
             return mono.to_vec();

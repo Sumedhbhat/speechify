@@ -26,13 +26,9 @@ pub trait Recognizer {
     fn detect(&mut self, _audio: &[f32], _threshold: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
         None
     }
-    /// The words of the last transcription with the recogniser's confidence
-    /// in each. Empty when the recogniser does not report it.
     fn heard(&self) -> Vec<Heard> {
         Vec::new()
     }
-    /// Like `transcribe`, but a recogniser that can gives up early once
-    /// `stop` is set: nobody wants the answer any more.
     fn transcribe_until(&mut self, audio: &[f32], hint: &Hint, _stop: &AtomicBool) -> Result<String> {
         self.transcribe(audio, hint)
     }
@@ -41,8 +37,6 @@ pub trait Recognizer {
     fn share(&mut self) -> Option<Box<dyn Recognizer + Send>> {
         None
     }
-    /// Whether a handle shared from this one is in the middle of something,
-    /// so that using this one now would wait for it.
     fn busy(&self) -> bool {
         false
     }
@@ -66,7 +60,6 @@ pub const NOT_STREAMING: &str = "This speech model cannot recognise speech as it
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Streamed {
-    /// The start of the text, which no later audio will change.
     pub settled: String,
     pub full: String,
 }
@@ -91,9 +84,6 @@ impl<R: Recognizer> Shared<R> {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Waits up to `wait` for every other handle to be dropped, so that
-    /// dropping this one frees the recogniser here and now. Returns whether
-    /// that happened in time.
     pub fn wait_alone(&self, wait: Duration) -> bool {
         let deadline = std::time::Instant::now() + wait;
         while Arc::strong_count(&self.inner) > 1 {

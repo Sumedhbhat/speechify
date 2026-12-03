@@ -1,9 +1,7 @@
 use crate::Result;
 
-/// Everything downstream works on 16 kHz mono.
 pub const RATE: u32 = 16_000;
 const FRAME: usize = 320;
-/// Speech shorter than this is a cough or a key click.
 pub const MIN_SPEECH_MS: u64 = 160;
 
 /// Mixes to mono and resamples to 16 kHz by linear interpolation, which
@@ -26,7 +24,6 @@ pub fn to_mono_16k(samples: &[f32], channels: u16, rate: u32) -> Vec<f32> {
 #[derive(Debug, Clone)]
 pub struct Resampler {
     step: f64,
-    /// Input not yet fully used; `held[0]` is input sample number `offset`.
     held: Vec<f32>,
     offset: usize,
     received: usize,
@@ -111,7 +108,6 @@ const NO_SIGNAL: f32 = 1e-4;
 const TARGET_PEAK: f32 = 0.25;
 /// At most 50 dB of gain, so a near-silent microphone is not turned into hiss.
 const MAX_GAIN: f32 = 316.0;
-/// Room kept before and after detected speech so word edges are not cut.
 const LEAD_SAMPLES: usize = 3200;
 const TAIL_SAMPLES: usize = 4800;
 
@@ -265,7 +261,6 @@ pub enum Chime {
     Error,
 }
 
-/// A short two-note cue, synthesised so the app ships no sound files.
 pub fn chime(kind: Chime, rate: u32) -> Vec<f32> {
     let notes: [f32; 2] = match kind {
         Chime::Start => [587.33, 880.0],

@@ -9,7 +9,6 @@ pub struct Window {
 pub enum Editable {
     Yes,
     No,
-    /// Could not tell. Callers should try to paste.
     Unknown,
 }
 
@@ -142,7 +141,6 @@ mod imp {
             }
             let focused = attribute(system, c"AXFocusedUIElement");
             CFRelease(system);
-            // No focused element usually means Accessibility access is missing.
             let Some(focused) = focused else {
                 return Editable::Unknown;
             };

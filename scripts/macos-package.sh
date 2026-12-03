@@ -86,7 +86,6 @@ hdiutil create -volname Speechify -srcfolder "$stage" -ov -format UDZO "$out/$na
 rm -rf "$stage"
 
 if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-  # The updater unpacks this archive in place of the installed app.
   COPYFILE_DISABLE=1 tar -czf "$out/$name.app.tar.gz" -C "$(dirname "$app")" "$(basename "$app")"
   (cd "$root" && npx tauri signer sign "$out/$name.app.tar.gz" >/dev/null)
   test -s "$out/$name.app.tar.gz.sig"

@@ -16,7 +16,6 @@ use std::time::Instant;
 pub enum Focus {
     Editable,
     NotEditable,
-    /// The platform cannot tell; pasting is attempted.
     Unknown,
 }
 
@@ -51,8 +50,7 @@ pub trait Platform {
     fn load_audio(&self, name: &str) -> Result<Vec<f32>>;
     fn delete_audio(&mut self, name: &str);
     fn clock(&self) -> Clock;
-    /// A monotonic clock in milliseconds.
-    fn now_ms(&self) -> u64;
+    fn monotonic_ms(&self) -> u64;
 }
 
 pub trait Engines {
@@ -61,24 +59,20 @@ pub trait Engines {
     fn warm(&mut self, settings: &Settings);
 }
 
-/// Whether two snapshots of the focused window belong to the same app. The
-/// process is compared when both are known, otherwise the app name. A window
-/// title can change while the user types, so it does not count.
-fn same_app(now: &Target, then: &Target) -> bool {
-    if !now.process.is_empty() && !then.process.is_empty() {
-        now.process.eq_ignore_ascii_case(&then.process)
+fn targets_share_application(focused: &Target, recorded: &Target) -> bool {
+    if !focused.process.is_empty() && !recorded.process.is_empty() {
+        focused.process.eq_ignore_ascii_case(&recorded.process)
     } else {
-        now.app.eq_ignore_ascii_case(&then.app)
+        focused.app.eq_ignore_ascii_case(&recorded.app)
     }
 }
 
-/// Whether a saved dictation's recogniser (a model file's name, or a
-/// server's model) is the one these settings use.
-fn same_recogniser(name: &str, speech: &speechify_core::settings::Speech) -> bool {
-    if speech.remote_url.trim().is_empty() {
-        name.starts_with(&speechify_core::catalog::dictation().id)
+fn matches_configured_speech_model(recorded_model: &str, speech_settings: &speechify_core::settings::Speech) -> bool {
+    if speech_settings.remote_url.trim().is_empty() {
+        let local_model = speechify_core::catalog::dictation();
+        recorded_model.starts_with(&local_model.id)
     } else {
-        name == speech.remote_model
+        recorded_model == speech_settings.remote_model
     }
 }
 
@@ -91,9 +85,7 @@ fn app_name(target: &Target) -> &str {
 }
 
 pub struct Controller<P: Platform, E: Engines> {
-    /// The recording in progress, recognised and cleaned up as it is made.
-    /// Declared first so that it is dropped first: work it left running
-    /// elsewhere is told to stop before the engines are dropped.
+    // Field order makes the draft cancel pending work before the engines are dropped.
     draft: Draft,
     platform: P,
     pub engines: E,
@@ -108,8 +100,6 @@ pub struct Controller<P: Platform, E: Engines> {
     /// mute and Listening bar are held back until then, and for good if it
     /// was a tap waiting for a second press.
     deferred_feedback: Option<(u64, Option<Bar>)>,
-    /// How long the recogniser took over its last piece, which sets how
-    /// long the next recording's pieces must be.
     last_piece_recognition_ms: u64,
     timed_speech_settings: speechify_core::settings::Speech,
     rewrite_circuit: RewriteCircuit,
@@ -121,10 +111,10 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         let rewrite_settings = store.settings().rewrite;
         // Until a piece has been timed, the last dictation says how slow the
         // recogniser is, so even the first recording cannot block for long.
-        let speech = store.settings().speech;
+        let speech_settings = store.settings().speech;
         let last_piece_recognition_ms = store
             .last()
-            .filter(|last| same_recogniser(&last.speech_model, &speech))
+            .filter(|dictation| matches_configured_speech_model(&dictation.speech_model, &speech_settings))
             .map_or(0, |last| last.asr_ms as u64);
         Self {
             platform,
@@ -138,7 +128,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             deferred_feedback: None,
             draft: Draft::default(),
             last_piece_recognition_ms,
-            timed_speech_settings: speech,
+            timed_speech_settings: speech_settings,
             rewrite_circuit: RewriteCircuit::default(),
             rewrite_settings,
         }
@@ -154,7 +144,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
 
     pub fn rewrite_retry_at_ms(&self) -> Option<u64> {
         self.rewrite_circuit
-            .cooling(self.platform.now_ms())
+            .cooling(self.platform.monotonic_ms())
             .then_some(self.rewrite_circuit.retry_at_ms)
     }
 
@@ -188,7 +178,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         let settings = self.store.settings();
         let defer_feedback = matches!(event, Event::Down(bind) if bind.is_modifier_only(&settings.hotkeys));
         let mut started = false;
-        let at = self.platform.now_ms().saturating_sub(input_age_ms);
+        let at = self.platform.monotonic_ms().saturating_sub(input_age_ms);
         for effect in self.session.handle(event, at) {
             match effect {
                 Effect::Start => {
@@ -202,12 +192,12 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                     let bar = Bar::Listening { command, locked };
                     match &mut self.deferred_feedback {
                         Some((_, held)) if !locked || started => *held = Some(bar),
-                        _ => self.reveal(&settings, Some(bar)),
+                        _ => self.apply_recording_feedback(&settings, Some(bar)),
                     }
                 }
                 Effect::Stop { command } => {
                     let released = Instant::now();
-                    self.reveal(&settings, None);
+                    self.apply_recording_feedback(&settings, None);
                     let audio = self.platform.stop_capture();
                     self.unmute();
                     if settings.sounds {
@@ -219,7 +209,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                     draft.released = Some(released);
                     draft.mark(Timed::since(Stage::Stop, released));
                     self.process(&settings, audio, draft, target, command, selection);
-                    self.session.handle(Event::Finished, self.platform.now_ms());
+                    self.session.handle(Event::Finished, self.platform.monotonic_ms());
                 }
                 Effect::Discard { keep } => {
                     self.deferred_feedback = None;
@@ -249,7 +239,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                         let draft = Draft::new(Live::with_previous_recognition_time(self.last_piece_recognition_ms));
                         self.process(&settings, audio, draft, target, command, selection);
                     }
-                    self.session.handle(Event::Finished, self.platform.now_ms());
+                    self.session.handle(Event::Finished, self.platform.monotonic_ms());
                 }
                 Effect::PasteLast => self.paste_last(),
                 Effect::CopyLast => self.copy_last(),
@@ -270,9 +260,9 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             && self
                 .deferred_feedback
                 .as_ref()
-                .is_some_and(|(until, _)| self.platform.now_ms() >= *until)
+                .is_some_and(|(until, _)| self.platform.monotonic_ms() >= *until)
         {
-            self.reveal(&settings, None);
+            self.apply_recording_feedback(&settings, None);
         }
         if event == Event::Tick && self.session.is_recording() {
             self.listen(&settings);
@@ -307,13 +297,11 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             store: &self.store,
             rewriter,
         };
-        let now_ms = self.platform.now_ms();
+        let now_ms = self.platform.monotonic_ms();
         self.draft.clean(&into, (&mut self.rewrite_circuit, now_ms));
     }
 
-    /// Gives the feedback a recording holds back while it may be typing,
-    /// then shows `bar`, or the bar held back.
-    fn reveal(&mut self, settings: &Settings, bar: Option<Bar>) {
+    fn apply_recording_feedback(&mut self, settings: &Settings, bar: Option<Bar>) {
         let mut bar = bar;
         if let Some((_, held)) = self.deferred_feedback.take() {
             if settings.mute_while_dictating {
@@ -333,7 +321,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     fn start(&mut self, settings: &Settings, defer_feedback: bool, at: u64) -> bool {
         // Remember where the text is headed before the bar or anything else can take focus.
         self.target = self.platform.target();
-        // Another model or device has its own speed, still to be measured.
         if self.timed_speech_settings != settings.speech {
             self.last_piece_recognition_ms = 0;
             self.timed_speech_settings = settings.speech.clone();
@@ -347,11 +334,11 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         }
         self.deferred_feedback = Some((at + crate::hotkey::SETTLE_MS, None));
         if !defer_feedback {
-            self.reveal(settings, None);
+            self.apply_recording_feedback(settings, None);
         }
         self.sync_rewrite_settings(settings);
         let mut warm = settings.clone();
-        warm.rewrite.enabled &= !self.rewrite_circuit.cooling(self.platform.now_ms()) || self.command;
+        warm.rewrite.enabled &= !self.rewrite_circuit.cooling(self.platform.monotonic_ms()) || self.command;
         self.engines.warm(&warm);
         true
     }
@@ -376,7 +363,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             clock,
         };
         self.sync_rewrite_settings(settings);
-        let now_ms = self.platform.now_ms();
+        let now_ms = self.platform.monotonic_ms();
         let mut active = settings.clone();
         active.rewrite.enabled &= !self.rewrite_circuit.cooling(now_ms) || command;
         let loading = Instant::now();
@@ -468,9 +455,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         let os = Os::current();
         let shown = text.trim_end().to_string();
         if !text.is_empty() {
-            // The user may have moved to another app while this was being
-            // recognised; typing there could replace whatever is selected.
-            if !same_app(&self.platform.target(), target) {
+            if !targets_share_application(&self.platform.target(), target) {
                 self.platform.show(Bar::Card {
                     text: shown,
                     message: format!("You switched away from {}, so this was not typed", app_name(target)),
@@ -515,7 +500,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             return Ok(false);
         }
         if settings.keep_audio {
-            let name = format!("{}-{}.wav", clock.now, self.platform.now_ms() % 100_000);
+            let name = format!("{}-{}.wav", clock.now, self.platform.monotonic_ms() % 100_000);
             // The whole recording is kept: the nightly review finds the
             // speech again itself, and quiet speech must not be cut here.
             if self.platform.save_audio(&name, audio).is_ok() {
@@ -553,10 +538,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         }
     }
 
-    /// Applies the history setting now: deletes dictations past their time and
-    /// their recordings. Dictating applies it too, but a change of setting or
-    /// the passing of a day must not wait for the next dictation. Returns
-    /// whether anything was removed, so the shell can refresh History.
     pub fn apply_retention(&mut self) -> bool {
         let settings = self.store.settings();
         let _ = self.store.prune_attempts(settings.retention, self.platform.clock());

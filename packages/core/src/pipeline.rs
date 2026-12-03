@@ -40,7 +40,6 @@ pub struct Composed {
     pub fixes: u32,
     pub press_enter: bool,
     pub rewrite_ms: u32,
-    /// Why the language model was not used, if it was meant to be.
     pub fallback: Option<String>,
     /// For a block: the dictionary entries and snippets it used, as (is a
     /// snippet, row id), counted only once the whole dictation is done, so a
@@ -155,8 +154,6 @@ fn ask_now(asking: Asking, to: &Destination, circuit: (&mut RewriteCircuit, u64)
     conclude(asking, (answer, started, started.elapsed()), to, circuit)
 }
 
-/// How far `prepare` got: a question for the model, or, as the error, the
-/// text finished without it.
 type Step = std::result::Result<Asking, Option<Composed>>;
 
 #[derive(Debug)]
@@ -184,7 +181,6 @@ fn options<'a>(to: &Destination, rules: &'a crate::store::Rules, whole: bool) ->
     }
 }
 
-/// Hits are recorded now for a whole dictation, at the end for a block.
 fn hits(out: &mut Composed, to: &Destination, rules: &crate::store::Rules, fired: &[usize], whole: bool) {
     if whole {
         let _ = to.store.record_hits(rules, fired);
@@ -343,8 +339,6 @@ fn paste_form(text: &str, category: Category) -> String {
     }
 }
 
-/// Cleans up the rest of a dictation after the blocks cleaned up while it
-/// was spoken, and joins them, in the destination's style.
 fn finish_blocks(
     blocks: Vec<(String, Composed)>,
     rest: &[String],
@@ -431,15 +425,9 @@ pub fn run_guarded(
 /// Shorter blocks give the language model too little to work with.
 pub const BLOCK_WORDS: usize = 40;
 
-/// A dictation in progress: recognised piece by piece as it is spoken, and,
-/// when the language model is on, cleaned up in blocks of whole sentences.
-/// When the user stops, only the last block is left to clean up, so the wait
-/// after a long dictation is no longer than after a short one.
 #[derive(Debug, Default)]
 pub struct Draft {
     pub live: Live,
-    /// A block the model is cleaning up on a thread of its own. Dropping
-    /// it, as a cancel does, forgets it.
     cleaning: Option<Cleaning>,
     blocks: Vec<(String, Composed)>,
     used: usize,
@@ -506,13 +494,6 @@ impl Draft {
         )
     }
 
-    /// Cleans up the sentences recognised since the last block, if there are
-    /// enough of them and they end a sentence. Only worth doing when the
-    /// language model would be used: the rules alone take no time at the end.
-    /// Returns whether a block was cleaned up.
-    ///
-    /// A model that can be shared cleans the block up on a thread of its
-    /// own; a later call collects it, and returns true then.
     pub fn clean(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) -> bool {
         let (circuit, now_ms) = circuit;
         let mut landed = false;
@@ -526,8 +507,6 @@ impl Draft {
         let modelled = rewrite.enabled && rewrite.level != Cleanup::None && to.rewriter.is_some();
         let pending = self.live.pieces()[self.used..].join(" ");
         let words = pending.split_whitespace().count();
-        // Until the dictation is long enough for the model, the rules would
-        // do the block; better to wait and let the model see it.
         let said = self.live.pieces()[..self.used].join(" ").split_whitespace().count();
         let so_far = words + said;
         let finished = pending.trim_end().ends_with(['.', '?', '!']);
@@ -603,12 +582,6 @@ impl Draft {
     }
 }
 
-/// Joins blocks of text, each given with the words it was made from. A
-/// numbered or bulleted line starts on a line of its own, and so does
-/// whatever follows one. A block whose words began with a spoken "new line"
-/// or "new paragraph" starts on a new line or paragraph: the formatter
-/// trims the break from the start of a block. Code and terminals take
-/// those words literally, so `literal` joins with spaces.
 fn join_blocks<'a>(blocks: impl Iterator<Item = (&'a str, &'a str)>, literal: bool) -> String {
     static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+\.|-) ").unwrap());
     let mut joined = String::new();
@@ -623,9 +596,6 @@ fn join_blocks<'a>(blocks: impl Iterator<Item = (&'a str, &'a str)>, literal: bo
     joined
 }
 
-/// Finishes a dictation whose start `draft` may already have recognised,
-/// and partly cleaned up, while it was being recorded. The draft is used up,
-/// but its recogniser timing can still be read afterwards.
 pub fn run_live(
     request: &Request,
     draft: &mut Draft,

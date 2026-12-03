@@ -266,7 +266,6 @@ fn a_dictionary_change_while_the_model_thinks_counts_the_right_entry() {
     let mut circuit = RewriteCircuit::default();
     let thinking = llm.0.lock().unwrap();
     assert!(!draft.clean(&to, (&mut circuit, 0)));
-    // An entry that sorts first moves the others along.
     store.add_word("zzz", "aardvark", "manual", NOW).unwrap();
     drop(thinking);
     draft.settle(&to, (&mut circuit, 0));

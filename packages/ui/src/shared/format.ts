@@ -23,7 +23,6 @@ export function plural(count: number, one: string, many = `${one}s`): string {
   return `${formatNumber(count)} ${count === 1 ? one : many}`;
 }
 
-/** The local calendar day (YYYY-MM-DD) of a timestamp taken at `offsetMin`. */
 export function dayKey(unixSeconds: number, offsetMin: number): string {
   return new Date(unixSeconds * 1000 + offsetMin * 60_000).toISOString().slice(0, 10);
 }

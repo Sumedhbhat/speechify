@@ -32,8 +32,6 @@ def main() -> int:
     root = pathlib.Path(__file__).resolve().parents[1]
     sysroot = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / ".build" / "sysroot"
     download_directory = sysroot.parent / "debs"
-    # Start clean, so packages from an earlier run (possibly older versions)
-    # are never extracted over this run's.
     shutil.rmtree(download_directory, ignore_errors=True)
     download_directory.mkdir(parents=True, exist_ok=True)
     sysroot.mkdir(parents=True, exist_ok=True)
