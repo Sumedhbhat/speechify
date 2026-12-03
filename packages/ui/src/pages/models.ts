@@ -1,6 +1,6 @@
 // Models: the two speech models to download, the device, the language model.
 
-import type { Progress, RewriteStatus, Settings, SpeechModel, Status } from "../shared/api";
+import type { Progress, RewriteStatus, Settings, SpeechModel, Status, Unload } from "../shared/api";
 import { number, select, text, toggle } from "../shared/controls";
 import type { Deps, Page } from "../shared/deps";
 import { formatBytes } from "../shared/format";
@@ -17,6 +17,15 @@ const DEVICES: [string, string][] = [
   ["vulkan", "Graphics card (Vulkan)"],
   ["metal", "Apple GPU (Metal)"],
   ["cuda", "NVIDIA GPU (CUDA)"],
+];
+
+const UNLOAD: [Unload, string][] = [
+  ["never", "Always"],
+  ["immediately", "Only while dictating"],
+  ["after_15_minutes", "For 15 minutes"],
+  ["after_30_minutes", "For 30 minutes"],
+  ["after_45_minutes", "For 45 minutes"],
+  ["after_1_hour", "For 1 hour"],
 ];
 
 function meter(progress: Progress): { el: HTMLElement; update: (progress: Progress) => void } {
@@ -194,6 +203,13 @@ export function createModelsPage(deps: Deps): Page {
         options: DEVICES,
         get: (s) => s.speech.device,
         set: (s, v) => (s.speech.device = v),
+      }),
+      select(store, settings, {
+        label: "Keep speech model loaded",
+        hint: "After your last dictation. Unloading frees memory; the next dictation loads it again, which takes a few seconds.",
+        options: UNLOAD,
+        get: (s) => s.speech.unload,
+        set: (s, v) => (s.speech.unload = v as Unload),
       }),
       status.speech_error
         ? h("p", { className: "status-note error", textContent: status.speech_error })

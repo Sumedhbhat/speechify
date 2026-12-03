@@ -183,11 +183,6 @@ impl Models {
         }
     }
 
-    /// Loads the everyday model ahead of the first dictation.
-    pub fn preload(&mut self, settings: &Settings) {
-        let _ = diagnostics::attempt("model.preload", || self.load_everyday(settings));
-    }
-
     /// Frees the teacher's models once a review is over.
     pub fn release_teacher(&mut self) {
         self.teacher = None;
@@ -267,6 +262,29 @@ impl Engines for Models {
             .map(|recognizer| recognizer as &mut dyn Recognizer)
             .ok_or("The teacher model is not loaded")?;
         Ok((recognizer, self.teacher_chat.as_ref().map(|chat| chat as &dyn Rewriter)))
+    }
+
+    fn preload(&mut self, settings: &Settings) {
+        let _ = diagnostics::attempt("model.preload", || self.load_everyday(settings));
+    }
+
+    fn release(&mut self) -> bool {
+        if self
+            .everyday
+            .as_ref()
+            .is_some_and(|(_, recognizer)| !recognizer.wait_alone(Duration::ZERO))
+        {
+            return false;
+        }
+        if self.everyday.take().is_some() {
+            diagnostics::event("model.release", "unused");
+            self.status
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .device
+                .clear();
+        }
+        true
     }
 
     fn warm(&mut self, settings: &Settings) {

@@ -12,7 +12,7 @@ use speechify_core::context::{categorize, restore_delay_ms, Os, PasteKeys, Targe
 use speechify_core::live::Live;
 use speechify_core::llm::Rewriter;
 use speechify_core::pipeline::{self, Destination, Draft, Outcome, Request, RewriteCircuit};
-use speechify_core::settings::{Retention, Settings};
+use speechify_core::settings::{Retention, Settings, Unload};
 use speechify_core::store::{self, Clock, Store};
 use speechify_core::trace::{Stage, Timed};
 use speechify_core::{teacher, Result};
@@ -91,6 +91,8 @@ pub trait Engines {
     fn teacher(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)>;
     /// Called when recording starts, to get models into memory early.
     fn warm(&mut self, settings: &Settings);
+    fn preload(&mut self, settings: &Settings);
+    fn release(&mut self) -> bool;
 }
 
 /// Whether two snapshots of the focused window belong to the same app. The
@@ -148,6 +150,7 @@ pub struct Controller<P: Platform, E: Engines> {
     cost_for: speechify_core::settings::Speech,
     rewrite_circuit: RewriteCircuit,
     rewrite_settings: speechify_core::settings::Rewrite,
+    used_ms: Option<u64>,
 }
 
 impl<P: Platform, E: Engines> Controller<P, E> {
@@ -175,6 +178,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             cost_for: speech,
             rewrite_circuit: RewriteCircuit::default(),
             rewrite_settings,
+            used_ms: None,
         }
     }
 
@@ -331,6 +335,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         }
         let pending = self.platform.recorded(self.draft.live.done());
         self.sync_rewrite_settings(settings);
+        self.used_ms = Some(self.platform.now_ms());
         let Ok((recognizer, rewriter)) = self.engines.everyday(settings) else { return };
         let vocabulary = self.store.vocabulary();
         let hint = Hint {
@@ -437,6 +442,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         // The last speech actually recognised says how slow the recogniser
         // is; a silent ending says nothing and leaves the measure as it was.
         self.piece_cost_ms = draft.live.cost_ms();
+        self.used_ms = Some(self.platform.now_ms());
         let ending = match &outcome {
             Ok(Outcome::Silent) => Some((store::Ending::Silent, String::new())),
             Ok(Outcome::Nothing) => Some((store::Ending::Nothing, String::new())),
@@ -599,6 +605,30 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             Some(Err(error)) => self.notice(&error, true, false),
             None => self.notice("Nothing to copy yet", false, false),
         }
+    }
+
+    pub fn preload(&mut self) {
+        let settings = self.store.settings();
+        if settings.speech.unload != Unload::Immediately {
+            self.engines.preload(&settings);
+            self.used_ms = Some(self.platform.now_ms());
+        }
+    }
+
+    pub fn reload(&mut self) {
+        if self.used_ms.is_some() {
+            self.engines.preload(&self.store.settings());
+        }
+    }
+
+    pub fn release_if_unused(&mut self) -> bool {
+        let Some(used) = self.used_ms else { return false };
+        let Some(keep) = self.store.settings().speech.unload.after_ms() else { return false };
+        if !self.is_idle() || self.platform.now_ms().saturating_sub(used) < keep || !self.engines.release() {
+            return false;
+        }
+        self.used_ms = None;
+        true
     }
 
     /// Applies the history setting now: deletes dictations past their time and
@@ -774,6 +804,9 @@ mod tests {
         teacher_asr: Fixed,
         broken: Option<String>,
         warmed: u32,
+        loads: u32,
+        loaded: bool,
+        busy: bool,
     }
 
     impl Engines for Models {
@@ -799,6 +832,14 @@ mod tests {
         fn warm(&mut self, _: &Settings) {
             self.warmed += 1;
         }
+        fn preload(&mut self, _: &Settings) {
+            self.loads += 1;
+            self.loaded = true;
+        }
+        fn release(&mut self) -> bool {
+            self.loaded &= self.busy;
+            !self.busy
+        }
     }
 
     fn app(heard: &[&str]) -> Controller<Fake, Models> {
@@ -820,6 +861,9 @@ mod tests {
                 teacher_asr: Fixed::new(&[]),
                 broken: None,
                 warmed: 0,
+                loads: 0,
+                loaded: false,
+                busy: false,
             },
             store,
         )
@@ -836,6 +880,9 @@ mod tests {
             teacher_asr: Fixed::new(&[]),
             broken: None,
             warmed: 0,
+            loads: 0,
+            loaded: false,
+            busy: false,
         };
         let probes = std::cell::Cell::new(0);
         let probe = || {
@@ -871,6 +918,53 @@ mod tests {
         let mut settings = app.store.settings();
         change(&mut settings);
         app.store.save_settings(&settings).unwrap();
+    }
+
+    #[test]
+    fn the_speech_model_unloads_once_unused_for_the_chosen_time() {
+        const QUARTER_HOUR: u64 = 15 * 60_000;
+        let mut app = app(&["first words here", "second words here", "third words here"]);
+        assert!(!app.release_if_unused(), "nothing loaded yet");
+        app.preload();
+        assert_eq!((app.engines.loads, app.engines.loaded), (1, true));
+        app.platform.now += QUARTER_HOUR - 1;
+        assert!(!app.release_if_unused());
+        dictate(&mut app);
+        app.platform.now += QUARTER_HOUR - 1;
+        assert!(!app.release_if_unused(), "dictating restarts the wait");
+        app.platform.now += 1;
+        assert!(app.release_if_unused());
+        assert!(!app.engines.loaded);
+        assert!(!app.release_if_unused());
+
+        app.reload();
+        assert_eq!(
+            app.engines.loads, 1,
+            "saving settings leaves an unloaded model unloaded"
+        );
+        dictate(&mut app);
+        app.reload();
+        assert_eq!(app.engines.loads, 2, "a loaded model follows new settings");
+
+        set(&mut app, |s| s.speech.unload = Unload::Never);
+        app.platform.now += 24 * 60 * 60_000;
+        assert!(!app.release_if_unused());
+
+        set(&mut app, |s| s.speech.unload = Unload::Immediately);
+        app.handle(Event::Down(Bind::PushToTalk));
+        assert!(!app.release_if_unused(), "never while dictating");
+        app.platform.now += 2000;
+        app.handle(Event::Up(Bind::PushToTalk));
+        app.engines.busy = true;
+        assert!(!app.release_if_unused(), "a piece still holds the model");
+        app.engines.busy = false;
+        assert!(app.release_if_unused());
+        app.preload();
+        assert_eq!(
+            app.engines.loads, 2,
+            "unloaded right after use is not loaded ahead of time"
+        );
+        assert!(!app.release_if_unused());
     }
 
     #[test]
@@ -1017,6 +1111,9 @@ mod tests {
                 teacher_asr: Fixed::new(&[]),
                 broken: None,
                 warmed: 0,
+                loads: 0,
+                loaded: false,
+                busy: false,
             },
             store,
         );

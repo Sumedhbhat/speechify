@@ -274,12 +274,12 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     return;
                 }
             };
-            let settings = controller.settings();
-            controller.engines.preload(&settings);
+            controller.preload();
             if controller.apply_retention() {
                 let _ = app.emit("history-changed", ());
             }
             let mut checked = Instant::now();
+            let mut unload_checked = Instant::now();
             let mut ticked = Instant::now();
             // Shortcuts received while a blocking operation runs cannot describe
             // the present key state. Never replay them as a new recording.
@@ -294,7 +294,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     if controller.apply_retention() {
                         let _ = app.emit("history-changed", ());
                     }
-                    controller.engines.preload(&controller.settings());
+                    controller.reload();
                     reload = false;
                     accept_after = Instant::now();
                 }
@@ -348,6 +348,10 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     }) => Some(true),
                     Err(RecvTimeoutError::Timeout) => {
                         if !controller.is_idle() {
+                            None
+                        } else if unload_checked.elapsed() >= Duration::from_secs(1) {
+                            unload_checked = Instant::now();
+                            controller.release_if_unused();
                             None
                         } else if checked.elapsed() > Duration::from_secs(60) {
                             checked = Instant::now();
