@@ -1,5 +1,3 @@
-//! Tone per destination: formal, casual, very casual, excited.
-
 use crate::settings::Style;
 
 /// Casual drops the closing full stop only on messages this short.

@@ -1,11 +1,3 @@
-//! Operating-system adapters.
-//!
-//! Everything here talks to real devices or other applications, so none of
-//! it can run in a headless test. It is kept as thin as possible: decisions
-//! live in `speechify-core`, which is fully tested; this crate only does
-//! what it is told. It deliberately has no dependency on the core so the
-//! Windows and macOS code can be compile-checked from any machine.
-
 #[cfg(windows)]
 mod com;
 

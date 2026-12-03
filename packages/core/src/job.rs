@@ -32,7 +32,6 @@ impl<T: Send + 'static> Job<T> {
         Job { result, stop }
     }
 
-    /// The answer, once the work is over.
     pub fn poll(&self) -> Option<Result<T>> {
         match self.result.try_recv() {
             Ok(answer) => Some(answer),
@@ -41,7 +40,6 @@ impl<T: Send + 'static> Job<T> {
         }
     }
 
-    /// Waits for the answer.
     pub fn wait(self) -> Result<T> {
         self.result.recv().unwrap_or_else(|_| Err(LOST.into()))
     }

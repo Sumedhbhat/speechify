@@ -1,5 +1,3 @@
-// Insights: totals, activity calendar, where and when you dictate, speed.
-
 import type { Insights } from "../shared/api";
 import { calendar, histogram, shareList } from "../shared/charts";
 import type { Deps, Page } from "../shared/deps";

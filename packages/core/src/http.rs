@@ -1,5 +1,3 @@
-//! A small blocking HTTP client for local model servers and downloads.
-
 use crate::Result;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -82,7 +80,6 @@ impl Http {
         Self::json(url, request.send_json(body).map_err(|e| explain(url, e))?)
     }
 
-    /// Posts a raw body, for multipart uploads.
     pub fn post_bytes(&self, url: &str, key: &str, content_type: &str, body: &[u8]) -> Result<Value> {
         let mut request = self.agent.post(url).header("Content-Type", content_type);
         if !key.is_empty() {
@@ -91,7 +88,6 @@ impl Http {
         Self::json(url, request.send(body).map_err(|e| explain(url, e))?)
     }
 
-    /// Posts JSON and hands each line of a streamed JSON-lines answer to `on_line`.
     pub fn post_lines(&self, url: &str, body: &Value, on_line: &mut dyn FnMut(Value) -> Result<()>) -> Result<()> {
         let response = Self::check(url, self.agent.post(url).send_json(body).map_err(|e| explain(url, e))?)?;
         for line in BufReader::new(response.into_body().into_reader()).lines() {

@@ -27,7 +27,6 @@ jobs:
           alert-lookup: true
           github-token: ${{ secrets.DEPENDABOT_ALERTS_TOKEN }}
 
-      # Patch and minor security fixes: merge as soon as required checks pass.
       - if: steps.meta.outputs.ghsa-id != '' && steps.meta.outputs.update-type != 'version-update:semver-major'
         run: gh pr merge --auto --squash "$PR_URL"
 

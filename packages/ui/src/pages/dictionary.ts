@@ -1,5 +1,3 @@
-// Dictionary: words to recognise, corrections, and suggested corrections.
-
 import type { Suggestion, Word } from "../shared/api";
 import type { Deps, Page } from "../shared/deps";
 import { plural } from "../shared/format";

@@ -213,7 +213,6 @@ fn crash_summaries(dir: Option<&Path>) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Save a user-requested support bundle without settings, audio or transcripts.
 pub fn export(log_dir: &Path, downloads: &Path, version: &str, crash_dir: Option<&Path>) -> io::Result<PathBuf> {
     // Match the writer's mutex so rotation cannot split a snapshot across files.
     let guard = LOG.get().map(|log| log.lock());

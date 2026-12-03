@@ -1,14 +1,10 @@
-//! American to Indian (British) spelling.
-
 use super::Edits;
 use crate::settings::Spelling;
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// Stems whose -ize/-yze family takes an s: organize, organizing, organization.
 const IZE: &str = "organ|real|recogn|apolog|priorit|final|util|optim|custom|summar|emphas|minim|maxim|author|categor|critic|general|special|standard|normal|visual|initial|synchron|memor|modern|central|character|capital|familiar|personal|local|monet|legal|mobil|stabil|neutral|anal|paral|digit|global|social|formal|ital|materi|hospital|civil|subsid";
 
-/// Whole words; `|` separates the American form from the Indian one.
 const WORDS: &[&str] = &[
     "color|colour",
     "colors|colours",

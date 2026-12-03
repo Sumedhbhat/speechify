@@ -1,5 +1,3 @@
-//! `Engines` for a real desktop: loads and keeps the speech and language models.
-
 use crate::diagnostics;
 use speechify_application::app::Engines;
 use speechify_core::asr::{Recognizer, Remote, Shared};
@@ -81,7 +79,6 @@ impl Rewriter for DiagnosedChat {
     }
 }
 
-/// What the UI shows about the speech engine.
 #[derive(Debug, Clone, Default)]
 pub struct SpeechStatus {
     pub ready: bool,
@@ -93,8 +90,6 @@ pub struct Models {
     pub runtime_dir: PathBuf,
     pub models_dir: PathBuf,
     pub status: Arc<Mutex<SpeechStatus>>,
-    /// The loaded everyday recogniser and the settings it was loaded for.
-    /// Pieces of a recording are recognised with it on threads of their own.
     everyday: Option<(String, Shared<Diagnosed>)>,
     chat: Option<(String, DiagnosedChat)>,
     teacher: Option<Diagnosed>,
@@ -183,12 +178,10 @@ impl Models {
         }
     }
 
-    /// Loads the everyday model ahead of the first dictation.
     pub fn preload(&mut self, settings: &Settings) {
         let _ = diagnostics::attempt("model.preload", || self.load_everyday(settings));
     }
 
-    /// Frees the teacher's models once a review is over.
     pub fn release_teacher(&mut self) {
         self.teacher = None;
         self.teacher_chat = None;
@@ -250,10 +243,8 @@ impl Engines for Models {
 
     fn teacher(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)> {
         if self.teacher.is_none() {
-            // The teacher runs on the same device as live dictation.
             self.teacher = Some(self.open(&catalog::teacher(), &settings.speech.device)?.0);
         }
-        // The larger language model may take a while per dictation; nobody is waiting.
         let teacher_chat = chat(settings, &settings.teacher.rewrite_model, Duration::from_secs(180));
         let available = settings.rewrite.enabled
             && teacher_chat

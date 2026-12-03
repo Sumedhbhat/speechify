@@ -1,5 +1,3 @@
-// Plain fakes for the api/events boundary, plus small test helpers.
-
 import { vi, type Mock } from "vitest";
 import type {
   Dictation,
@@ -220,7 +218,6 @@ export function fakeApi(): FakeApi {
 
 type Handler = (payload: never) => void;
 
-/** Events whose handlers tests can fire with `emit`. */
 export function fakeEvents() {
   const handlers = new Map<string, Handler[]>();
   const on = (name: string) => (handler: Handler) => {
@@ -257,7 +254,6 @@ export function makeDeps() {
   return { deps, api, events, emit, onSaved, onError, navigate };
 }
 
-/** Lets pending promise callbacks run (works with fake timers too). */
 export async function settle(): Promise<void> {
   for (let i = 0; i < 200; i++) await Promise.resolve();
 }

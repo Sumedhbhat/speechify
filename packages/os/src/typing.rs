@@ -1,5 +1,3 @@
-//! Typing text into other applications through the clipboard.
-
 use arboard::Clipboard;
 use enigo::{Direction, Enigo, Key, Keyboard as _, Settings};
 use std::sync::Mutex;
@@ -7,11 +5,8 @@ use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteKeys {
-    /// Ctrl+V, or Cmd+V on a Mac.
     Standard,
-    /// Ctrl+Shift+V.
     WithShift,
-    /// Shift+Insert.
     ShiftInsert,
 }
 

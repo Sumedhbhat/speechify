@@ -1,4 +1,3 @@
-//! Speechify's desktop shell: windows, tray and threads around the core.
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
 mod commands;
@@ -16,7 +15,6 @@ use speechify_application::session::Event;
 use std::sync::Arc;
 use tauri::{Manager, RunEvent, WindowEvent};
 
-/// The release build stamps its full version (including nightly numbers).
 pub const VERSION: &str = match option_env!("SPEECHIFY_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),
@@ -50,7 +48,6 @@ fn main() {
         if args.iter().any(|arg| arg == "--toggle") {
             shared.send(worker::Msg::Input(Event::BarClick));
         } else if args.iter().any(|arg| arg == "--update") {
-            // `speechify --update` installs the newest release, if any.
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let _ = updates::install(&app).await;
@@ -134,14 +131,12 @@ fn main() {
             if toggle {
                 shared.send(worker::Msg::StartupToggle);
             }
-            // Started at login, the app stays in the tray; started by hand, it opens.
             if !background {
                 shell::show_main(app.handle(), "home");
             }
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the main window keeps dictation running in the tray.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
@@ -152,8 +147,6 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Speechify could not start")
         .run(|app, event| {
-            // The Dock icon stays visible on a Mac; clicking it brings the
-            // window back after it was closed to the tray.
             #[cfg(target_os = "macos")]
             if let RunEvent::Reopen { .. } = event {
                 shell::show_main(app, "home");

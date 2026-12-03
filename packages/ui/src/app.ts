@@ -1,5 +1,3 @@
-// The main window shell: sidebar navigation, live status line, page host.
-
 import type { Deps, Page } from "./shared/deps";
 import { createSettingsStore } from "./shared/settings";
 import { emptyState, errorText, flashSaved, h, icon, toast, type IconName } from "./shared/ui";

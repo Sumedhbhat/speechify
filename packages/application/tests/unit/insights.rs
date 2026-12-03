@@ -2,7 +2,6 @@ use super::*;
 use speechify_core::context::Category;
 use speechify_core::testing::dictation;
 
-// Wednesday 14 January 2026, 10:00 in India.
 const DAY: i64 = 20_467;
 const NOW: Clock = Clock {
     now: DAY * 86_400 + 4 * 3600 + 1800,
@@ -53,7 +52,6 @@ fn totals_speed_and_time_saved() {
     assert_eq!(insights.dictations, 2);
     assert_eq!(insights.wpm, 120);
     assert_eq!(insights.fixes, 3);
-    // 12 words is 18 s of typing at 40 wpm; speaking took 7.2 s.
     assert_eq!(insights.minutes_saved, 0);
     assert_eq!(insights.rewritten_share, 0.5);
     assert_eq!((insights.median_ms, insights.p95_ms), (900, 900));

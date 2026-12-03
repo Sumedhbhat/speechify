@@ -1,5 +1,3 @@
-// Dictation history on the home page: search, day groups, row actions, edit.
-
 import type { Dictation } from "../../shared/api";
 import type { Deps } from "../../shared/deps";
 import {
@@ -23,7 +21,6 @@ import {
 
 const PAGE = 50;
 
-/** What the user wants from a dictation: their correction, if they made one. */
 function shown(item: Dictation): string {
   return item.edited ?? item.text;
 }
@@ -57,7 +54,6 @@ export function createHistory({ api, events }: Deps) {
   let query = "";
   let request = 0;
   let editing: number | null = null;
-  // The correction being typed survives redraws (details, paging, deletes).
   let draft = "";
   // Each edit gets a number, so a save that finishes after its edit was
   // cancelled or replaced does not close the edit that is open now.
@@ -110,7 +106,6 @@ export function createHistory({ api, events }: Deps) {
     if (token !== request) return;
     items = reset ? page : [...items, ...page];
     more.hidden = page.length < PAGE;
-    // An edit whose dictation is no longer listed (a new search) ends.
     if (editing !== null && !items.some((item) => item.id === editing)) {
       editing = null;
       session += 1;
@@ -118,7 +113,6 @@ export function createHistory({ api, events }: Deps) {
     render();
   }
 
-  /** Loads, keeping the current results and saying so if that fails. */
   function loadOrSay(reset: boolean): Promise<void> {
     return load(reset).catch((error: unknown) => toast(errorText(error), "error"));
   }
@@ -156,7 +150,6 @@ export function createHistory({ api, events }: Deps) {
     list.replaceChildren(...groups);
   }
 
-  /** Redraws one row and keeps focus on the same action. */
   function redraw(item: Dictation): void {
     const old = rows.get(item.id)!;
     const focused = document.activeElement as HTMLElement;
@@ -245,7 +238,6 @@ export function createHistory({ api, events }: Deps) {
         if (learned.length)
           toast(`Learned: ${learned.map((r) => `${r.from} → ${r.to}`).join(", ")}`);
         else toast("Correction saved");
-        // The shell keeps what was typed and stores the correction beside it.
         item.edited = text;
         if (mine === session) stopEdit(item);
         else if (rows.has(item.id) && editing !== item.id) redraw(item);
@@ -325,7 +317,6 @@ export function createHistory({ api, events }: Deps) {
   }
 
   async function flag(item: Dictation): Promise<void> {
-    // One change at a time per dictation, and the result is what was asked for.
     if (flagging.has(item.id)) return;
     flagging.add(item.id);
     const wanted = !item.flagged;

@@ -71,7 +71,6 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
 
-  # Pull requests run ci.yml directly.
   tests:
     name: Tests
     if: github.event_name == 'push'
@@ -100,7 +99,6 @@ jobs:
             python: python
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      # Read at compile time by `speechify --version` and the Settings page.
       SPEECHIFY_VERSION: ${{ needs.version.outputs.version }}
     defaults:
       run:
@@ -178,7 +176,6 @@ jobs:
   publish:
     name: Publish ${{ needs.version.outputs.channel }} release
     needs: [version, tests, package]
-    # A merge can explicitly keep build and test artifacts without publishing.
     if: github.event_name == 'push' && needs.version.outputs.channel != 'none' && !contains(github.event.head_commit.message, '[no-release]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10

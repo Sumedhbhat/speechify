@@ -1,5 +1,3 @@
-//! Whole-phrase replacements: dictionary corrections and snippets.
-
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -68,7 +66,6 @@ pub fn apply_replacements(text: &str, replacements: &[Replacement]) -> (String, 
     (out, fired)
 }
 
-/// An apostrophe continuing the word, other than a possessive.
 fn contraction(rest: &str) -> bool {
     let mut chars = rest.chars();
     let (quote, letter, after) = (chars.next(), chars.next(), chars.next());

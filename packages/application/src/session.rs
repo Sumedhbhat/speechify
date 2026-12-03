@@ -1,12 +1,8 @@
-//! The dictation state machine: hold, tap, double-tap lock, cancel, limits.
-
 use crate::hotkey::Bind;
 use serde::Serialize;
 
-/// A press shorter than this is a tap, not a dictation.
 pub const TAP_MS: u64 = 500;
 const LATE_MS: u64 = crate::hotkey::SETTLE_MS + 100;
-/// The user is warned here and stopped a minute later.
 pub const WARN_MS: u64 = 19 * 60_000;
 pub const LIMIT_MS: u64 = 20 * 60_000;
 
@@ -14,48 +10,29 @@ pub const LIMIT_MS: u64 = 20 * 60_000;
 pub enum Event {
     Down(Bind),
     Up(Bind),
-    /// All keys are up.
     Released,
-    /// The bar was clicked at rest, or its stop button while recording.
     BarClick,
     BarCancel,
-    /// Undo on the "cancelled" notice.
     Undo,
-    /// Time passed.
     Tick,
-    /// Transcription and pasting finished.
     Finished,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Notice {
-    /// "Flow is still processing your last dictation."
     StillProcessing,
     LimitWarning,
     LimitReached,
-    /// Cancelled, with an Undo offer.
     Cancelled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
-    /// Open the microphone.
     Start,
-    /// The mode changed; the bar should show it.
-    Mode {
-        command: bool,
-        locked: bool,
-    },
-    /// Close the microphone and transcribe.
-    Stop {
-        command: bool,
-    },
-    /// Close the microphone and drop the audio. `keep` holds it for Undo.
-    Discard {
-        keep: bool,
-    },
-    /// Transcribe the audio kept by the last cancel.
+    Mode { command: bool, locked: bool },
+    Stop { command: bool },
+    Discard { keep: bool },
     Retry,
     PasteLast,
     CopyLast,
@@ -65,14 +42,12 @@ pub enum Effect {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Idle,
-    /// The shortcut `by` is held down.
     Held {
         since: u64,
         by: Bind,
         command: bool,
         warned: bool,
     },
-    /// A tap happened; a second press before `until` locks hands-free.
     TapWait {
         started: u64,
         until: u64,
@@ -124,7 +99,6 @@ impl Session {
         !matches!(self.state, State::Idle | State::Busy)
     }
 
-    /// A tap is waiting to see whether a second press makes it a double-tap.
     pub fn awaits_tap(&self) -> bool {
         matches!(self.state, State::TapWait { .. })
     }
@@ -249,7 +223,6 @@ impl Session {
                 vec![Effect::Mode { command, locked: true }]
             }
             (State::TapWait { until, .. }, Tick) if now >= until + LATE_MS => {
-                // A stray tap: nothing was meant, nothing is kept.
                 self.state = State::Idle;
                 vec![Effect::Discard { keep: false }]
             }

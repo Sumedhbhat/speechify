@@ -89,7 +89,6 @@ describe("notes page", () => {
     type(body(), "milk, eggs, bread");
     vi.advanceTimersByTime(600);
     await settle();
-    // Coming back reloads the stored notes, which still have the old text.
     await page.show();
     await settle();
     expect(body().value).toBe("milk, eggs, bread");

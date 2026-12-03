@@ -33,10 +33,8 @@ fn request<'a>(audio: &'a [f32], app: &str) -> Request<'a> {
         (paste, *record, press_enter)
     }
 
-/// Forty-odd words, as a recogniser might hear the first part of a long dictation.
 const FIRST: &str = "um so the plan for the launch is simple we finish the review on monday we fix whatever it finds on tuesday and wednesday and we ship on thursday morning if nothing else comes up before then and the build stays green.";
 
-/// A draft whose first piece, `first`, was recognised while recording.
 fn drafted(asr: &mut Fixed, audio: &[f32]) -> Draft {
     let mut live = Live::default();
     let hint = Hint {
@@ -78,11 +76,9 @@ fn a_long_dictation_is_cleaned_up_in_blocks_while_it_is_spoken() {
         store: &store,
         rewriter: Some(&llm),
     };
-    // The first block is cleaned up before the user has stopped.
     assert!(draft.clean(&to, (&mut circuit, 0)));
     assert_eq!(llm.seen.borrow().len(), 1);
     assert!(!llm.seen.borrow()[0].1.contains("EARLIER"));
-    // Nothing new: nothing more to clean up.
     assert!(!draft.clean(&to, (&mut circuit, 0)));
     let outcome = run_live(
         &request(&audio, "WhatsApp"),
@@ -94,7 +90,6 @@ fn a_long_dictation_is_cleaned_up_in_blocks_while_it_is_spoken() {
         (&mut circuit, 0),
     );
     let (paste, record, enter) = text(outcome);
-    // Casual style drops only the closing full stop, not the one between blocks.
     assert_eq!(
             paste,
             "The plan for the launch is simple. We finish the review on Monday, fix what it finds on Tuesday and Wednesday, and ship on Thursday morning if the build stays green. And that is all for this week "
@@ -125,7 +120,6 @@ fn a_long_dictation_is_cleaned_up_in_blocks_while_it_is_spoken() {
         (1, 1, 0)
     );
     assert!(!of(Stage::Detect).is_empty());
-    // The last block was told what came before it.
     let seen = llm.seen.borrow();
     assert!(seen[1].1.contains("EARLIER (already typed") && seen[1].1.contains("build stays green."));
     assert!(seen[1].1.contains("RAW:\n<<<\nand that is all for this week\n>>>"));
@@ -190,7 +184,6 @@ fn a_shared_model_cleans_up_a_block_on_its_own_thread() {
     };
     let mut circuit = RewriteCircuit::default();
     let thinking = llm.0.lock().unwrap();
-    // The block goes off to the model, and the caller carries on.
     assert!(!draft.clean(&to, (&mut circuit, 0)));
     assert!(draft.cleaning());
     assert!(!draft.clean(&to, (&mut circuit, 0)));
@@ -302,7 +295,6 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
         rewriter: Some(&llm),
     };
     let mut circuit = RewriteCircuit::default();
-    // A block that ends in "press enter" may be the end: it waits.
     let ending = format!("{} press enter.", FIRST.trim_end_matches('.'));
     let mut asr = Fixed::detecting(&[&ending]);
     let mut draft = drafted(&mut asr, &audio);
@@ -318,7 +310,6 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     ));
     assert!(enter && !paste.to_lowercase().contains("press enter"), "{paste}");
 
-    // "Scratch that" after a cleaned-up block: the whole is cleaned up again.
     let llm = Scripted::new(vec![
         Ok("The plan is to ship on Thursday.".into()),
         Ok("The plan is to ship on Friday.".into()),
@@ -342,7 +333,6 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     assert_eq!(paste, "The plan is to ship on Friday. ");
     assert!(llm.seen.borrow()[1].1.contains(FIRST) && !llm.seen.borrow()[1].1.contains("EARLIER"));
 
-    // A correction in a later piece stops cleaning up in blocks altogether.
     let llm = Scripted::new(vec![
         Ok("First.".into()),
         Ok("The plan for the launch is simple.".into()),
@@ -428,7 +418,6 @@ fn blocks_count_the_whole_dictation_for_the_model_and_the_dictionary() {
     let store = Store::memory();
     store.add_word("launch", "Launch", "manual", NOW).unwrap();
     let mut settings = Settings::default();
-    // Under the threshold, nothing is cleaned up early.
     settings.rewrite.min_words = 50;
     let audio = spoken();
     let mut asr = Fixed::detecting(&[FIRST]);
@@ -442,7 +431,6 @@ fn blocks_count_the_whole_dictation_for_the_model_and_the_dictionary() {
         rewriter: Some(&llm),
     };
     assert!(!draft.clean(&early, (&mut RewriteCircuit::default(), 0)));
-    // The last block is under the threshold, the dictation is not.
     settings.rewrite.min_words = 40;
     let target = Target::default();
     let llm = Scripted::new(vec![
@@ -461,7 +449,6 @@ fn blocks_count_the_whole_dictation_for_the_model_and_the_dictionary() {
     let mut asr = Fixed::detecting(&[FIRST, "and the launch is on for this week"]);
     let mut draft = drafted(&mut asr, &audio);
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    // The block was cleaned up by the model, but its dictionary use is not counted yet.
     assert_eq!(llm.seen.borrow().len(), 1);
     assert_eq!(store.dictionary().unwrap()[0].hits, 0);
     let (paste, record, _) = text(run_live(
@@ -473,13 +460,11 @@ fn blocks_count_the_whole_dictation_for_the_model_and_the_dictionary() {
         Some(&llm),
         (&mut circuit, 0),
     ));
-    // Eight words at the end still reach the model: the dictation is long.
     assert_eq!(llm.seen.borrow().len(), 2);
     assert!(
         record.rewritten && paste.starts_with("The plan for the Launch is simple. "),
         "{paste}"
     );
-    // Counted once each, when the dictation was done.
     assert_eq!(store.dictionary().unwrap()[0].hits, 2);
 }
 
@@ -502,7 +487,6 @@ fn blocks_join_lists_on_their_own_lines_and_skip_what_came_to_nothing() {
         join_blocks([("", "One."), ("", "Two.")].into_iter(), false),
         "One. Two."
     );
-    // A spoken break at the start of a block survives the join.
     assert_eq!(
         join_blocks(
             [
@@ -516,7 +500,6 @@ fn blocks_join_lists_on_their_own_lines_and_skip_what_came_to_nothing() {
         ),
         "One.\n\nTwo.\nThree. New paragraph on the economy."
     );
-    // Code and terminals take the words literally.
     assert_eq!(
         join_blocks([("ls", "ls"), ("new line", "new line")].into_iter(), true),
         "ls new line"
@@ -525,7 +508,6 @@ fn blocks_join_lists_on_their_own_lines_and_skip_what_came_to_nothing() {
     let settings = Settings::default();
     let target = Target::default();
     let audio = spoken();
-    // A block of filler, then a terminal: no style, nothing from the filler.
     let filler = format!("{}um.", "um uh ".repeat(20));
     let mut asr = Fixed::detecting(&[&filler, "git status"]);
     let mut draft = drafted(&mut asr, &audio);
@@ -550,7 +532,6 @@ fn blocks_join_lists_on_their_own_lines_and_skip_what_came_to_nothing() {
     ));
     assert_eq!(paste, "git status");
     assert!(!record.rewritten);
-    // Everything came to nothing: nothing is typed.
     let mut asr = Fixed::detecting(&[&filler, "um"]);
     let mut draft = drafted(&mut asr, &audio);
     let llm = Scripted::new(vec![Ok("EMPTY".into())]);

@@ -33,18 +33,15 @@ pub const MIN_PIECE_MS: usize = 3_000;
 pub const PAUSE_MS: usize = 400;
 /// Speech counts as finished once this much silence follows it.
 pub const SETTLED_MS: usize = 700;
-/// How much new audio arrives between looks for a pause.
 pub const LOOK_EVERY_MS: usize = 400;
 /// A piece longer than this ends at its longest silence, however short.
 pub const MAX_PIECE_MS: usize = 20_000;
-/// A streaming model is given new audio once this much has arrived.
 pub const FEED_MS: usize = 480;
 /// A streaming model this far behind the speaker cannot keep up (a laptop
 /// CPU, say): it is given up, and the recording recognised in one go at the
 /// end, rather than make the user wait for it to catch up.
 pub const BEHIND_MS: usize = 4_000;
 
-/// Where a piece may end.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cuts {
     pub min_piece: usize,
@@ -66,16 +63,12 @@ impl Default for Cuts {
     }
 }
 
-/// What was recognised in a whole recording.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Transcript {
     pub raw: String,
-    /// Time spent speaking.
     pub speech_ms: u64,
     pub heard: Vec<Heard>,
-    /// How many pieces the recording was recognised in.
     pub pieces: usize,
-    /// The words of each piece that had any, in order; `raw` joins them.
     pub parts: Vec<String>,
     /// The pieces handed out while recording are not the start of `raw`:
     /// a streaming model changed its mind about them, or failed and the
@@ -83,64 +76,47 @@ pub struct Transcript {
     pub revised: bool,
 }
 
-/// A piece being recognised on a thread of its own: its words, what the
-/// recogniser made of each, and how long it took.
 type Answer = (String, Vec<Heard>, Instant, Duration);
 
 #[derive(Debug)]
 struct Flight {
     job: Job<Answer>,
-    /// Where the piece ends, counted from `done`.
     cut: usize,
     speech_ms: u64,
 }
 
-/// A recording being recognised piece by piece.
 #[derive(Debug, Default)]
 pub struct Live {
     cuts: Cuts,
-    /// Samples at the start of the recording already recognised.
     done: usize,
-    /// The recording's length the last time a pause was looked for.
     looked: usize,
     pieces: Vec<String>,
     speech_ms: u64,
     heard: Vec<Heard>,
-    /// Some piece had speech in it, even if nothing came of it.
     spoke: bool,
-    /// Pieces recognised, including those that came to nothing.
     taken: usize,
     /// The recogniser has no voice detector, so nothing ends early.
     blind: bool,
-    /// How long the last piece took to recognise, in milliseconds.
     cost_ms: u64,
     /// The piece being recognised elsewhere, if any. Dropping it, as a
     /// cancel does, tells the recogniser to stop.
     flight: Option<Flight>,
-    /// Set when the recogniser is a model made to stream.
     stream: Option<Stream>,
     spans: Vec<Timed>,
 }
 
-/// What a streaming model gives back for some audio: its text, and how
-/// much of that audio was speech.
 type Fed = (Streamed, u64, Instant, Duration);
 
-/// A recording given to a model made to stream, as it is made.
 #[derive(Debug, Default)]
 struct Stream {
-    /// The model accepted the start of the stream.
     started: bool,
     /// The model has answered a feed, so how far behind it is means something
     /// (the first feed also warms the model up).
     answered: bool,
     /// Something went wrong: the whole recording is recognised at the end.
     broken: bool,
-    /// The text the model has settled on so far.
     settled: String,
-    /// How much of `settled` has been handed out as pieces.
     handed: usize,
-    /// Audio being fed on a thread of its own, and how long it is.
     feeding: Option<(Job<Fed>, usize)>,
 }
 
@@ -183,7 +159,6 @@ impl Live {
         !self.blind && !self.stream.as_ref().is_some_and(|stream| stream.broken)
     }
 
-    /// The words recognised so far, piece by piece.
     pub fn pieces(&self) -> &[String] {
         &self.pieces
     }
@@ -253,7 +228,6 @@ impl Live {
         self.mark(Stage::Scan, scanning, scanning.elapsed(), detail);
         let Some(cut) = found? else { return Ok(false) };
         let trimmed = self.isolate(recognizer, &pending[..cut])?;
-        // Silence needs no recogniser.
         let shared = if trimmed.samples.is_empty() { None } else { recognizer.share() };
         if let Some(shared) = shared {
             let job = self.launch(shared, trimmed.samples, hint);
@@ -295,8 +269,6 @@ impl Live {
         }))
     }
 
-    /// Gives a streaming model the audio recorded since it was last fed.
-    /// Returns whether new sentences were settled.
     fn flow(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer, hint: &Hint) -> Result<bool> {
         let stream = self.stream.as_mut().expect("a stream");
         if let Some((job, length)) = &stream.feeding {
@@ -385,7 +357,6 @@ impl Live {
     ) -> Result<Option<Transcript>> {
         let stop = std::sync::atomic::AtomicBool::new(false);
         let mut stream = self.stream.take().expect("a stream");
-        // A feed that has finished is counted before the lag is judged.
         let finished = stream.feeding.as_ref().and_then(|(job, _)| job.poll());
         if finished.is_none() {
             stream.keep_up(recording.len().saturating_sub(self.done));
@@ -394,7 +365,6 @@ impl Live {
             self.stream = Some(stream);
             let _ = self.fed(length, finished.unwrap_or_else(|| job.wait()));
             stream = self.stream.take().expect("a stream");
-            // Now that it has answered, see whether the model kept up.
             stream.keep_up(recording.len().saturating_sub(self.done));
         }
         let rest = &recording[self.done.min(recording.len())..];
@@ -415,7 +385,6 @@ impl Live {
             })
         };
         let Ok(ended) = ended else {
-            // Start again, as if nothing had been streamed.
             let handed = !self.pieces.is_empty();
             let spans = self.take_spans();
             *self = Live::costing(self.cost_ms);
@@ -509,7 +478,6 @@ impl Live {
         Ok(())
     }
 
-    /// Recognises a piece on a thread of its own.
     fn launch(&self, mut recognizer: Box<dyn Recognizer + Send>, samples: Vec<f32>, hint: &Hint) -> Job<Answer> {
         let language = hint.language.to_string();
         let vocabulary = hint.vocabulary.to_vec();
@@ -555,8 +523,6 @@ impl Live {
 }
 
 impl Stream {
-    /// Gives up on a stream that has fallen `behind` samples behind the
-    /// speaker. The audio being fed is told to stop.
     fn keep_up(&mut self, behind: usize) {
         if self.answered && behind > BEHIND_MS * MS {
             self.broken = true;
@@ -565,7 +531,6 @@ impl Stream {
     }
 }
 
-/// Gives a stream more audio, and finds how much of it was speech.
 fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic::AtomicBool) -> Result<Fed> {
     let started = Instant::now();
     let speech = match audio::normalize(audio) {

@@ -1,6 +1,3 @@
-//! Word alignment between two texts, for accuracy scores and learning.
-
-/// Lowercase, without surrounding punctuation: how words are compared.
 pub fn normalize(word: &str) -> String {
     word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
 }
@@ -14,11 +11,9 @@ pub fn words(text: &str) -> Vec<&str> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op<'a> {
     Same(&'a str, &'a str),
-    /// Words in the first text replaced by words in the second.
     Change(Vec<&'a str>, Vec<&'a str>),
 }
 
-/// Aligns two texts word by word and groups neighbouring differences.
 pub fn align<'a>(before: &'a str, after: &'a str) -> Vec<Op<'a>> {
     let (a, b) = (words(before), words(after));
     let (na, nb): (Vec<String>, Vec<String>) = (

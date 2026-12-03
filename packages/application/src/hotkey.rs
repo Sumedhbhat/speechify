@@ -30,9 +30,7 @@ pub enum Key {
     CapsLock,
     Enter,
     Tab,
-    /// A letter or digit, uppercase.
     Char(char),
-    /// F1 to F24.
     Function(u8),
     /// Any key that cannot be part of a shortcut. It still counts as held,
     /// so Ctrl+Meta+Left is not mistaken for Ctrl+Meta.
@@ -44,7 +42,6 @@ impl Key {
         self.either_side().is_some()
     }
 
-    /// The modifier without its side: Right Shift is a Shift.
     fn either_side(self) -> Option<Key> {
         Some(match self {
             Key::Ctrl | Key::LeftCtrl | Key::RightCtrl => Key::Ctrl,
@@ -61,8 +58,6 @@ impl Key {
         self == pressed || pressed.either_side() == Some(self)
     }
 
-    /// Parses a key name as reported by the operating-system layer;
-    /// unknown names are `Other`.
     pub fn from_name(name: &str) -> Key {
         Key::parse(name).unwrap_or(Key::Other)
     }
@@ -74,7 +69,6 @@ impl Key {
             .chars()
             .filter(|c| !matches!(c, ' ' | '_' | '-'))
             .collect();
-        // "Right Shift", "Left Ctrl": one side of a modifier.
         for (prefix, left) in [("left", true), ("right", false)] {
             if let Some(rest) = lower.strip_prefix(prefix) {
                 return match (Key::parse(rest), left) {
@@ -114,7 +108,6 @@ impl Key {
         })
     }
 
-    /// The name settings use; `parse` reads it back.
     fn name(self) -> String {
         match self {
             Key::Char(c) => c.to_string(),
@@ -132,7 +125,6 @@ impl Key {
     }
 }
 
-/// Keys held together, such as Ctrl+Meta.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chord(BTreeSet<Key>);
 
@@ -156,7 +148,6 @@ impl Chord {
         &self.0
     }
 
-    /// Whether these keys hold every key of the shortcut.
     fn held_by(&self, pressed: &BTreeSet<Key>) -> bool {
         self.0.iter().all(|key| pressed.iter().any(|&down| key.held_by(down)))
     }
@@ -170,7 +161,6 @@ impl Chord {
             .all(|&key| self.0.iter().any(|&mine| key.held_by(mine) || mine.held_by(key)))
     }
 
-    /// Whether every key in `pressed` is part of the shortcut.
     fn covers(&self, pressed: &BTreeSet<Key>) -> bool {
         pressed.iter().all(|&down| self.0.iter().any(|key| key.held_by(down)))
     }
@@ -373,16 +363,12 @@ impl Tracker {
         }
     }
 
-    /// Whether a shortcut is settling, so `update` must be called again as
-    /// time passes even though no key changed.
     pub fn settling(&self) -> bool {
         self.bindings
             .iter()
             .any(|binding| matches!(binding.phase, Phase::Settling { .. }))
     }
 
-    /// Feeds the current key state and returns what changed. `now` is a
-    /// monotonic clock in milliseconds.
     pub fn update(&mut self, pressed: &BTreeSet<Key>, now: u64) -> Vec<(Edge, u64)> {
         let mut edges = Vec::new();
         let chords: Vec<(Bind, Chord)> = self

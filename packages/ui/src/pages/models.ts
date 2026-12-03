@@ -1,12 +1,9 @@
-// Models: the two speech models to download, the device, the language model.
-
 import type { Progress, RewriteStatus, Settings, SpeechModel, Status } from "../shared/api";
 import { number, select, text, toggle } from "../shared/controls";
 import type { Deps, Page } from "../shared/deps";
 import { formatBytes } from "../shared/format";
 import { confirmButton, errorText, h, icon, pageHeader, section, toast } from "../shared/ui";
 
-/** How often the open Models page asks the language-model server again. */
 export const HEARTBEAT_MS = 10_000;
 
 const OLLAMA_URL = "http://127.0.0.1:11434";
@@ -59,8 +56,6 @@ export function createModelsPage(deps: Deps): Page {
   const meters = new Map<string, (progress: Progress) => void>();
   let models: SpeechModel[] = [];
   let pull: Progress | null = null;
-  // The last server answer, the server it came from and the Model field, to
-  // tell if the model typed there is already on the server.
   let reach: RewriteStatus = { reachable: false, models: [] };
   let server = "";
   let modelInput: HTMLInputElement | undefined;
@@ -81,7 +76,6 @@ export function createModelsPage(deps: Deps): Page {
     },
     [icon("refresh"), "Refresh"],
   );
-  // The button sits at the end of the row, so a status change never moves it.
   const reachRow = h("div", { className: "reach" }, [reachNote, refreshButton]);
   let shown = "";
   let latest = 0;
@@ -206,7 +200,6 @@ export function createModelsPage(deps: Deps): Page {
     );
   }
 
-  /** Offers the download only while the server does not have the chosen model yet. */
   function renderPullButton(): void {
     const wanted = modelInput?.value.trim() ?? "";
     const have = reach.reachable && ollamaHas(reach.models, wanted);
@@ -223,9 +216,7 @@ export function createModelsPage(deps: Deps): Page {
     pullMeter.replaceChildren(meter(pull).el);
   }
 
-  /** Shows whether the server answered; the editable fields are left alone. */
   function renderReach(answer: RewriteStatus): void {
-    // The heartbeat usually brings the same answer; leave the page untouched then.
     reach = answer;
     renderPullButton();
     const key = JSON.stringify(answer);
@@ -248,7 +239,6 @@ export function createModelsPage(deps: Deps): Page {
     if (ticket === latest) renderReach(answer);
   }
 
-  /** Asks the server again, e.g. after starting Ollama with the page open. */
   async function refreshReach(): Promise<void> {
     const focused = document.activeElement === refreshButton;
     refreshButton.disabled = true;
@@ -262,16 +252,13 @@ export function createModelsPage(deps: Deps): Page {
     if (focused && document.activeElement === document.body) refreshButton.focus();
   }
 
-  /** Checks the server every HEARTBEAT_MS while this page is open and the window visible. */
   function startHeartbeat(): void {
     clearTimeout(heartbeat);
     heartbeat = setTimeout(() => void beat(), HEARTBEAT_MS);
   }
 
   async function beat(): Promise<void> {
-    // Leaving the page stops the heartbeat; showing it again restarts it.
     if (!el.isConnected) return;
-    // A failed heartbeat stays quiet; the next one, or Refresh, tries again.
     if (!document.hidden) await checkReach().catch(() => undefined);
     // The next beat is timed from the end of this one, so a slow server is never asked twice at once.
     startHeartbeat();
@@ -285,7 +272,6 @@ export function createModelsPage(deps: Deps): Page {
       get: (s) => s.rewrite.model,
       set: (s, v) => (s.rewrite.model = v),
     });
-    // Follow the name while it is typed; the setting saves when the field is left.
     modelInput = modelField.querySelector("input")!;
     modelInput.addEventListener("input", renderPullButton);
     server = settings.rewrite.url;
@@ -380,7 +366,6 @@ export function createModelsPage(deps: Deps): Page {
     renderPull();
     if (progress.error) toast(progress.error, "error");
     else if (progress.finished) toast(`${progress.id} is ready`);
-    // Hide the button straight away rather than at the next heartbeat.
     if (progress.finished) void checkReach().catch(() => undefined);
   });
 

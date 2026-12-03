@@ -29,7 +29,6 @@ function setup() {
 const pill = () => root.querySelector<HTMLElement>(".pill")!;
 const button = (label: string) => root.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
 
-/** Runs the newest scheduled animation frame. */
 function nextFrame(time: number) {
   frames[frames.length - 1]!(time);
 }

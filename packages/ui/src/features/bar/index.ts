@@ -1,6 +1,3 @@
-// The floating dictation bar: a small pill at the bottom of the screen that
-// shows what dictation is doing. Pure DOM; the shell drives it through events.
-
 import type { Bar, BarAction } from "../../shared/api";
 import type { Api, Events } from "../../shared/deps";
 import { errorText, h, icon } from "../../shared/ui";

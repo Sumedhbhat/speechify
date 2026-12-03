@@ -1,5 +1,3 @@
-//! Spoken punctuation and line-break commands.
-
 use regex::Regex;
 use std::sync::LazyLock;
 

@@ -23,7 +23,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-# Validated with the dataviz palette checker (light surface): old = orange, new = blue.
 OLD, NEW = "#eb6834", "#2a78d6"
 SURFACE, INK, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 CHOSEN = "0.35"
@@ -102,7 +101,6 @@ def main():
     noise = [r for r in report if r["label"] == "nonspeech"]
     background = [r for r in report if r["label"] == "background-speech"]
 
-    # Threshold trade-off on the development half.
     thresholds = sorted(dev[0]["sweep"], key=float) if dev else []
     sweep = {
         t: {
@@ -177,7 +175,6 @@ def main():
         print("Not enough clips in the report half to chart", file=sys.stderr)
         return
 
-    # 1. Speech kept, by loudness.
     fig, ax = plt.subplots(figsize=(8, 4.2), dpi=150)
     style(ax, "Quiet speech the app keeps", f"Share of speech recordings passed to the recogniser, by speech level (report half, {len(speech)} clips)")
     xs = range(len(order))
@@ -194,7 +191,6 @@ def main():
     fig.savefig(out / "speech-kept.png", facecolor=SURFACE)
     plt.close(fig)
 
-    # 2. Recognition accuracy, by loudness.
     fig, ax = plt.subplots(figsize=(8, 4.2), dpi=150)
     style(ax, "Word error rate as speech gets quieter", "Parakeet v3 on CPU; a dropped recording counts as every word missed (report half)")
     for key, color, name, lift in (("old_wer", OLD, "Before: loudness trim", 6), ("new_wer", NEW, "After: voice detector + gain", -12)):
@@ -210,7 +206,6 @@ def main():
     fig.savefig(out / "word-error-rate.png", facecolor=SURFACE)
     plt.close(fig)
 
-    # 3. Non-speech wrongly kept, by kind of sound.
     names = list(by_kind)
     fig, ax = plt.subplots(figsize=(8, max(3.2, 0.42 * len(names) + 1.6)), dpi=150)
     style(ax, "Sounds that are not speech", f"Share wrongly passed to the recogniser; lower is better (report half, {len(noise)} clips)")
@@ -231,7 +226,6 @@ def main():
     fig.savefig(out / "non-speech.png", facecolor=SURFACE)
     plt.close(fig)
 
-    # 4. Threshold trade-off on the development half (why 0.35).
     if thresholds:
         fig, ax = plt.subplots(figsize=(8, 4.2), dpi=150)
         dev_speech = [r for r in dev if r["label"] == "speech"]

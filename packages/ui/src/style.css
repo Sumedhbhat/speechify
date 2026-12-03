@@ -1,5 +1,3 @@
-/* Speechify main window. Warm paper, ink text, one vermilion accent. */
-
 :root {
   --paper: #f6f3ec;
   --paper-side: #efebe2;
@@ -186,8 +184,6 @@ kbd {
   display: inline-flex;
   flex: none;
 }
-
-/* Shell */
 
 .shell {
   display: grid;
@@ -397,8 +393,6 @@ nav {
   color: var(--ink-soft);
 }
 
-/* Buttons and inputs */
-
 .btn {
   display: inline-flex;
   align-items: center;
@@ -543,8 +537,6 @@ label,
   color: var(--muted);
 }
 
-/* Settings rows */
-
 .field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 260px);
@@ -670,8 +662,6 @@ details.advanced > .hint {
   font-variant-numeric: tabular-nums;
 }
 
-/* Stats */
-
 .stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -740,8 +730,6 @@ details.advanced > .hint {
   font-weight: 600;
 }
 
-/* Chips and badges */
-
 .chip,
 .badge {
   display: inline-flex;
@@ -775,8 +763,6 @@ details.advanced > .hint {
   gap: 6px;
   flex-wrap: wrap;
 }
-
-/* Empty states and toasts */
 
 .empty {
   padding: 28px 0;
@@ -846,8 +832,6 @@ details.advanced > .hint {
   }
 }
 
-/* Home */
-
 .checklist h2 {
   margin-bottom: 14px;
 }
@@ -895,8 +879,6 @@ details.advanced > .hint {
 .step.done .step-title {
   color: var(--ink-soft);
 }
-
-/* History */
 
 .day + .day {
   margin-top: 22px;
@@ -1013,8 +995,6 @@ details.advanced > .hint {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-
-/* Insights charts */
 
 .stats.wide {
   margin-bottom: 0;
@@ -1174,8 +1154,6 @@ details.advanced > .hint {
   white-space: nowrap;
 }
 
-/* Dictionary, snippets, rules */
-
 .add-form {
   display: grid;
   gap: 14px;
@@ -1283,8 +1261,6 @@ details.advanced > .hint {
   gap: 10px;
 }
 
-/* Style */
-
 .style-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1388,8 +1364,6 @@ details.advanced > .hint {
 .try-output.error {
   color: var(--error);
 }
-
-/* Notes */
 
 .page.notes {
   max-width: none;
@@ -1512,8 +1486,6 @@ details.advanced > .hint {
   color: var(--ink-soft);
 }
 
-/* Models */
-
 .model-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -1589,8 +1561,6 @@ progress::-moz-progress-bar {
   max-width: 320px;
 }
 
-/* Learning */
-
 .report {
   display: grid;
   gap: 12px;
@@ -1613,8 +1583,6 @@ progress::-moz-progress-bar {
 .learning .hint code {
   user-select: all;
 }
-
-/* Narrow windows */
 
 @media (max-width: 900px) {
   .shell {
@@ -1656,8 +1624,6 @@ progress::-moz-progress-bar {
     transition: none !important;
   }
 }
-
-/* Shortcut recorder */
 
 .shortcut {
   display: inline-flex;

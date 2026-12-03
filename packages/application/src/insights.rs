@@ -1,12 +1,8 @@
-//! Usage statistics: how much, how fast, where and when.
-
 use serde::Serialize;
 use speechify_core::store::{Clock, Dictation, Outcome};
 use std::collections::BTreeMap;
 
-/// Average typing speed that dictation is compared with.
 const TYPING_WPM: f64 = 40.0;
-/// Weeks shown in the activity calendar.
 const WEEKS: i64 = 26;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -33,9 +29,7 @@ pub struct Insights {
     pub dictations: u32,
     pub minutes_spoken: f64,
     pub wpm: u32,
-    /// Minutes saved compared with typing the same words.
     pub minutes_saved: u32,
-    /// Corrections the formatter made: fillers, backtracks, dictionary fixes.
     pub fixes: u32,
     pub today_words: u32,
     pub week_words: u32,

@@ -1,8 +1,3 @@
-//! Platform-independent dictation logic.
-//!
-//! Everything here runs headless: the app supplies audio, the focused
-//! application and a way to paste.
-
 pub mod asr;
 pub mod audio;
 pub mod catalog;

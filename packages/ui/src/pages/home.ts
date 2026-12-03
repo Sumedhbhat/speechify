@@ -1,7 +1,3 @@
-// Home: greeting, headline numbers, getting-started checklist, history.
-// The checklist is shown only while a step is left, and comes back if one
-// stops being done (a model removed, Accessibility turned off).
-
 import type { Insights, Settings, Status } from "../shared/api";
 import type { Deps, Page } from "../shared/deps";
 import { formatNumber, greeting, plural } from "../shared/format";

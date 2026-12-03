@@ -1,5 +1,3 @@
-//! Self-corrections: "at 2, actually 3" and "scratch that".
-
 use super::{numbers, Edits};
 
 /// A marker and whether it is unambiguous. Weak markers ("actually",
@@ -29,7 +27,6 @@ enum Kind {
     Weak,
 }
 
-/// How far back a correction may reach.
 const REACH: usize = 15;
 /// A weak marker followed by more than this is a new thought, not a fix.
 const WEAK_TAIL: usize = 4;
@@ -73,7 +70,6 @@ fn terminal(word: &str) -> &str {
     }
 }
 
-/// Things people commonly restate: a number, a day, a month.
 fn class(word: &str) -> Option<u8> {
     const DAYS: &[&str] = &[
         "monday",
@@ -148,7 +144,6 @@ fn find(words: &[String], from: usize) -> Option<(usize, usize, Kind)> {
 fn correct(words: &[String], at: usize, len: usize, kind: Kind) -> Option<Vec<String>> {
     let before = &words[..at];
     let after = &words[at + len..];
-    // The start of the sentence the speaker is taking back.
     let sentence_start = |end: usize| (0..end).rev().find(|&i| ends_sentence(&before[i])).map_or(0, |i| i + 1);
     if kind == Kind::Erase {
         let start = if at == 0 {

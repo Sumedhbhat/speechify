@@ -403,7 +403,6 @@ describe("history", () => {
     expect(document.querySelector<HTMLTextAreaElement>(".entry-edit")!.value).toBe(
       "First, half fixed",
     );
-    // Starting another edit closes the first and starts from the second's text.
     action(entries()[1]!, "edit").click();
     expect(document.querySelectorAll(".entry-edit")).toHaveLength(1);
     expect(entries()[0]!.querySelector(".entry-text")!.textContent).toBe("First.");
@@ -420,7 +419,6 @@ describe("history", () => {
     action(entries()[1]!, "edit").click();
     finish([]);
     await settle();
-    // The second edit stays open; the first row shows the saved text.
     expect(entries()[1]!.querySelector(".entry-edit")).not.toBeNull();
     expect(entries()[0]!.querySelector(".entry-text")!.textContent).toBe("First, fixed.");
   });
@@ -448,7 +446,6 @@ describe("history", () => {
     vi.advanceTimersByTime(250);
     await settle();
     expect(document.querySelector(".entry-edit")).toBeNull();
-    // With no edit open, a change in history refreshes straight away.
     ctx.api.history.mockResolvedValueOnce([dictation({ id: 10, text: "Fresh." })]);
     ctx.emit("historyChanged");
     await settle();

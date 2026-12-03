@@ -14,7 +14,6 @@ model="$root/.build/models/whisper-tiny.en-Q8_0.gguf"
 token_url="${TEST_TOKEN_MODEL_URL:-https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/1c3f0d5378fdd358905cc410a93ed9e64f52d170/parakeet-tdt_ctc-110m-Q4_K_M.gguf}"
 token_sha="${TEST_TOKEN_MODEL_SHA256:-486414fd90185a8c8a4ced7c123cfb133ff4f7958426c6b8bd9049946b56b448}"
 token_model="$root/.build/models/parakeet-tdt_ctc-110m-Q4_K_M.gguf"
-# A small model made to recognise speech as it is spoken.
 stream_url="${TEST_STREAM_MODEL_URL:-https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf/resolve/4125c28c22a76494162094ab3566387cd92fb2f5/moonshine-streaming-tiny-Q8_0.gguf}"
 stream_sha="${TEST_STREAM_MODEL_SHA256:-930e4622ad3a24158b91406c30c977fa6a26b34cb32d6ac3e57cfb23383a869e}"
 stream_model="$root/.build/models/moonshine-streaming-tiny-Q8_0.gguf"

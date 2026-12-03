@@ -20,7 +20,6 @@ import zipfile
 
 VERSION = "0.4.1"
 BASE = "https://files.pythonhosted.org/packages"
-# (system, machine) -> (wheel path under BASE, sha256)
 WHEELS = {
     ("Linux", "x86_64"): (
         "89/90/745a4c6bf068a4aec400e32f81f6607475ca4dde8810f6c5c91534201cfa/transcribe_cpp_native-0.4.1-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",

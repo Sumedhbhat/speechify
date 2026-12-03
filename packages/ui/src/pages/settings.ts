@@ -1,5 +1,3 @@
-// Settings: shortcuts, microphone, behaviour, privacy, appearance.
-
 import type { Settings } from "../shared/api";
 import { select, shortcut, toggle, type Binding } from "../shared/controls";
 import type { Api, Deps, Page } from "../shared/deps";
@@ -194,7 +192,6 @@ export function createSettingsPage({ api, settings: store }: Deps): Page {
   };
 }
 
-/** Checks for a newer release as soon as it is shown and offers to install it. */
 function updatesSection(api: Api): HTMLElement {
   const line = h("p", { className: "hint", role: "status" });
   const button = h("button", { type: "button" });

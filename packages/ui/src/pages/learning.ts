@@ -1,5 +1,3 @@
-// Learning: the nightly teacher that re-checks dictations with bigger models.
-
 import type { TeacherReport, TeacherStatus } from "../shared/api";
 import { number, select, text, toggle } from "../shared/controls";
 import type { Deps, Page } from "../shared/deps";

@@ -18,7 +18,6 @@ pub struct SpeechModel {
     bytes: u64,
     notes: String,
     wants_gpu: bool,
-    /// Made for the streaming setup.
     streaming: bool,
     installed: bool,
     active: bool,
@@ -138,7 +137,6 @@ impl Download {
         let id = self.model.id.clone();
         let mut throttle = Throttle(None);
         let result = fetch(&mut |done, total| {
-            // A few updates a second is plenty for a progress bar.
             if throttle.due() {
                 report(Progress {
                     id: id.clone(),
@@ -161,7 +159,6 @@ impl Download {
     }
 }
 
-/// Whether the language-model server answers, and the models it has.
 #[derive(Debug, Serialize)]
 pub struct RewriteStatus {
     pub reachable: bool,
@@ -192,7 +189,6 @@ pub struct Pull {
 
 pub fn pull_rewrite_model(settings: &Settings, model: &str) -> Result<Pull> {
     let chat = chat(settings, model, 10);
-    // Fail now, with a clear message, if the server is not there.
     chat.models()?;
     Ok(Pull {
         chat,

@@ -1,5 +1,3 @@
-//! `Platform` for a real desktop: the OS adapters behind the controller's trait.
-
 use crate::{diagnostics, shell};
 use speechify_application::app::{Bar, Focus, Platform};
 use speechify_core::audio::{self, Chime};
@@ -18,7 +16,6 @@ pub struct Desktop {
     pub app: AppHandle,
     pub audio_dir: PathBuf,
     recorder: Option<Recorder>,
-    /// The recording so far at 16 kHz, and the converter that feeds it.
     converted: Vec<f32>,
     resampler: audio::Resampler,
     started: Instant,
@@ -26,7 +23,6 @@ pub struct Desktop {
     quitting: Arc<AtomicBool>,
 }
 
-/// The wall clock with the local UTC offset.
 pub fn clock() -> Clock {
     let now = chrono::Local::now();
     Clock {
@@ -68,7 +64,6 @@ impl Platform for Desktop {
         }
         let app = self.app.clone();
         let mut last = Instant::now();
-        // The bar's waveform: one loudness value about twenty times a second.
         let on_chunk = Box::new(move |chunk: &[f32]| {
             if last.elapsed() >= Duration::from_millis(45) {
                 last = Instant::now();
@@ -166,7 +161,6 @@ impl Platform for Desktop {
             },
         );
         shell::show_bar(&self.app, &bar);
-        // Anything that ends a dictation may have added to the history.
         if matches!(bar, Bar::Done { .. } | Bar::Card { .. }) {
             let _ = self.app.emit("history-changed", ());
         }

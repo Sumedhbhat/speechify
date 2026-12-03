@@ -1,6 +1,3 @@
-// Form controls bound to one setting. Each saves as soon as it changes, shows
-// the shell's error under itself when a save is rejected, and reverts.
-
 import type { Settings } from "./api";
 import type { SettingsStore } from "./settings";
 import { h, nextId, type Child } from "./ui";
@@ -15,7 +12,6 @@ export interface Binding<T> extends Labelled {
   set: (settings: Settings, value: T) => void;
 }
 
-/** Wires a control's value to the store; returns the commit function. */
 function bind<T>(
   store: SettingsStore,
   settings: Settings,
@@ -124,7 +120,6 @@ export function text(
   const write = (value: string) => {
     if (input.value === value) return;
     input.value = value;
-    // A rejected save puts the old value back; tell anyone following the typing.
     input.dispatchEvent(new Event("input"));
   };
   const commit = bind(store, settings, binding, write, error);
@@ -158,7 +153,6 @@ export function number(
   const write = (value: number) => (input.value = String(value));
   const commit = bind(store, settings, binding, write, error);
   input.addEventListener("change", () => {
-    // Empty or invalid input falls back to the minimum; the range is clamped.
     const value = Math.round(Number(input.value) || binding.min);
     void commit(Math.min(binding.max, Math.max(binding.min, value)));
   });
@@ -168,7 +162,6 @@ export function number(
   return field(id, binding, control, error);
 }
 
-// Keyboard codes for modifiers: the plain name, then the name with its side.
 const MODIFIERS: Record<string, [string, string]> = {
   ControlLeft: ["Ctrl", "Left Ctrl"],
   ControlRight: ["Ctrl", "Right Ctrl"],
@@ -343,7 +336,6 @@ export function shortcut(
     window.addEventListener("keyup", release, true);
     pause(true);
   });
-  // Clicking elsewhere or leaving the window gives up.
   record.addEventListener("blur", () => {
     if (held) cancel();
   });

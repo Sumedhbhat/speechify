@@ -91,7 +91,6 @@ fn check_resumable(rows: &[Value], setup: &Value) -> Result<()> {
     }
 }
 
-/// The output's folder, made before any time is spent measuring.
 fn prepare(output: &Path) -> Result<Vec<Value>> {
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -219,8 +218,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
     Ok(())
 }
 
-/// Cleanup in blocks while speaking against cleanup of the whole at the end,
-/// on the same recognised words, with a real language model.
 pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usize) -> Result<()> {
     let clips: Vec<Clip> = read(manifest)?;
     let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").map_err(|e| e.to_string())?;

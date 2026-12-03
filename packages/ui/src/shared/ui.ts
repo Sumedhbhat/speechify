@@ -1,5 +1,3 @@
-// Tiny DOM helpers shared by every page: element builder, icons, toasts.
-
 export type Child = Node | string | false | null | undefined;
 export type Props = Record<string, unknown>;
 
@@ -57,14 +55,12 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-/** An inline SVG icon (decorative; pair it with a text label or aria-label). */
 export function icon(name: IconName): HTMLSpanElement {
   const span = h("span", { className: "icon", "aria-hidden": "true" });
   span.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
   return span;
 }
 
-/** A button with an icon and a visible or screen-reader-only label. */
 export function iconButton(
   name: IconName,
   label: string,
@@ -78,7 +74,6 @@ export function iconButton(
   );
 }
 
-/** Turns a rejected command into the sentence to show. */
 export function errorText(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
@@ -93,7 +88,6 @@ function region(id: string, className: string): HTMLElement {
   return el;
 }
 
-/** Shows a short message in the corner; errors stay a little longer. */
 export function toast(message: string, kind: "info" | "error" = "info"): void {
   const item = h("div", { className: `toast ${kind}`, textContent: message });
   if (kind === "error") item.setAttribute("role", "alert");
@@ -103,7 +97,6 @@ export function toast(message: string, kind: "info" | "error" = "info"): void {
 
 let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Unobtrusive "Saved" confirmation for controls that save on change. */
 export function flashSaved(): void {
   const el = region("saved", "saved-flash");
   el.textContent = "Saved";
@@ -114,7 +107,6 @@ export function flashSaved(): void {
 
 export interface Debounced<A extends unknown[]> {
   (...args: A): void;
-  /** Runs a pending call right away. */
   flush(): void;
 }
 
@@ -169,7 +161,6 @@ export function confirmButton(
   return button;
 }
 
-/** A page section with a serif heading and optional one-line description. */
 export function section(title: string, description: string, children: Child[]): HTMLElement {
   return h("section", { className: "section" }, [
     h("h2", { textContent: title }),
@@ -178,7 +169,6 @@ export function section(title: string, description: string, children: Child[]): 
   ]);
 }
 
-/** The heading block at the top of every page. */
 export function pageHeader(title: string, description: string): HTMLElement {
   return h("header", { className: "page-header" }, [
     h("h1", { textContent: title }),
@@ -195,7 +185,6 @@ export function emptyState(title: string, body: string, children: Child[] = []):
 }
 
 let uid = 0;
-/** A unique id for pairing labels with inputs. */
 export function nextId(prefix: string): string {
   uid += 1;
   return `${prefix}-${uid}`;

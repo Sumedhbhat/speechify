@@ -1,5 +1,3 @@
-//! The commands the UI can call. Each mirrors a function in `packages/ui/src/shared/api.ts`.
-
 use crate::shell;
 use crate::worker::{Msg, Shared};
 use serde::Serialize;
@@ -40,7 +38,6 @@ pub fn save_settings(app: AppHandle, shared: App, settings: Settings) -> Result<
     Ok(())
 }
 
-/// Settings is recording a shortcut: the keys pressed are for it.
 #[tauri::command]
 pub fn pause_shortcuts(shared: App, paused: bool) {
     shared.pause_shortcuts(paused);
@@ -54,7 +51,6 @@ pub struct Status {
     /// Global shortcuts can be read: false on Wayland, or on a Mac where
     /// Speechify has not been allowed Accessibility access.
     shortcuts: bool,
-    /// This build can update itself (macOS only).
     updates: bool,
     speech_ready: bool,
     speech_device: String,
@@ -89,7 +85,6 @@ pub fn get_status(shared: App) -> Status {
     }
 }
 
-/// A release newer than the running one.
 #[derive(Serialize)]
 pub struct Update {
     version: String,
@@ -140,7 +135,6 @@ pub fn flag_dictation(shared: App, id: i64, flagged: bool) -> Result<()> {
     shared.library.flag_dictation(id, flagged)
 }
 
-/// Base64 without a dependency: recordings are small.
 fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -257,7 +251,6 @@ pub fn download_model(app: AppHandle, shared: App, id: String) -> Result<()> {
         download.run(&shared.library.models_dir(), |progress: Progress| {
             let _ = app.emit("model-progress", progress);
         });
-        // The model the user is waiting for can load now.
         shared.send(Msg::Reload);
     });
     Ok(())
@@ -328,7 +321,6 @@ pub fn open_main(app: AppHandle, page: String) {
     shell::show_main(&app, &page);
 }
 
-/// A bounded support bundle saved locally, only when the user asks.
 #[tauri::command]
 pub fn export_diagnostics(app: AppHandle) -> Result<String> {
     let log_dir = crate::startup::log_dir(&app).map_err(|_| "Could not find the diagnostics folder.")?;

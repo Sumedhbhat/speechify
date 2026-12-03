@@ -1,5 +1,3 @@
-//! The threads behind the window: one polls the keyboard, one runs dictation.
-
 use crate::models::SpeechStatus;
 use speechify_application::app::Bar;
 use speechify_application::hotkey::{Bind, Edge, Key, Tracker};
@@ -17,16 +15,12 @@ use tauri::{AppHandle, Emitter};
 
 pub enum Msg {
     Input(Event),
-    /// Settings changed: models may need reloading.
     Reload,
-    /// Run the nightly review now.
     Teacher,
-    /// Explicit cold-start CLI action, applied after model preload.
     StartupToggle,
     Quit,
 }
 
-/// The longest Settings may hold shortcuts off while recording one.
 const PAUSE_LIMIT: Duration = Duration::from_secs(30);
 
 struct Queued {
@@ -35,10 +29,8 @@ struct Queued {
     happened: Instant,
 }
 
-/// State shared between the worker, the key thread and the UI commands.
 pub struct Shared {
     tx: Mutex<Sender<Queued>>,
-    /// The UI's own database connection (the worker has another).
     pub library: Library,
     tracker: Mutex<Option<Tracker>>,
     binding_revision: AtomicUsize,
@@ -49,11 +41,8 @@ pub struct Shared {
     pub speech: Arc<Mutex<SpeechStatus>>,
     pub teacher_running: AtomicBool,
     pub quitting: Arc<AtomicBool>,
-    /// The process is already exiting, so the worker must not ask it to.
     exiting: AtomicBool,
-    /// Set once the worker has stopped and dropped the speech models.
     stopped: (Mutex<bool>, Condvar),
-    /// Number of queued input messages, so a running review yields.
     wanted: AtomicUsize,
     pub downloads: Downloads,
     pub runtime_dir: PathBuf,
@@ -139,8 +128,6 @@ impl Shared {
         crate::diagnostics::event("app.release_models", if *stopped { "released" } else { "timed out" });
     }
 
-    /// Stops reading shortcuts while Settings records a new one, for up to
-    /// `PAUSE_LIMIT`.
     pub fn pause_shortcuts(&self, paused: bool) {
         *lock(&self.shortcuts_paused_until) = paused.then(|| Instant::now() + PAUSE_LIMIT);
     }
@@ -149,7 +136,6 @@ impl Shared {
         lock(&self.shortcuts_paused_until).is_some_and(|until| Instant::now() < until)
     }
 
-    /// Rebuilds the shortcut tracker from settings. Called after a save.
     pub fn rebind(&self) -> speechify_application::Result<()> {
         let tracker = Tracker::new(&self.library.settings().hotkeys)?;
         let old = lock(&self.tracker).replace(tracker);
@@ -190,7 +176,6 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
     // Unusable shortcuts in a hand-edited database must not stop the app.
     let _ = shared.rebind();
 
-    // Keyboard thread: turns key state into shortcut events.
     let keys = shared.clone();
     std::thread::spawn(move || {
         if cfg!(feature = "e2e") {
@@ -201,7 +186,6 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
         let mut access_checked = Instant::now();
         let mut previous = Vec::new();
         let mut revision = 0;
-        // The tracker times modifier-only shortcuts against this.
         let clock = Instant::now();
         let mut was_paused = false;
         loop {
@@ -265,7 +249,6 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
         }
     });
 
-    // Worker thread: owns the microphone, the models and the controller.
     let state = shared.clone();
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -294,7 +277,6 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     break;
                 }
                 if reload && controller.is_idle() {
-                    // A new history setting takes effect at once.
                     if controller.apply_retention() {
                         let _ = app.emit("history-changed", ());
                     }
@@ -407,8 +389,6 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
             }
         }));
         state.teacher_running.store(false, Ordering::Relaxed);
-        // The controller, and with it every model, was dropped when the
-        // closure above returned or unwound.
         *lock(&state.stopped.0) = true;
         state.stopped.1.notify_all();
         if state.quitting.load(Ordering::SeqCst) {

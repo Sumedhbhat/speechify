@@ -46,7 +46,6 @@ def unused_pins(before, after, locks=None):
 
 class PerfDependenciesTest(unittest.TestCase):
     def test_release_profile_preserves_cargo_value_types(self):
-        # Cargo enables different levels of debug information for these values.
         self.assertIsNone(unused_pins(MANIFEST, MANIFEST.replace("debug = true", "debug = 1")))
 
     def test_unused_pin_can_skip_only_when_locked_engine_graph_matches(self):

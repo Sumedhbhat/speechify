@@ -1,5 +1,3 @@
-// Hand-built charts: activity calendar (SVG), share bars and histograms (DOM).
-
 import type { Day, Share } from "./api";
 import { formatNumber, monthName, percent, plural, shortDate } from "./format";
 import { h } from "./ui";
@@ -16,7 +14,6 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
   return el;
 }
 
-/** GitHub-style grid: one column per week, Monday at the top. */
 export function calendar(days: Day[]): HTMLElement {
   const weeks = Math.ceil(days.length / 7);
   const width = LEFT + weeks * (CELL + GAP);
@@ -70,7 +67,6 @@ export function calendar(days: Day[]): HTMLElement {
   ]);
 }
 
-/** Ranked list of names with a proportional bar for each share. */
 export function shareList(
   shares: Share[],
   label: (name: string) => string = (name) => name,
@@ -91,7 +87,6 @@ export function shareList(
   );
 }
 
-/** Vertical bars with a label under some of them. */
 export function histogram(
   values: number[],
   labels: string[],

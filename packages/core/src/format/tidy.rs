@@ -1,6 +1,3 @@
-//! Whitespace, punctuation spacing and sentence capitals.
-
-/// Collapses runs of spaces and trims; line breaks survive.
 pub fn collapse(text: &str) -> String {
     let lines: Vec<String> = text
         .lines()
@@ -17,8 +14,6 @@ pub fn capitalize(text: &str) -> String {
     }
 }
 
-/// Repairs what earlier passes leave behind: stray spaces before
-/// punctuation, doubled marks, lowercase sentence starts.
 pub fn tidy(text: &str) -> String {
     let text = collapse(text);
     let mut out = String::with_capacity(text.len());

@@ -43,7 +43,6 @@ describe("app shell", () => {
     emit("navigate", "nowhere");
     expect(current(root)).toBe("Home");
     expect(root.querySelector(".page.home")).toBe(home);
-    // Home on start, Home and Insights from the nav, Home again for the unknown page.
     expect(api.getInsights).toHaveBeenCalledTimes(4);
   });
 
@@ -52,7 +51,6 @@ describe("app shell", () => {
     api.getInsights.mockRejectedValueOnce("The database is locked.");
     setup(api);
     await settle();
-    // A lasting message with a way to retry, rather than a passing toast.
     expect(document.querySelector(".empty-title")!.textContent).toBe("This page did not load");
     expect(document.body.textContent).toContain("The database is locked.");
     byText<HTMLButtonElement>(document, "button", "Try again").click();
@@ -101,7 +99,6 @@ describe("app shell", () => {
     await settle();
     expect(statusLine(root)).toBe("Ready · Whisper turbo");
 
-    // A failed model list still leaves the version on screen.
     api.getStatus.mockResolvedValue(status({ version: "2.0.0" }));
     api.models.mockRejectedValueOnce("Speechify is not responding.");
     vi.advanceTimersByTime(15_000);

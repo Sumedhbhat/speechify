@@ -1,10 +1,7 @@
-//! Shared test fixtures.
-
 use crate::store::Dictation;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// A finished dictation of `text` into `app` at `created_at`, spoken at 120 words a minute.
 pub fn dictation(text: &str, app: &str, created_at: i64) -> Dictation {
     let words = text.split_whitespace().count() as u32;
     Dictation {
@@ -39,7 +36,6 @@ pub fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-/// One scripted HTTP response.
 #[derive(Clone)]
 pub struct Reply {
     status: u16,
@@ -75,13 +71,10 @@ impl Reply {
 }
 
 pub struct Request {
-    /// Request line and headers.
     pub head: String,
     pub body: Vec<u8>,
 }
 
-/// A local HTTP server that answers requests with the scripted replies in
-/// order and records what it was sent.
 pub struct Server {
     port: u16,
     requests: std::sync::Arc<std::sync::Mutex<Vec<Request>>>,
@@ -146,13 +139,11 @@ impl Server {
     }
 
     pub fn requests(&self) -> std::sync::MutexGuard<'_, Vec<Request>> {
-        // Give the server thread a moment to record the last request.
         std::thread::sleep(std::time::Duration::from_millis(20));
         self.requests.lock().unwrap()
     }
 }
 
-/// Deterministic white noise at `amplitude`, like a microphone's own hiss.
 pub fn hiss(length: usize, amplitude: f32) -> Vec<f32> {
     let mut state = 0x9E37_79B9u32;
     (0..length)

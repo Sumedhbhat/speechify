@@ -22,15 +22,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Report {
     pub reviewed: u32,
-    /// Recordings that could not be read.
     pub skipped: u32,
     /// The everyday model's word error rate against the teacher.
     pub average_wer: Option<f64>,
-    /// Corrections added to the dictionary in this run.
     pub learned: Vec<Replacement>,
-    /// Corrections seen but not yet often enough to add.
     pub pending: u32,
-    /// Worked examples added to the cleanup prompt.
     pub examples: u32,
 }
 
@@ -39,16 +35,12 @@ fn same_words(a: &str, b: &str) -> bool {
     fold(a) == fold(b)
 }
 
-/// Counts corrections and adds each to the dictionary once it has been seen
-/// `learn_after` times.
 struct Learner<'a> {
     store: &'a Store,
     settings: &'a Settings,
     clock: Clock,
     student: &'a str,
-    /// The text the corrections were made to.
     written: &'a str,
-    /// The recogniser's confidence in each word of `student`.
     heard: &'a [crate::asr::Heard],
 }
 
@@ -238,7 +230,6 @@ fn plausible_example(raw: &str, ideal: &str) -> bool {
     after * 2 >= before && after <= before * 3 / 2 + 2 && kept * 2 >= after && vet_cleanup(raw, ideal).is_some()
 }
 
-/// Whether tonight's review should start: after the set hour, once a day.
 pub fn due(settings: &Settings, last_run: Option<i64>, clock: Clock) -> bool {
     let local = |time: i64| time + clock.offset_min as i64 * 60;
     let today = local(clock.now).div_euclid(86_400);
@@ -248,8 +239,6 @@ pub fn due(settings: &Settings, last_run: Option<i64>, clock: Clock) -> bool {
         && last_run.is_none_or(|run| local(run).div_euclid(86_400) < today)
 }
 
-/// Reviewed dictations as JSON Lines, for fine-tuning a speech or cleanup
-/// model elsewhere: the recording, what each model heard and the ideal text.
 pub fn export(dictations: &[Dictation]) -> String {
     let mut out = String::new();
     for d in dictations

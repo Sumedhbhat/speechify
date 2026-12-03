@@ -1,5 +1,3 @@
-//! Removes hesitation sounds and stuttered words.
-
 use super::Edits;
 use regex::Regex;
 use std::sync::LazyLock;

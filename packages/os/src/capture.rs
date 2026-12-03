@@ -1,12 +1,9 @@
-//! Microphone capture and chime playback.
-
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-/// Called with each chunk of mono samples as it arrives, for the level meter.
 pub type OnChunk = Box<dyn FnMut(&[f32]) + Send>;
 
 fn name(device: &cpal::Device) -> String {
@@ -16,7 +13,6 @@ fn name(device: &cpal::Device) -> String {
         .unwrap_or_default()
 }
 
-/// Names of the available input devices.
 pub fn microphones() -> Vec<String> {
     let Ok(devices) = cpal::default_host().input_devices() else {
         return vec![];
@@ -27,8 +23,6 @@ pub fn microphones() -> Vec<String> {
         .collect()
 }
 
-/// An open microphone. Dropping it closes the device, so the microphone is
-/// only in use while the user is dictating.
 pub struct Recorder {
     stream: cpal::Stream,
     samples: Arc<Mutex<Vec<f32>>>,
@@ -119,13 +113,10 @@ impl Recorder {
         })
     }
 
-    /// The device's sample rate.
     pub fn rate(&self) -> u32 {
         self.rate
     }
 
-    /// Takes the mono samples recorded since the last call, leaving the
-    /// microphone open.
     pub fn take(&self) -> Vec<f32> {
         self.samples
             .lock()
@@ -133,7 +124,6 @@ impl Recorder {
             .unwrap_or_default()
     }
 
-    /// Closes the microphone and returns the mono samples not yet taken, with the sample rate.
     pub fn stop(self) -> (Vec<f32>, u32) {
         drop(self.stream);
         let samples = self

@@ -75,8 +75,6 @@ button:focus-visible {
   display: inline-flex;
 }
 
-/* The pill */
-
 .pill {
   display: flex;
   align-items: center;
@@ -203,8 +201,6 @@ button:focus-visible {
   color: var(--bar-accent);
 }
 
-/* Live waveform */
-
 .wave {
   display: flex;
   align-items: center;
@@ -226,8 +222,6 @@ button:focus-visible {
 .pill.command .wave-bar {
   background: var(--bar-accent);
 }
-
-/* Processing */
 
 .pill.processing {
   min-width: 96px;
@@ -257,8 +251,6 @@ button:focus-visible {
   }
 }
 
-/* Done */
-
 .pill.done {
   min-width: 110px;
   color: var(--bar-ok);
@@ -273,8 +265,6 @@ button:focus-visible {
     transform: scale(1);
   }
 }
-
-/* Card and notice float above the pill */
 
 .bar-above {
   display: flex;

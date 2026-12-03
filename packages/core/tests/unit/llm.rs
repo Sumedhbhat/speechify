@@ -139,7 +139,6 @@ fn ollama_models_warm_up_and_pull() {
         chat.pull(&mut |_, _| {}).unwrap_err(),
         "pull model manifest: file does not exist"
     );
-    // The scripted server has no more answers: the connection fails.
     assert!(chat.pull(&mut |_, _| {}).unwrap_err().starts_with("Could not reach"));
 }
 
@@ -283,7 +282,6 @@ fn accepts_faithful_cleanups() {
 
 #[test]
 fn rejects_answers_instead_of_cleanups() {
-    // A stray list marker or number is not a cleanup of a sentence.
     assert_eq!(vet_cleanup("let's meet at 2 actually 3 tomorrow", "2."), None);
     assert_eq!(vet_cleanup("what time is the standup tomorrow", "2."), None);
     assert_eq!(

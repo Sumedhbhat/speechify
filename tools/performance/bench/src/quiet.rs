@@ -1,6 +1,3 @@
-//! Quiet-speech study: the loudness trim against the voice detector, on
-//! labelled recordings of speech and of non-speech sounds.
-
 use serde::Deserialize;
 use serde_json::{json, Value};
 use speechify_core::{
@@ -12,7 +9,6 @@ use speechify_core::{
 };
 use std::{collections::HashSet, fs, io::Write, path::Path, time::Instant};
 
-/// Detector thresholds compared; the app's own setting is among them.
 const THRESHOLDS: &[f64] = &[0.15, 0.25, 0.35, 0.5, 0.65];
 
 /// The voice detector alone, so the app's own `asr::isolate` can be used
@@ -53,7 +49,6 @@ struct Clip {
     /// always land on the same side of the development/report split.
     #[serde(default)]
     family: Option<String>,
-    /// Nominal level: a number in dB, or "as-recorded".
     #[serde(default)]
     level: Value,
     #[serde(default)]
@@ -139,7 +134,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
         let started = Instant::now();
         let old = audio::trim(&raw);
         let old_ms = ms(started);
-        // The app's own decision, exactly as dictation makes it.
         let started = Instant::now();
         let chosen = isolate(&mut detector, &raw)?;
         let detect_ms = ms(started);
@@ -198,8 +192,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
     Ok(())
 }
 
-/// For a few named clips: the loudness envelope, where each method cuts,
-/// and what the recogniser heard from each cut. Feeds the waveform figure.
 pub fn examples(manifest: &Path, output: &Path, model: &str, ids: &[String]) -> Result<()> {
     let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").map_err(|e| e.to_string())?;
     let runtime = Path::new(&runtime);
@@ -222,7 +214,6 @@ pub fn examples(manifest: &Path, output: &Path, model: &str, ids: &[String]) -> 
         let raw = audio::decode_wav(
             &fs::read(manifest.parent().unwrap_or(Path::new(".")).join(&clip.path)).map_err(|e| e.to_string())?,
         )?;
-        // 20 ms frames, as dBFS, floored at -90.
         let envelope: Vec<f64> = raw
             .chunks(320)
             .map(|frame| {

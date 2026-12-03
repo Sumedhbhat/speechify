@@ -28,7 +28,6 @@ pub use tidy::tidy;
 use crate::settings::{NumberSystem, Spelling, Style};
 use serde::{Deserialize, Serialize};
 
-/// What the formatter changed, shown to the user as "fixes made".
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edits {
     pub fillers: u32,
@@ -60,11 +59,9 @@ pub struct Options<'a> {
 pub struct Formatted {
     pub text: String,
     pub edits: Edits,
-    /// Indexes into `Options::replacements` that fired, for hit counts.
     pub fired: Vec<usize>,
 }
 
-/// The full rule-based pass, used when no language model rewrites the text.
 pub fn format(raw: &str, options: &Options) -> Formatted {
     let mut edits = Edits::default();
     if options.literal {

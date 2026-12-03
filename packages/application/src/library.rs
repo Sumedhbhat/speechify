@@ -42,7 +42,6 @@ impl Library {
         devices: impl FnOnce() -> Vec<Device>,
     ) -> Result<Controller<P, E>> {
         let store = self.connect()?;
-        // First start: pick the models this machine runs fast.
         if store.get("settings").is_none() {
             if let Ok(Some(plan)) = catalog::first_run(&store, &devices()) {
                 let _ = store.set("first_run_plan", &plan.reason);

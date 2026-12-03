@@ -1,5 +1,3 @@
-//! One dictation from audio to text: trim, recognise, clean up, record.
-
 use crate::asr::{Hint, Recognizer};
 use crate::context::{categorize, Category, Target};
 use crate::format::{self, Edits, Options};
@@ -17,10 +15,8 @@ use std::time::{Duration, Instant};
 static PRESS_ENTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(^|[\s,.;:]+)press enter[\s.!]*$").unwrap());
 
 pub struct Request<'a> {
-    /// 16 kHz mono recording, untrimmed.
     pub audio: &'a [f32],
     pub target: Target,
-    /// Command Mode: the speech is an instruction for `selection`.
     pub command: bool,
     pub selection: &'a str,
     pub clock: Clock,
@@ -28,19 +24,15 @@ pub struct Request<'a> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    /// Text to paste, the record to save, and whether to press Enter after.
     Text {
         paste: String,
         record: Box<Dictation>,
         press_enter: bool,
     },
-    /// The recording had no speech in it: probably a muted microphone.
     Silent,
-    /// Something was heard but it amounted to nothing (noise, fillers).
     Nothing,
 }
 
-/// The cleaned-up form of something that was heard.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Composed {
     pub text: String,
@@ -86,7 +78,6 @@ impl RewriteCircuit {
     }
 }
 
-/// Turns recognised words into the text to type. `None` means nothing was said.
 pub fn compose(
     raw: &str,
     target: &Target,
@@ -106,7 +97,6 @@ pub fn compose(
     )
 }
 
-/// Composition with a persistent rewrite breaker and injected monotonic time.
 pub fn compose_guarded(
     raw: &str,
     target: &Target,
@@ -126,7 +116,6 @@ pub fn compose_guarded(
     compose_part(raw, &to, circuit, Part::Whole).0
 }
 
-/// Where composed text is going and with what.
 pub struct Destination<'a> {
     pub target: &'a Target,
     pub category: Category,
@@ -135,17 +124,19 @@ pub struct Destination<'a> {
     pub rewriter: Option<&'a dyn Rewriter>,
 }
 
-/// Which part of a dictation is being composed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Part<'a> {
-    /// All of it at once.
     Whole,
     /// A block that `before` precedes. Blocks get formal punctuation here;
     /// the real style is applied once to the joined text, so that a style
     /// that drops a closing full stop does not drop one in the middle.
     /// Only the last block can end in "press enter". `said` counts the
     /// words spoken before it, for the model's minimum length.
-    Block { before: &'a str, said: usize, last: bool },
+    Block {
+        before: &'a str,
+        said: usize,
+        last: bool,
+    },
 }
 
 type Composing = (Option<Composed>, Option<Timed>);
@@ -157,7 +148,6 @@ fn compose_part(raw: &str, to: &Destination, circuit: (&mut RewriteCircuit, u64)
     }
 }
 
-/// Asks the model and waits for its answer.
 fn ask_now(asking: Asking, to: &Destination, circuit: (&mut RewriteCircuit, u64)) -> Composing {
     let rewriter = to.rewriter.expect("only a model is asked");
     let started = Instant::now();
@@ -169,7 +159,6 @@ fn ask_now(asking: Asking, to: &Destination, circuit: (&mut RewriteCircuit, u64)
 /// text finished without it.
 type Step = std::result::Result<Asking, Option<Composed>>;
 
-/// A cleanup waiting for the language model's answer.
 #[derive(Debug)]
 struct Asking {
     out: Composed,
@@ -184,7 +173,6 @@ struct Asking {
     user: String,
 }
 
-/// The formatter's options for a part of a dictation.
 fn options<'a>(to: &Destination, rules: &'a crate::store::Rules, whole: bool) -> Options<'a> {
     let settings = to.settings;
     Options {
@@ -205,8 +193,6 @@ fn hits(out: &mut Composed, to: &Destination, rules: &crate::store::Rules, fired
     }
 }
 
-/// Does everything the language model is not needed for, and says what to
-/// ask it if it is.
 fn prepare(raw: &str, to: &Destination, (circuit, now_ms): (&RewriteCircuit, u64), part: Part) -> Step {
     let Destination {
         target,
@@ -287,7 +273,6 @@ fn prepare(raw: &str, to: &Destination, (circuit, now_ms): (&RewriteCircuit, u64
     Err((!out.text.is_empty() || out.press_enter).then_some(out))
 }
 
-/// Finishes a cleanup with the language model's answer.
 fn conclude(
     asking: Asking,
     (answer, start, took): Answered,
@@ -389,7 +374,6 @@ fn finish_blocks(
         .chain(last.as_ref().map(|block| (rest.as_str(), block)))
         .collect();
     let joined = join_blocks(all.iter().map(|(raw, block)| (*raw, block.text.as_str())), literal);
-    // The dictation is done: now the dictionary and snippets it used count.
     let fired: Vec<(bool, i64)> = all.iter().flat_map(|(_, block)| block.fired.iter().copied()).collect();
     let _ = to.store.record_origin_hits(&fired);
     out.fired.clear();
@@ -421,7 +405,6 @@ pub fn run(
     )
 }
 
-/// Runs a dictation with the controller's persistent rewrite circuit.
 pub fn run_guarded(
     request: &Request,
     settings: &Settings,
@@ -455,9 +438,7 @@ pub struct Draft {
     /// A block the model is cleaning up on a thread of its own. Dropping
     /// it, as a cancel does, forgets it.
     cleaning: Option<Cleaning>,
-    /// Cleaned-up blocks, in order, with the words each was made from.
     blocks: Vec<(String, Composed)>,
-    /// How many of `live`'s pieces the blocks cover.
     used: usize,
     /// A correction may reach into a block already cleaned up, so the whole
     /// dictation is cleaned up at the end after all.
@@ -466,7 +447,6 @@ pub struct Draft {
     spans: Vec<Timed>,
 }
 
-/// The model's answer for a block, when it was asked and how long it took.
 type Answered = (Result<(String, ModelTime)>, Instant, Duration);
 
 #[derive(Debug)]
@@ -475,13 +455,10 @@ struct Cleaning {
     block: Waiting,
 }
 
-/// A block waiting for the model.
 #[derive(Debug)]
 struct Waiting {
     asking: Asking,
-    /// The words the block was made from.
     raw: String,
-    /// How many of the pieces the blocks cover once this one is done.
     upto: usize,
 }
 
@@ -517,7 +494,6 @@ impl Draft {
         self.blocks.extend(composed.map(|block| (raw, block)));
     }
 
-    /// The text cleaned up so far.
     fn written(&self, literal: bool) -> String {
         join_blocks(
             self.blocks
@@ -574,7 +550,6 @@ impl Draft {
             last: false,
         };
         let upto = self.live.pieces().len();
-        // The model is on, so a block always has a question for it.
         let asking = prepare(&pending, to, (&*circuit, now_ms), part).expect("a question for the model");
         let composed = match to.rewriter.and_then(|rewriter| rewriter.share()) {
             Some(rewriter) => {
@@ -597,17 +572,14 @@ impl Draft {
             None => ask_now(asking, to, (circuit, now_ms)),
         };
         self.used = upto;
-        // Pure filler comes back as nothing, which leaves nothing to type.
         self.keep(pending, composed);
         true
     }
 
-    /// Whether a block is with the model.
     pub fn cleaning(&self) -> bool {
         self.cleaning.is_some()
     }
 
-    /// Waits for the block being cleaned up, if there is one.
     fn settle(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
         if let Some(Cleaning { job, block }) = self.cleaning.take() {
             self.land(block, job.wait(), to, circuit);
@@ -718,7 +690,6 @@ pub fn run_live(
             store,
             rewriter,
         };
-        // A block still with the model was started while the user spoke.
         if draft.cleaning() {
             let waited = Instant::now();
             draft.settle(&to, (&mut *circuit, now_ms));

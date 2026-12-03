@@ -1,5 +1,3 @@
-// Snippets: say a short phrase, get a longer text typed.
-
 import type { Snippet } from "../shared/api";
 import type { Deps, Page } from "../shared/deps";
 import { plural } from "../shared/format";

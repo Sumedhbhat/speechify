@@ -61,10 +61,7 @@ fn transcribes_speech_on_the_cpu() {
     assert!(text.contains("ask not what your country can do for you"), "{text}");
     // Whisper does not report token probabilities in this runtime.
     assert!(engine.heard().is_empty());
-    // Silence must not crash, and a second run reuses the session.
     engine.transcribe(&vec![0.0; 16_000], &Hint::default()).unwrap();
-    // A run nobody wants any more stops at its first decoding step,
-    // and the next run is not affected.
     let stopped = AtomicBool::new(true);
     assert_eq!(
         engine.transcribe_until(&audio, &Hint::default(), &stopped).unwrap_err(),
@@ -75,7 +72,6 @@ fn transcribes_speech_on_the_cpu() {
         .unwrap()
         .to_lowercase()
         .contains("country"));
-    // A device that cannot be trusted is swapped for the CPU.
     let fallback = Engine::open_if(&runtime, &model, "cpu", |_| false).unwrap();
     assert!(fallback.device().starts_with("cpu"));
 
@@ -103,7 +99,6 @@ fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
     assert!(detector.speech(&vec![0.0; 32_000], &how).unwrap().is_empty());
     assert!(detector.speech(&[], &how).unwrap().is_empty());
     assert!(detector.speech(&[f32::NAN; 600], &how).is_err());
-    // A speech model is not a detector, and a missing file is reported.
     let not_a_detector = Detector::open(&runtime, &model, "cpu").err().unwrap();
     assert_eq!(not_a_detector, "That file is not a voice-detection model");
     assert!(Detector::open(&runtime, &runtime.join("missing.gguf"), "cpu").is_err());
@@ -126,7 +121,6 @@ fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
     let text = engine.transcribe(&found.samples, &hint).unwrap().to_lowercase();
     assert!(text.contains("what your country can do for you"), "{text}");
     assert!(crate::asr::isolate(&mut engine, &hiss).unwrap().samples.is_empty());
-    // The loudness trim alone hears much less of it.
     let by_loudness = crate::audio::trim(&quiet).speech_ms;
     assert!(
         by_loudness * 3 < found.speech_ms * 2,
@@ -200,7 +194,6 @@ fn a_streaming_model_recognises_speech_as_it_comes() {
         language: "en",
         ..Hint::default()
     };
-    // An ordinary model cannot stream.
     let mut whisper = Engine::open(&runtime, &model, "cpu").unwrap();
     assert!(!whisper.streams());
     assert_eq!(whisper.stream_start(&english, &stop).unwrap_err(), NOT_STREAMING);
@@ -226,26 +219,21 @@ fn a_streaming_model_recognises_speech_as_it_comes() {
     for chunk in speech.chunks(8000) {
         seen = engine.stream_feed(chunk, &stop).unwrap();
     }
-    // Nothing new leaves the text as it was.
     assert_eq!(engine.stream_feed(&[], &stop).unwrap(), seen);
     let ended = engine.stream_end(&stop).unwrap();
     let text = ended.full.to_lowercase();
     assert!(text.contains("ask not what your country can do for you"), "{text}");
     assert!(ended.full.starts_with(seen.settled.trim()), "{ended:?} {seen:?}");
 
-    // A stream given up halfway, as a cancel does, is told to stop...
     engine.stream_start(&english, &stop).unwrap();
     engine.stream_feed(&speech[..32_000], &stop).unwrap();
     let cancelled = AtomicBool::new(true);
     let stopped = engine.stream_feed(&speech[32_000..], &cancelled).unwrap_err();
     assert_eq!(stopped, "Recognition was stopped");
-    // A start that was cancelled leaves the stream alone.
     let stopped = engine.stream_start(&english, &cancelled).unwrap_err();
     assert_eq!(stopped, "Recognition was stopped");
-    // A step that fails ends the stream.
     assert!(engine.stream_feed(&[f32::NAN; 160], &stop).is_err());
     assert!(engine.stream_end(&stop).is_err());
-    // ...and one simply left behind does not get in the way of the next run.
     engine.stream_start(&english, &stop).unwrap();
     engine.stream_feed(&speech[..32_000], &stop).unwrap();
     let again = engine.transcribe(&speech, &english).unwrap().to_lowercase();

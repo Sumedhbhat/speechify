@@ -1,5 +1,3 @@
-// Notes: a scratchpad to dictate into. Saves itself as you type.
-
 import type { Note } from "../shared/api";
 import type { Deps, Page } from "../shared/deps";
 import { dateTime } from "../shared/format";
@@ -165,7 +163,6 @@ export function createNotesPage({ api }: Deps): Page {
       await saving;
       notes = (await api.notes()).map((note) => unsaved.get(note.id) ?? note);
       select(notes.find((note) => note.id === current?.id) ?? notes[0] ?? null);
-      // Try the refused edits again now that the user is back.
       [...unsaved.values()].forEach(persist);
     },
   };

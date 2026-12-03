@@ -1,5 +1,3 @@
-// Pure formatting helpers: sizes, durations, numbers, local days.
-
 import type { Category, Outcome } from "./api";
 
 const DAY_MS = 86_400_000;
@@ -9,7 +7,6 @@ export function formatBytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 }
 
-/** Milliseconds as seconds, e.g. "0.8 s". */
 export function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`;
 }
@@ -31,7 +28,6 @@ export function dayKey(unixSeconds: number, offsetMin: number): string {
   return new Date(unixSeconds * 1000 + offsetMin * 60_000).toISOString().slice(0, 10);
 }
 
-/** Today's local day key for this machine. */
 export function todayKey(now: Date = new Date()): string {
   return dayKey(now.getTime() / 1000, -now.getTimezoneOffset());
 }
@@ -40,7 +36,6 @@ function keyDate(key: string): Date {
   return new Date(`${key}T00:00:00Z`);
 }
 
-/** "Today", "Yesterday" or a written-out date ("Monday, 3 November"). */
 export function dayLabel(key: string, today: string): string {
   if (key === today) return "Today";
   const yesterday = new Date(keyDate(today).getTime() - DAY_MS).toISOString().slice(0, 10);
@@ -55,7 +50,6 @@ export function dayLabel(key: string, today: string): string {
   });
 }
 
-/** Short date for tooltips, e.g. "3 Nov 2026". */
 export function shortDate(key: string): string {
   return keyDate(key).toLocaleDateString(undefined, {
     timeZone: "UTC",
@@ -69,7 +63,6 @@ export function monthName(key: string): string {
   return keyDate(key).toLocaleDateString(undefined, { timeZone: "UTC", month: "short" });
 }
 
-/** Wall-clock time of a dictation in the zone it was made in. */
 export function timeOfDay(unixSeconds: number, offsetMin: number): string {
   return new Date(unixSeconds * 1000 + offsetMin * 60_000).toLocaleTimeString(undefined, {
     timeZone: "UTC",
@@ -78,7 +71,6 @@ export function timeOfDay(unixSeconds: number, offsetMin: number): string {
   });
 }
 
-/** Local date and time of a Unix timestamp on this machine. */
 export function dateTime(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toLocaleString(undefined, {
     dateStyle: "medium",
@@ -86,7 +78,6 @@ export function dateTime(unixSeconds: number): string {
   });
 }
 
-/** "12 am", "3 pm"... for the hour pickers and histograms. */
 export function hourLabel(hour: number): string {
   const h12 = hour % 12 === 0 ? 12 : hour % 12;
   return `${h12} ${hour < 12 ? "am" : "pm"}`;

@@ -166,7 +166,6 @@ fn command_mode() {
     assert_eq!(s.handle(Up(PushToTalk), 900), vec![]);
     assert_eq!(s.handle(Up(Command), 1000), vec![Effect::Stop { command: true }]);
     s.handle(Finished, 1100);
-    // Ctrl+Meta registers first, then Alt upgrades the dictation to a command.
     s.handle(Down(PushToTalk), 2000);
     assert_eq!(
         s.handle(Down(Command), 2050),

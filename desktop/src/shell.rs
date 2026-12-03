@@ -1,5 +1,3 @@
-//! Windows and tray: where the bar sits and what the tray menu does.
-
 use crate::worker::{Msg, Shared};
 use speechify_application::app::Bar;
 use speechify_application::hotkey::Bind;
@@ -11,7 +9,6 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager};
 
-/// Gap between the bar and the bottom of the usable screen area.
 const MARGIN: f64 = 14.0;
 
 /// The bar window is only as large as what it shows, so it never blocks
@@ -56,7 +53,6 @@ fn bar_visible(window: &tauri::WebviewWindow, visible: bool) {
     let _ = if visible { window.show() } else { window.hide() };
 }
 
-/// Sizes the bar for its state and centres it at the bottom of the screen.
 pub fn place_bar(app: &AppHandle, bar: &Bar) {
     let Some(window) = app.get_webview_window("bar") else {
         return;
@@ -233,7 +229,6 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
     if crate::updates::SUPPORTED {
-        // Just above "Quit Speechify".
         menu.insert(&update, 7)?;
         crate::updates::watch(app, update);
     }
@@ -256,11 +251,9 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         let shared = app.state::<Arc<Shared>>();
         match event.id().as_ref() {
             "open" => show_main(app, "home"),
-            // The Settings page checks for updates and offers to install.
             "settings" | "update" => show_main(app, "settings"),
             "toggle" => shared.send(Msg::Input(Event::BarClick)),
             "paste" => {
-                // The menu has closed and no keys are held, so paste right away.
                 shared.send(Msg::Input(Event::Down(Bind::PasteLast)));
                 shared.send(Msg::Input(Event::Released));
             }

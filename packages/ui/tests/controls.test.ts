@@ -199,7 +199,6 @@ describe("chordName", () => {
   it("takes letters from the keyboard layout when given", () => {
     // AZERTY: the key in Q's place types A.
     expect(chordName(["ControlLeft", "KeyQ"], { KeyQ: "a" })).toBe("Ctrl+A");
-    // Shifted digits and composed characters keep the key's place.
     expect(chordName(["ShiftLeft", "Digit1"], { Digit1: "&" })).toBe("Shift+1");
     expect(chordName(["AltLeft", "KeyA"], { KeyA: "å" })).toBe("Alt+A");
   });
@@ -242,7 +241,6 @@ describe("shortcut", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  /** A quick tap waits to see whether a second one makes it a double-tap. */
   const noSecondTap = () => vi.advanceTimersByTime(TAP_MS);
 
   it("shows the keys, labelled, and does not pause until recording", () => {
@@ -267,7 +265,6 @@ describe("shortcut", () => {
     expect(record.textContent).toBe("Press keys…");
     expect(record.getAttribute("aria-pressed")).toBe("true");
     expect(keys().textContent).toBe("Listening…");
-    // Enter can start recording and be let go just after: it is not part of it.
     expect(press("keyup", "Enter").defaultPrevented).toBe(true);
     expect(press("keydown", "AltLeft").defaultPrevented).toBe(true);
     press("keydown", "AltLeft", true);
@@ -282,7 +279,6 @@ describe("shortcut", () => {
     expect(saved()).toBe("Alt+Shift+Z");
     expect(pause).toHaveBeenLastCalledWith(false);
     expect(record.textContent).toBe("Record");
-    // Keys after recording are left alone.
     expect(press("keydown", "KeyA").defaultPrevented).toBe(false);
   });
 
@@ -350,7 +346,6 @@ describe("shortcut", () => {
     press("keydown", "ControlLeft");
     press("keydown", "KeyK");
     press("keyup", "KeyK");
-    // That was a quick tap too, so it waits again for a second.
     expect(ctx.api.saveSettings).toHaveBeenCalledTimes(1);
     noSecondTap();
     await settle();

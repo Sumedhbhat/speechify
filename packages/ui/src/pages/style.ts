@@ -1,6 +1,3 @@
-// Style: tone per kind of app, spelling and numbers, clean-up, app rules,
-// and a playground that formats typed text without a microphone.
-
 import type { Category, Rule, Settings, Style } from "../shared/api";
 import { select } from "../shared/controls";
 import type { Deps, Page } from "../shared/deps";

@@ -1,9 +1,3 @@
-//! The dictation controller: what happens when a shortcut is pressed.
-//!
-//! It owns the session state machine and drives the pipeline, and reaches
-//! the outside world only through `Platform` and `Engines`, so the whole
-//! behaviour of the app is tested here without a microphone or a screen.
-
 use crate::session::{Effect, Event, Notice, Session};
 use serde::Serialize;
 use speechify_core::asr::{Hint, Recognizer};
@@ -18,43 +12,25 @@ use speechify_core::trace::{Stage, Timed};
 use speechify_core::{teacher, Result};
 use std::time::Instant;
 
-/// Whether the focused control accepts typed text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     Editable,
-    /// Something is focused, but it is not a text field.
     NotEditable,
     /// The platform cannot tell; pasting is attempted.
     Unknown,
 }
 
-/// What the floating bar shows.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Bar {
     Idle,
-    Listening {
-        command: bool,
-        locked: bool,
-    },
+    Listening { command: bool, locked: bool },
     Processing,
-    /// Text was pasted.
-    Done {
-        words: u32,
-    },
-    /// Text could not be pasted; offer it for copying.
-    Card {
-        text: String,
-        message: String,
-    },
-    Notice {
-        message: String,
-        error: bool,
-        undo: bool,
-    },
+    Done { words: u32 },
+    Card { text: String, message: String },
+    Notice { message: String, error: bool, undo: bool },
 }
 
-/// Everything the controller needs from the operating system.
 pub trait Platform {
     fn start_capture(&mut self, microphone: &str) -> Result<()>;
     /// Stops recording and returns 16 kHz mono samples.
@@ -64,15 +40,11 @@ pub trait Platform {
     fn recorded(&mut self, from: usize) -> Vec<f32>;
     fn target(&mut self) -> Target;
     fn focus(&mut self) -> Focus;
-    /// The selected text in the focused app, for Command Mode.
     fn selection(&mut self) -> String;
-    /// Types `text` into the focused app via the clipboard, restoring the
-    /// previous clipboard after `restore_ms`.
     fn paste(&mut self, text: &str, keys: PasteKeys, restore_ms: u64) -> Result<()>;
     fn copy(&mut self, text: &str) -> Result<()>;
     fn press_enter(&mut self);
     fn chime(&mut self, chime: Chime);
-    /// Mutes or restores system audio output.
     fn mute(&mut self, on: bool);
     fn show(&mut self, bar: Bar);
     fn save_audio(&mut self, name: &str, samples: &[f32]) -> Result<()>;
@@ -83,13 +55,9 @@ pub trait Platform {
     fn now_ms(&self) -> u64;
 }
 
-/// The loaded models. Loading is the shell's business; it may be slow.
 pub trait Engines {
-    /// The everyday recogniser and, if enabled and reachable, the rewriter.
     fn everyday(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)>;
-    /// The larger models for the nightly review.
     fn teacher(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)>;
-    /// Called when recording starts, to get models into memory early.
     fn warm(&mut self, settings: &Settings);
 }
 
@@ -133,7 +101,6 @@ pub struct Controller<P: Platform, E: Engines> {
     session: Session,
     target: Target,
     command: bool,
-    /// The last cancelled or failed recording, for Undo and retry.
     kept: Option<(Vec<f32>, Target, bool, String)>,
     muted: bool,
     /// A recording started by a modifier-only shortcut, which may still be a
@@ -186,7 +153,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         !self.session.is_recording() && !self.session.is_busy()
     }
 
-    /// Status consumers can explain why cleanup currently uses only rules.
     pub fn rewrite_retry_at_ms(&self) -> Option<u64> {
         self.rewrite_circuit
             .cooling(self.platform.now_ms())
@@ -215,8 +181,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         }
     }
 
-    /// Feeds one input event through the state machine and carries out
-    /// whatever it decides.
     pub fn handle(&mut self, event: Event) {
         self.handle_ago(event, 0);
     }
@@ -230,7 +194,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             match effect {
                 Effect::Start => {
                     if !self.start(&settings, unsure, at) {
-                        // The microphone did not open: skip the "listening" display.
                         break;
                     }
                     started = unsure;
@@ -239,7 +202,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                     self.command = command;
                     let bar = Bar::Listening { command, locked };
                     match &mut self.unsure {
-                        // A double-tap lock is meant.
                         Some((_, held)) if !locked || started => *held = Some(bar),
                         _ => self.reveal(&settings, Some(bar)),
                     }
@@ -285,8 +247,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                 }
                 Effect::Retry => {
                     if let Some((audio, target, command, selection)) = self.kept.take() {
-                        // A retry recognises it all again; what is known of the
-                        // recogniser's speed carries on.
                         let draft = Draft::new(Live::costing(self.piece_cost_ms));
                         self.process(&settings, audio, draft, target, command, selection);
                     }
@@ -306,7 +266,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                 Effect::Notice(Notice::Cancelled) => self.notice("Dictation cancelled", false, true),
             }
         }
-        // A tap waiting for its second press stays quiet.
         if self.session.is_recording()
             && !self.session.awaits_tap()
             && self
@@ -458,7 +417,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                 let pasted = self.deliver(&paste, &target, press_enter);
                 record.trace.push(Timed::since(Stage::Paste, pasting).at(released));
                 record.outcome = if pasted { store::Outcome::Pasted } else { store::Outcome::Copied };
-                // A bare "press enter" typed nothing, so there is nothing to keep.
                 let typed = !record.text.is_empty();
                 let saved = if typed { self.remember(settings, &mut record, &audio, clock) } else { Ok(false) };
                 if let Err(error) = saved {
@@ -482,7 +440,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                 if settings.sounds {
                     self.platform.chime(Chime::Error);
                 }
-                // Keep the recording so nothing said is lost to a failure.
                 self.kept = Some((audio, target, command, selection));
                 self.session.offer_undo();
                 self.notice(&error, true, true);
@@ -507,8 +464,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         });
     }
 
-    /// Pastes into the focused field, or shows the copy card when there is
-    /// nowhere to paste. Returns whether the text was pasted.
     fn deliver(&mut self, text: &str, target: &Target, press_enter: bool) -> bool {
         let category = categorize(target, &self.store.rules());
         let os = Os::current();
@@ -547,7 +502,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         true
     }
 
-    /// Saves the dictation and its recording. Returns whether it was stored.
     fn remember(
         &mut self,
         settings: &Settings,
@@ -589,7 +543,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     }
 
     fn copy_last(&mut self) {
-        // A correction made in History is what the user wants to reuse.
         let copied = self
             .store
             .last()
@@ -634,7 +587,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         {
             return None;
         }
-        // A day with nothing to review should not load the large models.
         if self.store.pending_review(1).unwrap_or_default().is_empty() {
             crate::review::finished(&self.store, clock.now);
             return Some(Ok(teacher::Report::default()));

@@ -1,4 +1,3 @@
-//! Headless, incremental evaluation of the production dictation and teacher paths.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use speechify_core::{
@@ -387,7 +386,7 @@ impl Recognizer for Replay {
 }
 fn cleanup_row(c: &Clip, raw: &str, phase: &str, store: &Store, chat: &Capture<'_>) -> Value {
     let mut s = settings();
-    s.rewrite.enabled = true; // Keep the everyday six-word minimum.
+    s.rewrite.enabled = true;
     let start = Instant::now();
     let composed = pipeline::compose(raw, &target(), Category::Work, &s, store, Some(chat));
     json!({"id":c.id,"scenario":c.scenario,"split":c.split,"reference":c.reference,

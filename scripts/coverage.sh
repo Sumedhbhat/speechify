@@ -23,7 +23,6 @@ rust() {
   cargo llvm-cov --package "$package" --locked --ignore-filename-regex "$ignore" --lcov --output-path "coverage/$dir.lcov"
   cargo llvm-cov report --package "$package" --ignore-filename-regex "$ignore" | tail -n 40
 
-  # Every executable line must have run at least once.
   local missed
   missed="$(awk -F'[:,]' '/^SF:/ { file = substr($0, 4) } /^DA:/ && $3 == 0 { print file ":" $2 }' "coverage/$dir.lcov")"
   if [ -n "$missed" ]; then

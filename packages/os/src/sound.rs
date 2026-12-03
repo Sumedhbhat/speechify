@@ -1,7 +1,3 @@
-//! Muting system audio while the user dictates.
-
-/// Mutes or unmutes the default output device. Best effort: if it cannot be
-/// done, dictation carries on unmuted.
 pub fn mute(on: bool) {
     imp::mute(on);
 }
