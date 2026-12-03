@@ -1,5 +1,3 @@
-// Tiny DOM helpers shared by every page: element builder, icons, toasts.
-
 export type Child = Node | string | false | null | undefined;
 export type Props = Record<string, unknown>;
 
@@ -8,24 +6,24 @@ export type Props = Record<string, unknown>;
  * dash (aria-*, data-*) and `role` become attributes, everything else is set
  * as a DOM property (className, textContent, value, disabled, ...).
  */
-export function h<K extends keyof HTMLElementTagNameMap>(
+export function createElement<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: Props = {},
   children: Child[] = [],
 ): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
+  const element = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
     if (value === undefined) continue;
     if (key.startsWith("on") && typeof value === "function") {
-      el.addEventListener(key.slice(2), value as EventListener);
+      element.addEventListener(key.slice(2), value as EventListener);
     } else if (key.includes("-") || key === "role") {
-      el.setAttribute(key, String(value));
+      element.setAttribute(key, String(value));
     } else {
-      (el as unknown as Record<string, unknown>)[key] = value;
+      (element as unknown as Record<string, unknown>)[key] = value;
     }
   }
-  el.append(...children.filter((child): child is Node | string => !!child));
-  return el;
+  element.append(...children.filter((child): child is Node | string => !!child));
+  return element;
 }
 
 const ICONS = {
@@ -57,82 +55,79 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-/** An inline SVG icon (decorative; pair it with a text label or aria-label). */
 export function icon(name: IconName): HTMLSpanElement {
-  const span = h("span", { className: "icon", "aria-hidden": "true" });
+  const span = createElement("span", { className: "icon", "aria-hidden": "true" });
   span.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
   return span;
 }
 
-/** A button with an icon and a visible or screen-reader-only label. */
 export function iconButton(
   name: IconName,
   label: string,
   onclick: () => void,
   props: Props = {},
 ): HTMLButtonElement {
-  return h(
+  return createElement(
     "button",
     { type: "button", className: "icon-btn", "aria-label": label, title: label, onclick, ...props },
     [icon(name)],
   );
 }
 
-/** Turns a rejected command into the sentence to show. */
 export function errorText(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
   return "Something went wrong.";
 }
 
-function region(id: string, className: string): HTMLElement {
+function getOrCreateStatusRegion(id: string, className: string): HTMLElement {
   const existing = document.getElementById(id);
   if (existing) return existing;
-  const el = h("div", { id, className, role: "status", "aria-live": "polite" });
-  document.body.append(el);
-  return el;
+  const element = createElement("div", { id, className, role: "status", "aria-live": "polite" });
+  document.body.append(element);
+  return element;
 }
 
-/** Shows a short message in the corner; errors stay a little longer. */
 export function toast(message: string, kind: "info" | "error" = "info"): void {
-  const item = h("div", { className: `toast ${kind}`, textContent: message });
+  const item = createElement("div", { className: `toast ${kind}`, textContent: message });
   if (kind === "error") item.setAttribute("role", "alert");
-  region("toasts", "toasts").append(item);
+  getOrCreateStatusRegion("toasts", "toasts").append(item);
   setTimeout(() => item.remove(), kind === "error" ? 6000 : 3500);
 }
 
 let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Unobtrusive "Saved" confirmation for controls that save on change. */
 export function flashSaved(): void {
-  const el = region("saved", "saved-flash");
-  el.textContent = "Saved";
-  el.classList.add("show");
+  const element = getOrCreateStatusRegion("saved", "saved-flash");
+  element.textContent = "Saved";
+  element.classList.add("show");
   clearTimeout(savedTimer);
-  savedTimer = setTimeout(() => el.classList.remove("show"), 1500);
+  savedTimer = setTimeout(() => element.classList.remove("show"), 1500);
 }
 
 export interface Debounced<A extends unknown[]> {
   (...args: A): void;
-  /** Runs a pending call right away. */
   flush(): void;
 }
 
-export function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: number): Debounced<A> {
+export function debounce<A extends unknown[]>(
+  callback: (...args: A) => void,
+  delayMs: number,
+): Debounced<A> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending: A | null = null;
-  const run = () => {
+  const runPendingCallback = () => {
     clearTimeout(timer);
     const args = pending;
     pending = null;
-    if (args) fn(...args);
+    if (args) callback(...args);
   };
   const debounced = (...args: A) => {
     pending = args;
     clearTimeout(timer);
-    timer = setTimeout(run, ms);
+    timer = setTimeout(runPendingCallback, delayMs);
   };
-  debounced.flush = run;
+  debounced.flush = runPendingCallback;
   return debounced;
 }
 
@@ -151,7 +146,7 @@ export function confirmButton(
     button.textContent = label;
     button.classList.remove("armed");
   };
-  const button = h("button", {
+  const button = createElement("button", {
     type: "button",
     className: "btn danger-quiet",
     textContent: label,
@@ -169,34 +164,31 @@ export function confirmButton(
   return button;
 }
 
-/** A page section with a serif heading and optional one-line description. */
 export function section(title: string, description: string, children: Child[]): HTMLElement {
-  return h("section", { className: "section" }, [
-    h("h2", { textContent: title }),
-    description && h("p", { className: "lede", textContent: description }),
+  return createElement("section", { className: "section" }, [
+    createElement("h2", { textContent: title }),
+    description && createElement("p", { className: "lede", textContent: description }),
     ...children,
   ]);
 }
 
-/** The heading block at the top of every page. */
 export function pageHeader(title: string, description: string): HTMLElement {
-  return h("header", { className: "page-header" }, [
-    h("h1", { textContent: title }),
-    h("p", { className: "lede", textContent: description }),
+  return createElement("header", { className: "page-header" }, [
+    createElement("h1", { textContent: title }),
+    createElement("p", { className: "lede", textContent: description }),
   ]);
 }
 
 export function emptyState(title: string, body: string, children: Child[] = []): HTMLElement {
-  return h("div", { className: "empty" }, [
-    h("p", { className: "empty-title", textContent: title }),
-    h("p", { textContent: body }),
+  return createElement("div", { className: "empty" }, [
+    createElement("p", { className: "empty-title", textContent: title }),
+    createElement("p", { textContent: body }),
     ...children,
   ]);
 }
 
-let uid = 0;
-/** A unique id for pairing labels with inputs. */
+let lastGeneratedId = 0;
 export function nextId(prefix: string): string {
-  uid += 1;
-  return `${prefix}-${uid}`;
+  lastGeneratedId += 1;
+  return `${prefix}-${lastGeneratedId}`;
 }

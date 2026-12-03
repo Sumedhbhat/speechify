@@ -1,5 +1,3 @@
-//! Spoken numbers to digits, with Indian lakh/crore grouping.
-
 use super::Edits;
 use crate::settings::NumberSystem;
 use regex::Regex;
@@ -51,7 +49,6 @@ fn small(word: &str) -> Option<u64> {
     units.or_else(|| TENS.iter().position(|t| *t == word).map(|i| (i as u64 + 2) * 10))
 }
 
-/// "hundred", "thousand", "lakh": words that scale the number before them.
 pub fn is_multiplier(word: &str) -> bool {
     word == "hundred" || scale(word).is_some()
 }
@@ -101,7 +98,6 @@ static MONEY: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
-/// Rewrites digit groups a model or recogniser produced in the other system.
 pub fn regroup(text: &str, system: NumberSystem) -> String {
     GROUPED
         .replace_all(text, |caps: &regex::Captures| match digits(&caps[0]) {
@@ -111,7 +107,6 @@ pub fn regroup(text: &str, system: NumberSystem) -> String {
         .into_owned()
 }
 
-/// One parsed run of number words starting at a token.
 struct Run {
     value: Option<u64>,
     tokens: usize,
@@ -222,7 +217,6 @@ fn convert_line(line: &str, system: NumberSystem, edits: &mut Edits) -> String {
         } else {
             String::new()
         };
-        // A spoken digit string: phone numbers, OTPs, PIN codes.
         let single = |w: &String| small(&core(w)).filter(|v| *v < 10);
         let string_len = words[i..]
             .iter()
@@ -239,7 +233,6 @@ fn convert_line(line: &str, system: NumberSystem, edits: &mut Edits) -> String {
             i += string_len;
             continue;
         }
-        // "three point five" → 3.5
         let decimals: Vec<String> = if next == "point" && run.short_scale.is_none() {
             words[i + run.tokens + 1..]
                 .iter()

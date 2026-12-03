@@ -5,17 +5,17 @@ import { posix, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 const moon = createRequire(resolve(root, "package.json")).resolve("@moonrepo/cli/moon.js");
-const out = execFileSync(process.execPath, [moon, "query", "projects"], {
+const projectQueryOutput = execFileSync(process.execPath, [moon, "query", "projects"], {
   cwd: root,
   encoding: "utf8",
   maxBuffer: 64 * 1024 * 1024,
   env: { ...process.env, MOON_COLOR: "false" },
 });
-const projects = JSON.parse(out.slice(out.indexOf("{"))).projects;
-const cargoOf = (project) => project.config.project?.metadata?.metadata?.cargo;
+const projects = JSON.parse(projectQueryOutput.slice(projectQueryOutput.indexOf("{"))).projects;
+const cargoMetadata = (project) => project.config.project?.metadata?.metadata?.cargo;
 const crates = new Map(
   projects.filter((project) => project.language === "rust").map((project) => {
-    if (!cargoOf(project)?.package?.name) {
+    if (!cargoMetadata(project)?.package?.name) {
       throw new Error(`${project.id}: set project.metadata.cargo.package.name in moon.yml`);
     }
     return [project.id, project];
@@ -34,7 +34,7 @@ const table = (header, entries) =>
   `[${header}]\n${Object.entries(entries).map(([k, v]) => `${key(k)} = ${value(v)}\n`).join("")}`;
 
 function manifest(project) {
-  const { package: pkg, "dev-features": devFeatures = {}, target = {}, bin = [], ...rest } = cargoOf(project);
+  const { package: packageMetadata, "dev-features": devFeatures = {}, target = {}, bin = [], ...rest } = cargoMetadata(project);
   const external = (deps = {}) =>
     Object.fromEntries(
       Object.entries(deps).map(([name, dep]) => {
@@ -47,7 +47,7 @@ function manifest(project) {
     );
   const local = (id) => {
     const dep = crates.get(id);
-    return [cargoOf(dep).package.name, { path: posix.relative(project.source, dep.source) }];
+    return [cargoMetadata(dep).package.name, { path: posix.relative(project.source, dep.source) }];
   };
   const edges = Object.fromEntries(Object.values(KINDS).map((kind) => [kind, {}]));
   for (const dep of project.dependencies ?? []) {
@@ -64,7 +64,7 @@ function manifest(project) {
     edges["dev-dependencies"][crate] = { ...path, features };
   }
 
-  const { name, description, ...more } = pkg;
+  const { name, description, ...more } = packageMetadata;
   const inherited = { version: { workspace: true }, edition: { workspace: true }, license: { workspace: true } };
   const overrides = Object.keys(inherited).filter((field) => Object.hasOwn(more, field));
   if (overrides.length) {
@@ -78,10 +78,10 @@ function manifest(project) {
   for (const [section, entries] of Object.entries(rest)) {
     if (!Object.values(KINDS).includes(section)) parts.push(table(key(section), entries));
   }
-  for (const [cfg, kinds] of Object.entries(target)) {
+  for (const [targetSelector, kinds] of Object.entries(target)) {
     for (const [kind, deps] of Object.entries(kinds)) {
       if (!Object.values(KINDS).includes(kind)) throw new Error(`${project.id}: unknown target table ${kind}`);
-      parts.push(table(`target.${key(cfg)}.${kind}`, external(deps)));
+      parts.push(table(`target.${key(targetSelector)}.${kind}`, external(deps)));
     }
   }
   for (const entry of bin) parts.push(table("bin", entry).replace("[bin]", "[[bin]]"));
@@ -98,12 +98,12 @@ for (const [file, text] of manifests) {
     }
   })();
   if (current === text) continue;
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, text);
+  const temporaryManifest = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporaryManifest, text);
   try {
-    renameSync(temp, file);
+    renameSync(temporaryManifest, file);
   } catch (error) {
-    rmSync(temp, { force: true });
+    rmSync(temporaryManifest, { force: true });
     if (readFileSync(file, "utf8") !== text) throw error;
   }
 }

@@ -1,12 +1,17 @@
-// Models: the two speech models to download, the device, the language model.
-
 import type { Progress, RewriteStatus, Settings, SpeechModel, Status } from "../shared/api";
 import { number, select, text, toggle } from "../shared/controls";
-import type { Deps, Page } from "../shared/deps";
+import type { PageDependencies, Page } from "../shared/deps";
 import { formatBytes } from "../shared/format";
-import { confirmButton, errorText, h, icon, pageHeader, section, toast } from "../shared/ui";
+import {
+  confirmButton,
+  errorText,
+  createElement,
+  icon,
+  pageHeader,
+  section,
+  toast,
+} from "../shared/ui";
 
-/** How often the open Models page asks the language-model server again. */
 export const HEARTBEAT_MS = 10_000;
 
 const OLLAMA_URL = "http://127.0.0.1:11434";
@@ -19,9 +24,9 @@ const DEVICES: [string, string][] = [
   ["cuda", "NVIDIA GPU (CUDA)"],
 ];
 
-function meter(progress: Progress): { el: HTMLElement; update: (progress: Progress) => void } {
-  const bar = h("progress", { max: 1 });
-  const label = h("span", { className: "hint" });
+function meter(progress: Progress): { element: HTMLElement; update: (progress: Progress) => void } {
+  const bar = createElement("progress", { max: 1 });
+  const label = createElement("span", { className: "hint" });
   const update = (next: Progress) => {
     if (next.total > 0) {
       bar.max = next.total;
@@ -33,7 +38,7 @@ function meter(progress: Progress): { el: HTMLElement; update: (progress: Progre
     }
   };
   update(progress);
-  return { el: h("div", { className: "meter" }, [bar, label]), update };
+  return { element: createElement("div", { className: "meter" }, [bar, label]), update };
 }
 
 /**
@@ -53,46 +58,43 @@ function ollamaName(name: string): string {
   return tagged ? lower : `${lower}:latest`;
 }
 
-export function createModelsPage(deps: Deps): Page {
-  const { api, events, settings: store } = deps;
+export function createModelsPage(dependencies: PageDependencies): Page {
+  const { api, events, settings: store } = dependencies;
   const downloads = new Map<string, Progress>();
   const meters = new Map<string, (progress: Progress) => void>();
   let models: SpeechModel[] = [];
   let pull: Progress | null = null;
-  // The last server answer, the server it came from and the Model field, to
-  // tell if the model typed there is already on the server.
   let reach: RewriteStatus = { reachable: false, models: [] };
   let server = "";
   let modelInput: HTMLInputElement | undefined;
 
-  const cards = h("div", { className: "model-grid" });
-  const device = h("div");
-  const language = h("div");
-  const pullMeter = h("div", { className: "pull" });
-  const reachNote = h("p");
-  const modelList = h("datalist", { id: "rewrite-models" });
-  const refreshButton = h(
+  const cards = createElement("div", { className: "model-grid" });
+  const device = createElement("div");
+  const language = createElement("div");
+  const pullMeter = createElement("div", { className: "pull" });
+  const reachNote = createElement("p");
+  const modelList = createElement("datalist", { id: "rewrite-models" });
+  const refreshButton = createElement(
     "button",
     {
       type: "button",
       className: "btn",
       title: "Check the server now (it is also checked every 10 seconds)",
-      onclick: () => void refreshReach(),
+      onclick: () => void refreshRewriteServer(),
     },
     [icon("refresh"), "Refresh"],
   );
-  // The button sits at the end of the row, so a status change never moves it.
-  const reachRow = h("div", { className: "reach" }, [reachNote, refreshButton]);
+  const reachRow = createElement("div", { className: "reach" }, [reachNote, refreshButton]);
   let shown = "";
   let latest = 0;
   let heartbeat: ReturnType<typeof setTimeout> | undefined;
-  const pullButton = h(
+  const pullButton = createElement(
     "button",
     {
       type: "button",
       className: "btn",
       onclick: () =>
-        void guard(async () => {
+        void runModelAction(async () => {
           // A model name typed just before clicking may still be saving.
           const current = await store.settled();
           pull = { id: current.rewrite.model, done: 0, total: 0, finished: false, error: "" };
@@ -102,9 +104,9 @@ export function createModelsPage(deps: Deps): Page {
     },
     [icon("download"), "Download with Ollama"],
   );
-  const pulled = h("p", { className: "status-note ok", hidden: true });
+  const pulled = createElement("p", { className: "status-note ok", hidden: true });
 
-  async function guard(run: () => Promise<unknown>): Promise<void> {
+  async function runModelAction(run: () => Promise<unknown>): Promise<void> {
     try {
       await run();
     } catch (error) {
@@ -119,46 +121,48 @@ export function createModelsPage(deps: Deps): Page {
 
   function card(model: SpeechModel): HTMLElement {
     const progress = downloads.get(model.id);
-    const tags = h("p", { className: "tags" }, [
-      h("span", { className: "chip", textContent: formatBytes(model.bytes) }),
-      model.wants_gpu && h("span", { className: "chip", textContent: "Needs a graphics card" }),
-      model.active && h("span", { className: "chip accent", textContent: "Used for dictation" }),
-      model.teacher && h("span", { className: "chip", textContent: "Nightly review" }),
+    const tags = createElement("p", { className: "tags" }, [
+      createElement("span", { className: "chip", textContent: formatBytes(model.bytes) }),
+      model.wants_gpu &&
+        createElement("span", { className: "chip", textContent: "Needs a graphics card" }),
+      model.active &&
+        createElement("span", { className: "chip accent", textContent: "Used for dictation" }),
+      model.teacher && createElement("span", { className: "chip", textContent: "Nightly review" }),
     ]);
     let actions: HTMLElement;
     if (progress) {
-      const m = meter(progress);
-      meters.set(model.id, m.update);
-      actions = h("div", { className: "model-actions" }, [
-        m.el,
-        h("button", {
+      const progressMeter = meter(progress);
+      meters.set(model.id, progressMeter.update);
+      actions = createElement("div", { className: "model-actions" }, [
+        progressMeter.element,
+        createElement("button", {
           type: "button",
           className: "btn",
           textContent: "Cancel",
-          onclick: () => void guard(() => api.cancelDownload(model.id)),
+          onclick: () => void runModelAction(() => api.cancelDownload(model.id)),
         }),
       ]);
     } else if (!model.installed) {
-      actions = h("div", { className: "model-actions" }, [
-        h(
+      actions = createElement("div", { className: "model-actions" }, [
+        createElement(
           "button",
           { type: "button", className: "btn primary", onclick: () => void download(model) },
           [icon("download"), "Download"],
         ),
       ]);
     } else {
-      actions = h("div", { className: "model-actions" }, [
+      actions = createElement("div", { className: "model-actions" }, [
         confirmButton(
           "Delete",
           "Delete it?",
-          () => void guard(() => api.deleteModel(model.id).then(reloadModels)),
+          () => void runModelAction(() => api.deleteModel(model.id).then(reloadModels)),
         ),
       ]);
     }
-    return h("article", { className: `model${model.active ? " active" : ""}` }, [
-      h("h3", { textContent: model.name }),
+    return createElement("article", { className: `model${model.active ? " active" : ""}` }, [
+      createElement("h3", { textContent: model.name }),
       tags,
-      h("p", { className: "model-notes", textContent: model.notes }),
+      createElement("p", { className: "model-notes", textContent: model.notes }),
       actions,
     ]);
   }
@@ -196,8 +200,8 @@ export function createModelsPage(deps: Deps): Page {
         set: (s, v) => (s.speech.device = v),
       }),
       status.speech_error
-        ? h("p", { className: "status-note error", textContent: status.speech_error })
-        : h("p", {
+        ? createElement("p", { className: "status-note error", textContent: status.speech_error })
+        : createElement("p", {
             className: "status-note",
             textContent: status.speech_device
               ? `Running on ${status.speech_device}`
@@ -206,7 +210,6 @@ export function createModelsPage(deps: Deps): Page {
     );
   }
 
-  /** Offers the download only while the server does not have the chosen model yet. */
   function renderPullButton(): void {
     const wanted = modelInput?.value.trim() ?? "";
     const have = reach.reachable && ollamaHas(reach.models, wanted);
@@ -220,12 +223,10 @@ export function createModelsPage(deps: Deps): Page {
       pullMeter.replaceChildren();
       return;
     }
-    pullMeter.replaceChildren(meter(pull).el);
+    pullMeter.replaceChildren(meter(pull).element);
   }
 
-  /** Shows whether the server answered; the editable fields are left alone. */
-  function renderReach(answer: RewriteStatus): void {
-    // The heartbeat usually brings the same answer; leave the page untouched then.
+  function renderRewriteServerStatus(answer: RewriteStatus): void {
     reach = answer;
     renderPullButton();
     const key = JSON.stringify(answer);
@@ -234,45 +235,43 @@ export function createModelsPage(deps: Deps): Page {
     const ok = answer.reachable;
     reachNote.className = `status-note${ok ? " ok" : " error"}`;
     reachNote.replaceChildren(
-      h("span", { className: "status-dot", "data-state": ok ? "ready" : "error" }),
+      createElement("span", { className: "status-dot", "data-state": ok ? "ready" : "error" }),
       ok ? "Connected" : "Can't reach the server. If you use Ollama, check that it is running.",
     );
-    modelList.replaceChildren(...answer.models.map((name) => h("option", { value: name })));
+    modelList.replaceChildren(
+      ...answer.models.map((name) => createElement("option", { value: name })),
+    );
     pullButton.disabled = !ok;
   }
 
   /** Asks the server; only the newest answer is shown, so a slow one cannot undo a later one. */
-  async function checkReach(): Promise<void> {
+  async function checkRewriteServer(): Promise<void> {
     const ticket = ++latest;
     const answer = await api.rewriteStatus();
-    if (ticket === latest) renderReach(answer);
+    if (ticket === latest) renderRewriteServerStatus(answer);
   }
 
-  /** Asks the server again, e.g. after starting Ollama with the page open. */
-  async function refreshReach(): Promise<void> {
+  async function refreshRewriteServer(): Promise<void> {
     const focused = document.activeElement === refreshButton;
     refreshButton.disabled = true;
-    await guard(async () => {
+    await runModelAction(async () => {
       // A server address typed just before clicking may still be saving.
       await store.settled();
-      await checkReach();
+      await checkRewriteServer();
     });
     refreshButton.disabled = false;
     // Disabling drops keyboard focus; give it back unless the user moved on.
     if (focused && document.activeElement === document.body) refreshButton.focus();
   }
 
-  /** Checks the server every HEARTBEAT_MS while this page is open and the window visible. */
   function startHeartbeat(): void {
     clearTimeout(heartbeat);
-    heartbeat = setTimeout(() => void beat(), HEARTBEAT_MS);
+    heartbeat = setTimeout(() => void pollRewriteServer(), HEARTBEAT_MS);
   }
 
-  async function beat(): Promise<void> {
-    // Leaving the page stops the heartbeat; showing it again restarts it.
-    if (!el.isConnected) return;
-    // A failed heartbeat stays quiet; the next one, or Refresh, tries again.
-    if (!document.hidden) await checkReach().catch(() => undefined);
+  async function pollRewriteServer(): Promise<void> {
+    if (!element.isConnected) return;
+    if (!document.hidden) await checkRewriteServer().catch(() => undefined);
     // The next beat is timed from the end of this one, so a slow server is never asked twice at once.
     startHeartbeat();
   }
@@ -285,12 +284,14 @@ export function createModelsPage(deps: Deps): Page {
       get: (s) => s.rewrite.model,
       set: (s, v) => (s.rewrite.model = v),
     });
-    // Follow the name while it is typed; the setting saves when the field is left.
     modelInput = modelField.querySelector("input")!;
     modelInput.addEventListener("input", renderPullButton);
     server = settings.rewrite.url;
     if (current)
-      renderReach({ reachable: status.rewrite_reachable, models: status.rewrite_models });
+      renderRewriteServerStatus({
+        reachable: status.rewrite_reachable,
+        models: status.rewrite_models,
+      });
     language.replaceChildren(
       toggle(store, settings, {
         label: "Tidy text with a language model",
@@ -310,7 +311,7 @@ export function createModelsPage(deps: Deps): Page {
       reachRow,
       modelField,
       modelList,
-      h("div", { className: "row" }, [pullButton, pulled]),
+      createElement("div", { className: "row" }, [pullButton, pulled]),
       pullMeter,
       number(store, settings, {
         label: "Give up after",
@@ -331,9 +332,9 @@ export function createModelsPage(deps: Deps): Page {
         get: (s) => s.rewrite.min_words,
         set: (s, v) => (s.rewrite.min_words = v),
       }),
-      h("details", { className: "advanced" }, [
-        h("summary", { textContent: "Remote speech server" }),
-        h("p", {
+      createElement("details", { className: "advanced" }, [
+        createElement("summary", { textContent: "Remote speech server" }),
+        createElement("p", {
           className: "hint",
           textContent:
             "Send audio to an OpenAI-compatible transcription server instead of recognising it here. Leave empty to stay local.",
@@ -366,7 +367,7 @@ export function createModelsPage(deps: Deps): Page {
     if (progress.finished) {
       downloads.delete(progress.id);
       if (progress.error) toast(progress.error, "error");
-      void guard(reloadModels);
+      void runModelAction(reloadModels);
       return;
     }
     const known = downloads.has(progress.id);
@@ -380,8 +381,7 @@ export function createModelsPage(deps: Deps): Page {
     renderPull();
     if (progress.error) toast(progress.error, "error");
     else if (progress.finished) toast(`${progress.id} is ready`);
-    // Hide the button straight away rather than at the next heartbeat.
-    if (progress.finished) void checkReach().catch(() => undefined);
+    if (progress.finished) void checkRewriteServer().catch(() => undefined);
   });
 
   store.subscribe((next) => {
@@ -390,12 +390,12 @@ export function createModelsPage(deps: Deps): Page {
       // The old server's list says nothing about the new one: offer the
       // download until the new server answers.
       reach = { reachable: false, models: [] };
-      if (el.isConnected) void checkReach().catch(() => undefined);
+      if (element.isConnected) void checkRewriteServer().catch(() => undefined);
     }
     renderPullButton();
   });
 
-  const el = h("div", { className: "page models" }, [
+  const element = createElement("div", { className: "page models" }, [
     pageHeader("Models", "Everything runs on this computer."),
     section(
       "Speech models",
@@ -407,7 +407,7 @@ export function createModelsPage(deps: Deps): Page {
   ]);
 
   return {
-    el,
+    element,
     async show() {
       // Opening the page asks the server too, so a check still in flight is now older.
       const ticket = ++latest;

@@ -1,15 +1,9 @@
-//! Where the text is going: which kind of app is focused and what that
-//! means for tone and for how to paste.
-
 use crate::settings::{Style, Styles};
 use serde::{Deserialize, Serialize};
 
-/// The focused application when dictation started.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target {
-    /// Display name, e.g. "Slack".
     pub app: String,
-    /// Executable or bundle id, e.g. "slack.exe".
     pub process: String,
     pub title: String,
 }
@@ -150,7 +144,6 @@ const TITLES: &[(Category, &[&str])] = &[
     ),
 ];
 
-/// A user rule: apps whose name contains `pattern` belong to `category`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
     pub pattern: String,
@@ -177,11 +170,9 @@ pub fn categorize(target: &Target, rules: &[Rule]) -> Category {
     }
 }
 
-/// How to send the paste keystroke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PasteKeys {
-    /// Ctrl+V, or Cmd+V on a Mac.
     Standard,
     /// Ctrl+Shift+V, for Linux terminals.
     WithShift,

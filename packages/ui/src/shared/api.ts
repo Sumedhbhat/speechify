@@ -21,7 +21,7 @@ export interface Settings {
   };
   styles: { personal: Style; work: Style; email: Style; other: Style };
   speech: {
-    device: string; // "auto" | "cpu" | "vulkan" | "metal" | "cuda"
+    device: string;
     language: string;
     remote_url: string;
     remote_key: string;
@@ -54,12 +54,12 @@ export interface Settings {
   keep_audio: boolean;
   auto_learn: boolean;
   press_enter: boolean;
-  theme: string; // "system" | "light" | "dark"
+  theme: string;
 }
 
 export interface Dictation {
   id: number;
-  created_at: number; // Unix seconds
+  created_at: number;
   offset_min: number;
   app: string;
   process: string;
@@ -68,8 +68,8 @@ export interface Dictation {
   command: boolean;
   duration_ms: number;
   speech_ms: number;
-  raw: string; // what the recogniser heard
-  text: string; // what was pasted
+  raw: string;
+  text: string;
   words: number;
   rewritten: boolean;
   speech_model: string;
@@ -79,7 +79,7 @@ export interface Dictation {
   total_ms: number;
   outcome: Outcome;
   fixes: number;
-  audio: string; // empty when no recording was kept
+  audio: string;
   edited: string | null;
   teacher_raw: string | null;
   teacher_text: string | null;
@@ -122,9 +122,9 @@ export interface Span {
 
 export interface Word {
   id: number;
-  heard: string; // empty for a plain vocabulary word
+  heard: string;
   term: string;
-  source: string; // "manual" | "edit" | "teacher"
+  source: string;
   hits: number;
 }
 export interface Replacement {
@@ -155,7 +155,7 @@ export interface Rule {
 }
 
 export interface Day {
-  date: string; // YYYY-MM-DD
+  date: string;
   words: number;
   band: number; // 0..4
 }
@@ -163,7 +163,7 @@ export interface Share {
   name: string;
   words: number;
   dictations: number;
-  share: number; // 0..1
+  share: number;
 }
 export interface Insights {
   words: number;
@@ -180,13 +180,13 @@ export interface Insights {
   days: Day[]; // oldest first, starts on a Monday
   apps: Share[];
   categories: Share[];
-  hours: number[]; // 24 entries
+  hours: number[];
   weekdays: number[]; // 7 entries, Monday first
   median_ms: number;
   p95_ms: number;
   rewritten_share: number;
   accuracy: number | null; // reserved for validated accuracy; always null for now
-  teacher_agreement: number | null; // 0..1: how often the everyday model agreed with the nightly teacher
+  teacher_agreement: number | null;
   reviewed: number;
 }
 
@@ -196,35 +196,34 @@ export interface SpeechModel {
   bytes: number;
   notes: string;
   wants_gpu: boolean;
-  streaming: boolean; // recognises speech as it is spoken
+  streaming: boolean;
   installed: boolean;
-  active: boolean; // chosen for live dictation
-  teacher: boolean; // chosen for the nightly review
+  active: boolean;
+  teacher: boolean;
 }
 
 export interface Status {
   version: string;
   platform: "windows" | "macos" | "linux";
-  wayland: boolean; // a Wayland session: apps cannot watch global keys
+  wayland: boolean;
   shortcuts: boolean; // global shortcuts work; false on Wayland, or on a Mac without Accessibility
-  updates: boolean; // this build can update itself (macOS)
+  updates: boolean;
   speech_ready: boolean;
-  speech_device: string; // e.g. "vulkan NVIDIA GeForce RTX 4060"; empty until loaded
-  speech_error: string; // empty when fine
-  rewrite_reachable: boolean; // the language-model server answers
-  rewrite_models: string[]; // models that server has
+  speech_device: string;
+  speech_error: string;
+  rewrite_reachable: boolean;
+  rewrite_models: string[];
   microphones: string[];
 }
 
-/** A release newer than the running one. */
 export interface Update {
   version: string;
   notes: string;
 }
 
 export interface RewriteStatus {
-  reachable: boolean; // the language-model server answers
-  models: string[]; // models that server has
+  reachable: boolean;
+  models: string[];
 }
 
 export interface TeacherReport {
@@ -237,12 +236,11 @@ export interface TeacherReport {
 }
 export interface TeacherStatus {
   running: boolean;
-  last_run: number | null; // Unix seconds
+  last_run: number | null;
   report: TeacherReport | null;
-  waiting: number; // dictations not reviewed yet
+  waiting: number;
 }
 
-/** What the floating bar shows; sent on the "bar" event. */
 export type Bar =
   | { state: "idle" }
   | { state: "listening"; command: boolean; locked: boolean }
@@ -252,11 +250,11 @@ export type Bar =
   | { state: "notice"; message: string; error: boolean; undo: boolean };
 
 export interface Progress {
-  id: string; // model id or name
+  id: string;
   done: number;
   total: number;
   finished: boolean;
-  error: string; // empty unless it failed
+  error: string;
 }
 
 export type BarAction = "click" | "cancel" | "undo" | "dismiss";
@@ -265,23 +263,19 @@ export type BarAction = "click" | "cancel" | "undo" | "dismiss";
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
-  // Settings is recording a shortcut; the shell stops reading them meanwhile.
   pauseShortcuts: (paused: boolean) => invoke<void>("pause_shortcuts", { paused }),
   getStatus: () => invoke<Status>("get_status"),
-  /** `null` when this is the newest release. */
   checkUpdate: () => invoke<Update | null>("check_update"),
   /** Replaces the app with the newest release and restarts; resolves only on failure. */
   installUpdate: () => invoke<void>("install_update"),
 
   history: (search: string, limit: number, offset: number) =>
     invoke<Dictation[]>("history", { search, limit, offset }),
-  /** Saves a correction; returns dictionary entries learned from it. */
   editDictation: (id: number, text: string) =>
     invoke<Replacement[]>("edit_dictation", { id, text }),
   /** `null` clears all history. */
   deleteDictations: (ids: number[] | null) => invoke<void>("delete_dictations", { ids }),
   flagDictation: (id: number, flagged: boolean) => invoke<void>("flag_dictation", { id, flagged }),
-  /** A data: URL of the recording, or "" if none was kept. */
   dictationAudio: (id: number) => invoke<string>("dictation_audio", { id }),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
 
@@ -312,19 +306,15 @@ export const api = {
   downloadModel: (id: string) => invoke<void>("download_model", { id }),
   cancelDownload: (id: string) => invoke<void>("cancel_download", { id }),
   deleteModel: (id: string) => invoke<void>("delete_model", { id }),
-  /** Asks Ollama to download a model; progress on "rewrite-progress". */
   pullRewriteModel: (model: string) => invoke<void>("pull_rewrite_model", { model }),
-  /** Asks only the language-model server; cheaper than getStatus. */
   rewriteStatus: () => invoke<RewriteStatus>("rewrite_status"),
 
   teacherStatus: () => invoke<TeacherStatus>("teacher_status"),
   /** Starts a review now; "teacher-finished" fires when it ends. */
   runTeacher: () => invoke<void>("run_teacher"),
-  /** Writes the training export and returns the file path. */
   exportTraining: () => invoke<string>("export_training"),
   exportDiagnostics: () => invoke<string>("export_diagnostics"),
 
-  /** Formats typed text as if it had been dictated into `app`. */
   tryFormat: (text: string, app: string) => invoke<string>("try_format", { text, app }),
 
   barAction: (action: BarAction) => invoke<void>("bar_action", { action }),
@@ -334,7 +324,6 @@ export const api = {
 
 export const events = {
   bar: (handler: (bar: Bar) => void) => on<Bar>("bar", handler),
-  /** Microphone loudness 0..1, about 20 times a second while listening. */
   level: (handler: (level: number) => void) => on<number>("level", handler),
   barHover: (handler: (over: boolean) => void) => on<boolean>("bar-hover", handler),
   historyChanged: (handler: () => void) => on<null>("history-changed", () => handler()),
@@ -343,7 +332,6 @@ export const events = {
     on<Progress>("rewrite-progress", handler),
   teacherFinished: (handler: (result: { report: TeacherReport | null; error: string }) => void) =>
     on<{ report: TeacherReport | null; error: string }>("teacher-finished", handler),
-  /** The shell asks the main window to show a page (e.g. from the tray). */
   navigate: (handler: (page: string) => void) => on<string>("navigate", handler),
 };
 

@@ -1,6 +1,3 @@
-//! Speech recognition: the trait, a remote implementation, and guards
-//! against a recogniser's favourite mistakes.
-
 use crate::audio::encode_wav;
 use crate::http::Http;
 use crate::Result;
@@ -9,12 +6,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
-/// What the recogniser is told about the speaker.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Hint<'a> {
     /// ISO code such as "en"; empty lets the model detect it.
     pub language: &'a str,
-    /// Names and terms to prefer.
     pub vocabulary: &'a [String],
     /// What was said just before this audio, when a recording is recognised
     /// in pieces. Whisper continues the style and spelling of its prompt.
@@ -51,7 +46,6 @@ pub trait Recognizer {
     fn busy(&self) -> bool {
         false
     }
-    /// Whether this recogniser is a model made to take audio as it comes.
     fn streams(&self) -> bool {
         false
     }
@@ -60,12 +54,9 @@ pub trait Recognizer {
     fn stream_start(&mut self, _hint: &Hint, _stop: &AtomicBool) -> Result<()> {
         Err(NOT_STREAMING.into())
     }
-    /// Gives the stream more audio, and says what it has made of it all so
-    /// far. Gives up early once `stop` is set.
     fn stream_feed(&mut self, _audio: &[f32], _stop: &AtomicBool) -> Result<Streamed> {
         Err(NOT_STREAMING.into())
     }
-    /// Ends the stream: the audio it still held back is recognised too.
     fn stream_end(&mut self, _stop: &AtomicBool) -> Result<Streamed> {
         Err(NOT_STREAMING.into())
     }
@@ -73,17 +64,13 @@ pub trait Recognizer {
 
 pub const NOT_STREAMING: &str = "This speech model cannot recognise speech as it comes";
 
-/// What a stream has made of its audio so far.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Streamed {
     /// The start of the text, which no later audio will change.
     pub settled: String,
-    /// All of the text as the model now hears it.
     pub full: String,
 }
 
-/// A recogniser that threads take turns with: each use waits for the one
-/// before it, on whichever handle that was.
 pub struct Shared<R> {
     inner: Arc<Mutex<R>>,
     name: String,
@@ -100,7 +87,6 @@ impl<R: Recognizer> Shared<R> {
         }
     }
 
-    /// The recogniser itself, once no other handle is using it.
     pub fn lock(&self) -> MutexGuard<'_, R> {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -168,7 +154,6 @@ impl<R: Recognizer + Send + 'static> Recognizer for Shared<R> {
     }
 }
 
-/// One recognised word and how sure the recogniser was of it, 0 to 1.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Heard {
     pub word: String,
@@ -202,7 +187,6 @@ pub fn isolate(recognizer: &mut dyn Recognizer, samples: &[f32]) -> Result<crate
 /// capitals and punctuation for a whole dictation, so it always gets this.
 pub const STYLE_PROMPT: &str = "Hello. This is a clear, well-punctuated transcript in Indian English.";
 
-/// The prompt given to a recogniser: writing style, then known terms.
 pub fn prompt(hint: &Hint) -> String {
     let mut text = if hint.language.is_empty() || hint.language == "en" {
         STYLE_PROMPT.to_string()
@@ -241,7 +225,6 @@ pub fn prompt(hint: &Hint) -> String {
     text.trim().to_string()
 }
 
-/// How much of the preceding transcript a piece's prompt carries.
 const PREVIOUS_CHARS: usize = 200;
 
 /// Phrases Whisper produces from silence or noise, learned from video captions.
@@ -273,8 +256,6 @@ const PHANTOMS: &[&str] = &[
 pub const PHANTOM_BASE_MS: u64 = 350;
 pub const PHANTOM_MS_PER_WORD: u64 = 170;
 
-/// True when `text` is one of those phrases and there was too little speech
-/// to have said it in earnest.
 pub fn is_phantom(text: &str, speech_ms: u64) -> bool {
     let plain: String = text
         .to_lowercase()
@@ -285,7 +266,6 @@ pub fn is_phantom(text: &str, speech_ms: u64) -> bool {
     PHANTOMS.contains(&plain.trim()) && speech_ms < PHANTOM_BASE_MS + words * PHANTOM_MS_PER_WORD
 }
 
-/// Removes bracketed sound tags ("[BLANK_AUDIO]", "(music)") and tidies spaces.
 pub fn strip_tags(text: &str) -> String {
     static TAGS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\[(?:blank_audio|silence|music|noise|applause|laughter|inaudible)\]|\((?:blank_audio|silence|music|noise|applause|laughter|inaudible)\)").unwrap()
@@ -296,8 +276,6 @@ pub fn strip_tags(text: &str) -> String {
         .join(" ")
 }
 
-/// A recogniser behind an OpenAI-compatible `/audio/transcriptions` endpoint,
-/// for people who run a speech server on another machine.
 #[derive(Clone)]
 pub struct Remote {
     http: Http,
@@ -312,7 +290,6 @@ impl Remote {
         Self::with_timeout(url, key, model, Duration::from_secs(25 * 60))
     }
 
-    /// Sets the complete upload and transcription budget for a speech server.
     pub fn with_timeout(url: &str, key: &str, model: &str, timeout: Duration) -> Remote {
         Remote {
             http: Http::new(Some(timeout)),
@@ -358,7 +335,6 @@ impl Recognizer for Remote {
         &self.model
     }
 
-    /// A server needs nothing in common between requests.
     fn share(&mut self) -> Option<Box<dyn Recognizer + Send>> {
         Some(Box::new(self.clone()))
     }
@@ -367,11 +343,8 @@ impl Recognizer for Remote {
 #[cfg(any(test, feature = "fakes"))]
 pub struct Fixed {
     pub answers: Vec<Result<String>>,
-    /// Each call: samples, language, vocabulary, previous text.
     pub heard: Vec<(usize, String, Vec<String>, String)>,
-    /// Finds speech exactly, wherever the samples are not silent.
     pub detects: bool,
-    /// Each answer waits until this is free.
     pub gate: Option<Arc<Mutex<()>>>,
 }
 
@@ -386,7 +359,6 @@ impl Fixed {
         }
     }
 
-    /// Like `new`, with a voice detector.
     pub fn detecting(answers: &[&str]) -> Fixed {
         Fixed {
             detects: true,

@@ -30,7 +30,6 @@ fn sound_alike_fixes_are_recognition_errors_and_rewordings_are_not() {
     ] {
         assert!(!sounds_alike(from, to), "{from} -> {to}");
     }
-    // Every letter has a sound class; c softens before e, i and y.
     assert_eq!(
         sound("Jumping over the quick brown fox, lazy dog, cinema")
             .iter()
@@ -77,7 +76,6 @@ fn names_are_learned_ordinary_words_are_only_suggested_and_facts_never() {
     assert_eq!(judge("increase", "decrease", &unsure), Evidence::Ask);
     assert_eq!(judge("include", "exclude", &unsure), Evidence::Ask);
     assert_eq!(judge("cube control", "kubectl", &unsure), Evidence::Ask);
-    // A capital at the start of a sentence does not make a word a name.
     let opening = evidence(
         &Replacement::new("increase", "Decrease"),
         "Increase the volume",
@@ -86,15 +84,12 @@ fn names_are_learned_ordinary_words_are_only_suggested_and_facts_never() {
     assert_eq!(opening, Evidence::Ask);
     let after_stop = evidence(&Replacement::new("increase", "Decrease"), "Done. Increase it", &unsure);
     assert_eq!(after_stop, Evidence::Ask);
-    // A name the recogniser already capitalised, mid-sentence, is still a name.
     assert_eq!(
         evidence(&Replacement::new("kerr", "Kher"), "Please ask Kerr now", &[]),
         Evidence::Repeat
     );
-    // Other scripts and symbols cannot be compared by sound: suggested, not dropped.
     assert_eq!(judge("सुमित", "सुमेध", &unsure), Evidence::Ask);
     assert_eq!(judge("see plus plus", "C++", &unsure), Evidence::Ask);
-    // Facts and meaning changes are never learned.
     assert_eq!(judge("tuesday", "Thursday", &unsure), Evidence::None);
     assert_eq!(judge("ten", "eleven", &unsure), Evidence::None);
     assert_eq!(judge("open", "close", &unsure), Evidence::None);

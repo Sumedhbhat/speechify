@@ -1,5 +1,3 @@
-//! Language-model cleanup: prompts, the client, and checks on what comes back.
-
 use crate::context::{Category, Target};
 use crate::diff::normalize;
 use crate::http::Http;
@@ -11,7 +9,6 @@ use serde_json::{json, Value};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-/// Anything that can rewrite text given instructions.
 pub trait Rewriter {
     fn rewrite(&self, system: &str, user: &str) -> Result<String>;
     fn rewrite_timed(&self, system: &str, user: &str) -> Result<(String, ModelTime)> {
@@ -25,7 +22,6 @@ pub trait Rewriter {
     }
 }
 
-/// A chat model behind Ollama or any OpenAI-compatible server.
 #[derive(Clone)]
 pub struct Chat {
     http: Http,
@@ -45,14 +41,13 @@ impl Chat {
     }
 
     /// A base URL ending in /v1 speaks the OpenAI API; anything else is Ollama.
-    fn openai(&self) -> bool {
+    fn uses_openai_api(&self) -> bool {
         self.url.ends_with("/v1")
     }
 
-    /// Model names the server has available.
     pub fn models(&self) -> Result<Vec<String>> {
         let (path, list, field) =
-            if self.openai() { ("/models", "data", "id") } else { ("/api/tags", "models", "name") };
+            if self.uses_openai_api() { ("/models", "data", "id") } else { ("/api/tags", "models", "name") };
         let answer = self.http.get_json(&format!("{}{path}", self.url), &self.key)?;
         let names = answer[list].as_array().map(|items| {
             items
@@ -66,7 +61,7 @@ impl Chat {
     /// Loads the model into memory so the first dictation is not slow.
     /// Only Ollama needs this; other servers keep their model loaded.
     pub fn warm(&self) -> Result<()> {
-        if self.openai() {
+        if self.uses_openai_api() {
             return Ok(());
         }
         self.http
@@ -78,7 +73,6 @@ impl Chat {
             .map(|_| ())
     }
 
-    /// Downloads the model through Ollama, reporting (done, total) bytes.
     pub fn pull(&self, progress: &mut dyn FnMut(u64, u64)) -> Result<()> {
         let mut failure = None;
         Http::new(None).post_lines(
@@ -100,7 +94,7 @@ impl Chat {
 
     fn ask(&self, system: &str, user: &str, think_off: bool) -> Result<(String, ModelTime)> {
         let messages = json!([{"role": "system", "content": system}, {"role": "user", "content": user}]);
-        if self.openai() {
+        if self.uses_openai_api() {
             let mut body = json!({"model": self.model, "messages": messages, "temperature": 0, "stream": false});
             if think_off {
                 // OpenAI-compatible servers hand these to the chat template; Qwen3's
@@ -177,7 +171,6 @@ impl Rewriter for Chat {
     }
 }
 
-/// Everything the cleanup prompt depends on.
 pub struct Brief<'a> {
     pub level: Cleanup,
     pub style: Style,
@@ -185,21 +178,17 @@ pub struct Brief<'a> {
     pub spelling: Spelling,
     pub numbers: NumberSystem,
     pub target: &'a Target,
-    /// Known spellings: names, products, jargon.
     pub vocabulary: &'a [String],
-    /// Worked examples from the nightly teacher: (heard, ideal).
     pub examples: &'a [(String, String)],
     /// The cleaned-up text that comes before RAW in the same dictation,
     /// when a long one is cleaned up in blocks while it is being spoken.
     pub before: &'a str,
 }
 
-/// How much of the earlier text a block's prompt carries.
 const BEFORE_CHARS: usize = 400;
 
 const CLEANUP: &str = include_str!("prompts/cleanup.txt");
 
-/// Returns (system, user) messages asking a model to clean `raw`.
 pub fn cleanup_prompt(raw: &str, brief: &Brief) -> (String, String) {
     let intro = CLEANUP.lines().next().unwrap_or_default().trim_end();
     let mut rules: Vec<String> = CLEANUP
@@ -278,8 +267,6 @@ pub fn cleanup_prompt(raw: &str, brief: &Brief) -> (String, String) {
     (system.trim_end().to_string(), user)
 }
 
-/// Returns (system, user) messages for Command Mode: rewrite `selected`
-/// as the spoken `instruction` says.
 pub fn command_prompt(selected: &str, instruction: &str, vocabulary: &[String]) -> (String, String) {
     let mut system = String::from(
         "You edit text by voice command. Apply INSTRUCTION to TEXT and return only the replacement text: no preface, no quotes, no explanation, no markdown fences. Keep the language and anything the instruction does not ask you to change. If TEXT is empty, write what INSTRUCTION asks for.",
@@ -307,7 +294,6 @@ fn content_words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Strips wrappers a model adds around its answer.
 fn unwrap_answer(output: &str) -> String {
     let mut text = THINK.replace_all(output, "").trim().to_string();
     if text.starts_with("```") {
@@ -371,7 +357,6 @@ pub fn vet_cleanup_after(raw: &str, output: &str, before: &str) -> Option<String
     Some(text)
 }
 
-/// Vets a Command Mode answer: only wrappers are removed.
 pub fn vet_command(output: &str) -> Option<String> {
     Some(unwrap_answer(output)).filter(|text| !text.is_empty())
 }
@@ -404,7 +389,6 @@ impl Rewriter for Scripted {
     }
 }
 
-/// A `Scripted` that other threads can use too.
 #[cfg(any(test, feature = "fakes"))]
 #[derive(Clone)]
 pub struct Sharing(pub std::sync::Arc<std::sync::Mutex<Scripted>>);
@@ -415,7 +399,6 @@ impl Sharing {
         Sharing(std::sync::Arc::new(std::sync::Mutex::new(Scripted::new(answers))))
     }
 
-    /// What it was asked so far.
     pub fn seen(&self) -> Vec<(String, String)> {
         self.0.lock().unwrap().seen.borrow().clone()
     }

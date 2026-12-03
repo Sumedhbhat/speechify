@@ -82,12 +82,10 @@ fn corrections_that_could_reach_into_earlier_text_are_noticed() {
         "and we ship on the twentieth no actually the twenty first"
     ));
     assert!(reaches_back("Actually, Friday."));
-    // An everyday "actually" later on is a new thought, not a fix.
     assert!(!reaches_back("We should actually ship it on Friday."));
     assert!(!reaches_back("The rest went well."));
     let far = format!("{} no wait, the tenth", "word ".repeat(20));
     assert!(!reaches_back(&far));
-    // Erasing can chain backwards from anywhere.
     let chained = format!("{} scratch that. scratch that. Send it tomorrow.", "word ".repeat(20));
     assert!(reaches_back(&chained));
 }

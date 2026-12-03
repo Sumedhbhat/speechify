@@ -41,8 +41,8 @@ def main():
     assert len(rows) == 6656 and len({r['row_idx'] for r in rows}) == 6656
     assert all(REVISION in r['row']['audio'][0]['src'] for r in rows)
     eligible = [r for r in rows if 3 <= r['row']['duration'] <= 15]
-    rng = random.Random(SEED)
-    general = rng.sample(eligible, 60)
+    random_generator = random.Random(SEED)
+    general = random_generator.sample(eligible, 60)
     selected = []
     for i, row in enumerate(general):
         selected.append((row, 'general', 'history' if i < 30 else 'test', ''))
@@ -60,7 +60,7 @@ def main():
                 and term in r['row']['text'].lower().split()]
         if len(pool) < 6:
             continue
-        group = rng.sample(pool, 6)
+        group = random_generator.sample(pool, 6)
         chosen.append(term)
         for i, row in enumerate(group):
             selected.append((row, 'recurring', 'history' if i < 3 else 'test', term))
@@ -69,16 +69,16 @@ def main():
             break
     manifest = []
     for row, scenario, split, term in selected:
-        idx, data = row['row_idx'], row['row']
-        path = ROOT / 'audio' / f'{idx}.wav'
+        row_index, data = row['row_idx'], row['row']
+        path = ROOT / 'audio' / f'{row_index}.wav'
         raw = fetch(data['audio'][0]['src'], path)
         with wave.open(str(path)) as wav:
             assert wav.getnchannels() == 1 and wav.getframerate() == 16000 and wav.getsampwidth() == 2
             duration = wav.getnframes() / 16000
-        manifest.append(dict(id=str(idx), audio=str(path), reference=data['text'],
+        manifest.append(dict(id=str(row_index), audio=str(path), reference=data['text'],
                              scenario=scenario, split=split, term=term, duration_s=duration,
-                             sha256=hashlib.sha256(raw).hexdigest(), source_row=idx))
-        print('audio', len(manifest), idx, flush=True)
+                             sha256=hashlib.sha256(raw).hexdigest(), source_row=row_index))
+        print('audio', len(manifest), row_index, flush=True)
         (ROOT / 'manifest.partial.json').write_text(json.dumps(manifest, indent=2))
     (ROOT / 'manifest.json').write_text(json.dumps(manifest, indent=2))
     cases = json.loads(Path(__file__).with_name('cases.json').read_text())

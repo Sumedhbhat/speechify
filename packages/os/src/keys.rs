@@ -1,5 +1,3 @@
-//! Which keys are held down right now.
-
 #[cfg(not(target_os = "linux"))]
 use device_query::DeviceState;
 use std::marker::PhantomData;

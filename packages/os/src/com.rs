@@ -1,5 +1,3 @@
-//! Balanced COM initialization, owned by the calling thread.
-
 use std::marker::PhantomData;
 use std::rc::Rc;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};

@@ -1,12 +1,10 @@
-// Dictionary: words to recognise, corrections, and suggested corrections.
-
 import type { Suggestion, Word } from "../shared/api";
-import type { Deps, Page } from "../shared/deps";
+import type { PageDependencies, Page } from "../shared/deps";
 import { plural } from "../shared/format";
 import {
   emptyState,
   errorText,
-  h,
+  createElement,
   iconButton,
   nextId,
   pageHeader,
@@ -22,21 +20,21 @@ const SOURCES: Record<string, string> = {
 
 function labelled(label: string, input: HTMLInputElement): HTMLElement {
   input.id = nextId("word");
-  return h("div", { className: "stacked" }, [
-    h("label", { htmlFor: input.id, textContent: label }),
+  return createElement("div", { className: "stacked" }, [
+    createElement("label", { htmlFor: input.id, textContent: label }),
     input,
   ]);
 }
 
-export function createDictionaryPage({ api }: Deps): Page {
+export function createDictionaryPage({ api }: PageDependencies): Page {
   let correcting = false;
-  const heard = h("input", {
+  const heard = createElement("input", {
     type: "text",
     placeholder: "jason",
     autocomplete: "off",
     spellcheck: false,
   });
-  const term = h("input", {
+  const term = createElement("input", {
     type: "text",
     placeholder: "JSON",
     autocomplete: "off",
@@ -44,35 +42,35 @@ export function createDictionaryPage({ api }: Deps): Page {
   });
   const heardField = labelled("Speechify hears", heard);
   const termField = labelled("Word or name", term);
-  const error = h("p", { className: "field-error", role: "alert", hidden: true });
-  const modeWord = h("button", {
+  const error = createElement("p", { className: "field-error", role: "alert", hidden: true });
+  const modeWord = createElement("button", {
     type: "button",
     textContent: "Add a word",
     onclick: () => setMode(false),
   });
-  const modeFix = h("button", {
+  const modeFix = createElement("button", {
     type: "button",
     textContent: "Correct a misspelling",
     onclick: () => setMode(true),
   });
-  const form = h(
+  const form = createElement(
     "form",
     { className: "add-form", onsubmit: (event: Event) => void submit(event) },
     [
-      h("div", { className: "segmented", role: "group", "aria-label": "What to add" }, [
+      createElement("div", { className: "segmented", role: "group", "aria-label": "What to add" }, [
         modeWord,
         modeFix,
       ]),
-      h("div", { className: "row fields" }, [
+      createElement("div", { className: "row fields" }, [
         heardField,
         termField,
-        h("button", { type: "submit", className: "btn primary", textContent: "Add" }),
+        createElement("button", { type: "submit", className: "btn primary", textContent: "Add" }),
       ]),
       error,
     ],
   );
-  const suggested = h("div");
-  const list = h("div");
+  const suggested = createElement("div");
+  const list = createElement("div");
 
   function setMode(fix: boolean): void {
     correcting = fix;
@@ -99,9 +97,9 @@ export function createDictionaryPage({ api }: Deps): Page {
     }
   }
 
-  async function act(run: () => Promise<void>): Promise<void> {
+  async function runDictionaryAction(action: () => Promise<void>): Promise<void> {
     try {
-      await run();
+      await action();
       await refresh();
     } catch (failure) {
       toast(errorText(failure), "error");
@@ -109,54 +107,58 @@ export function createDictionaryPage({ api }: Deps): Page {
   }
 
   function suggestionRow(item: Suggestion): HTMLElement {
-    return h("li", { className: "item" }, [
-      h("div", { className: "item-main" }, [
-        h("p", {}, [
-          h("span", { className: "heard", textContent: item.heard }),
+    return createElement("li", { className: "item" }, [
+      createElement("div", { className: "item-main" }, [
+        createElement("p", {}, [
+          createElement("span", { className: "heard", textContent: item.heard }),
           " → ",
-          h("strong", { textContent: item.term }),
+          createElement("strong", { textContent: item.term }),
         ]),
-        h("p", {
+        createElement("p", {
           className: "hint",
           textContent: `You corrected this ${plural(item.count, "time")}`,
         }),
       ]),
-      h("div", { className: "row" }, [
-        h("button", {
+      createElement("div", { className: "row" }, [
+        createElement("button", {
           type: "button",
           className: "btn primary",
           textContent: "Accept",
-          onclick: () => void act(() => api.resolveSuggestion(item.id, true)),
+          onclick: () => void runDictionaryAction(() => api.resolveSuggestion(item.id, true)),
         }),
-        h("button", {
+        createElement("button", {
           type: "button",
           className: "btn",
           textContent: "Dismiss",
-          onclick: () => void act(() => api.resolveSuggestion(item.id, false)),
+          onclick: () => void runDictionaryAction(() => api.resolveSuggestion(item.id, false)),
         }),
       ]),
     ]);
   }
 
   function wordRow(word: Word): HTMLElement {
-    return h("li", { className: "item" }, [
-      h("div", { className: "item-main" }, [
+    return createElement("li", { className: "item" }, [
+      createElement("div", { className: "item-main" }, [
         word.heard
-          ? h("p", {}, [
-              h("span", { className: "heard", textContent: word.heard }),
+          ? createElement("p", {}, [
+              createElement("span", { className: "heard", textContent: word.heard }),
               " → ",
-              h("strong", { textContent: word.term }),
+              createElement("strong", { textContent: word.term }),
             ])
-          : h("p", {}, [h("strong", { textContent: word.term })]),
-        h("p", { className: "hint" }, [
-          h("span", {
+          : createElement("p", {}, [createElement("strong", { textContent: word.term })]),
+        createElement("p", { className: "hint" }, [
+          createElement("span", {
             className: `badge ${word.source}`,
             textContent: SOURCES[word.source] ?? word.source,
           }),
           word.hits > 0 && ` · used ${plural(word.hits, "time")}`,
         ]),
       ]),
-      iconButton("trash", `Delete ${word.term}`, () => void act(() => api.removeWord(word.id))),
+      iconButton(
+        "trash",
+        `Delete ${word.term}`,
+        () => void runDictionaryAction(() => api.removeWord(word.id)),
+      ),
     ]);
   }
 
@@ -167,7 +169,7 @@ export function createDictionaryPage({ api }: Deps): Page {
         ? section(
             "Suggested",
             "Corrections you keep making. Accept one to apply it automatically.",
-            [h("ul", { className: "items" }, suggestions.map(suggestionRow))],
+            [createElement("ul", { className: "items" }, suggestions.map(suggestionRow))],
           )
         : "",
     );
@@ -176,7 +178,7 @@ export function createDictionaryPage({ api }: Deps): Page {
         "Your words",
         "Deleting a learned word also stops Speechify from learning it again.",
         words.length
-          ? [h("ul", { className: "items" }, words.map(wordRow))]
+          ? [createElement("ul", { className: "items" }, words.map(wordRow))]
           : [
               emptyState(
                 "No words yet",
@@ -187,11 +189,11 @@ export function createDictionaryPage({ api }: Deps): Page {
     );
   }
 
-  const el = h("div", { className: "page dictionary" }, [
+  const element = createElement("div", { className: "page dictionary" }, [
     pageHeader("Dictionary", "Names, terms and spellings Speechify should get right."),
     form,
     suggested,
     list,
   ]);
-  return { el, show: refresh };
+  return { element, show: refresh };
 }

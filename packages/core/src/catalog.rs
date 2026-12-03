@@ -1,5 +1,3 @@
-//! The speech models the app can download, pinned by revision and checksum.
-
 use crate::http::Http;
 use crate::settings::DEFAULTS;
 use crate::Result;
@@ -16,15 +14,11 @@ pub struct Model {
     pub url: String,
     pub sha256: String,
     pub bytes: u64,
-    /// One line for the model picker.
     pub notes: String,
-    /// Too slow to enjoy without a graphics card.
     pub wants_gpu: bool,
-    /// Made to recognise speech as it is spoken, for the streaming setup.
     pub streaming: bool,
 }
 
-/// One catalog row: a model in the handy-computer GGUF collection.
 struct Pin {
     id: &'static str,
     name: &'static str,
@@ -90,26 +84,20 @@ pub fn find(id: &str) -> Result<Model> {
         .ok_or_else(|| format!("Unknown speech model \"{id}\""))
 }
 
-/// The model dictation uses.
 pub fn dictation() -> Model {
     find(&DEFAULTS.speech_model).expect("packages/core/defaults.json names a catalog model")
 }
 
-/// The model the nightly review uses.
 pub fn teacher() -> Model {
     find(&DEFAULTS.teacher_speech_model).expect("packages/core/defaults.json names a catalog model")
 }
 
-/// What kind of compute device a model could run on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceClass {
     Cpu,
-    /// A graphics card with its own memory.
     Gpu,
-    /// Graphics built into the processor, sharing system memory.
     IntegratedGpu,
-    /// Anything else (BLAS accelerators and the like).
     Other,
 }
 
@@ -128,18 +116,14 @@ impl DeviceClass {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
     pub name: String,
-    /// The backend: "cpu", "vulkan", "cuda", "metal" and so on.
     pub kind: String,
     pub memory_mb: u64,
     pub class: DeviceClass,
 }
 
-/// What first start chose for this machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Plan {
-    /// Language-model cleanup: only worth its delay on a graphics card.
     pub rewrite: bool,
-    /// One sentence for the user on why these were picked.
     pub reason: String,
 }
 
@@ -213,8 +197,6 @@ fn sha256(file: &Path) -> Result<String> {
     Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Downloads a model into `dir`, resuming a partial download, and verifies it.
-/// `progress` receives (bytes so far, total) and returns false to cancel.
 pub fn download(dir: &Path, model: &Model, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<PathBuf> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let dest = path(dir, model);

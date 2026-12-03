@@ -31,7 +31,6 @@ impl Tracker {
     }
 }
 
-/// A tracker that has seen the keyboard at rest.
 fn fresh(hotkeys: &Hotkeys) -> Tracker {
     let mut tracker = Tracker::new(hotkeys).unwrap();
     assert_eq!(tracker.edges(&keys(&[]), 0), vec![]);
@@ -147,8 +146,6 @@ fn extending_a_shortcut_keeps_the_first_one_down() {
         tracker.edges(&keys(&[]), 400),
         vec![Edge::Up(Bind::PushToTalk), Edge::Up(Bind::HandsFree), Edge::Released]
     );
-    // Extended at once, push-to-talk goes down without settling, then
-    // Command Mode once it has settled.
     assert_eq!(
         tracker.edges(&keys(&[Ctrl, Meta, Space]), 1000),
         vec![Edge::Down(Bind::PushToTalk), Edge::Down(Bind::HandsFree)]
@@ -168,11 +165,9 @@ fn extending_a_shortcut_keeps_the_first_one_down() {
 fn other_apps_shortcuts_do_not_trigger() {
     let mut tracker = fresh(&windows());
     assert_eq!(tracker.edges(&keys(&[Ctrl, Meta, Char('D')]), 0), vec![]);
-    // Letting go of the extra key does not start it either: this press was for something else.
     assert_eq!(tracker.edges(&keys(&[Ctrl, Meta]), 50), vec![]);
     assert_eq!(tracker.edges(&keys(&[Ctrl, Meta]), 1000), vec![]);
     assert_eq!(tracker.edges(&keys(&[]), 1100), vec![Edge::Released]);
-    // A key pressed once dictation is under way does not interrupt it.
     tracker.edges(&keys(&[Ctrl, Meta]), 2000);
     tracker.edges(&keys(&[Ctrl, Meta]), 2000 + SETTLE_MS);
     assert_eq!(
@@ -214,12 +209,10 @@ fn extra_keys_must_belong_to_a_single_extension() {
 #[test]
 fn right_shift_only() {
     let mut tracker = fresh(&right_shift());
-    // Left Shift is for typing.
     assert_eq!(tracker.edges(&keys(&[LeftShift]), 0), vec![]);
     assert!(!tracker.settling());
     assert_eq!(tracker.edges(&keys(&[LeftShift]), 1000), vec![]);
     tracker.edges(&keys(&[]), 1100);
-    // Right Shift held alone dictates.
     tracker.edges(&keys(&[RightShift]), 2000);
     assert_eq!(
         tracker.edges(&keys(&[RightShift]), 2000 + SETTLE_MS),
@@ -229,7 +222,6 @@ fn right_shift_only() {
         tracker.edges(&keys(&[]), 5000),
         vec![Edge::Up(Bind::PushToTalk), Edge::Released]
     );
-    // Both Shift keys together are not the shortcut.
     assert_eq!(tracker.edges(&keys(&[LeftShift, RightShift]), 6000), vec![]);
     assert_eq!(tracker.edges(&keys(&[RightShift]), 7000), vec![]);
     tracker.edges(&keys(&[]), 7100);
@@ -238,16 +230,12 @@ fn right_shift_only() {
 #[test]
 fn typing_with_right_shift_never_dictates() {
     let mut tracker = fresh(&right_shift());
-    // A capital letter: the letter follows within the settling time.
     assert_eq!(tracker.edges(&keys(&[RightShift]), 0), vec![]);
     assert_eq!(tracker.edges(&keys(&[RightShift, Char('A')]), 80), vec![]);
     assert_eq!(tracker.edges(&keys(&[RightShift]), 150), vec![]);
-    // More capitals while Shift stays down.
     assert_eq!(tracker.edges(&keys(&[RightShift]), 600), vec![]);
     assert_eq!(tracker.edges(&keys(&[RightShift, Char('B')]), 700), vec![]);
     assert_eq!(tracker.edges(&keys(&[]), 800), vec![Edge::Released]);
-    // Shift held alone past the settling time is dictation, even if a
-    // letter follows.
     tracker.edges(&keys(&[RightShift]), 1000);
     assert_eq!(
         tracker.edges(&keys(&[RightShift]), 1000 + SETTLE_MS),
@@ -258,7 +246,6 @@ fn typing_with_right_shift_never_dictates() {
         tracker.edges(&keys(&[]), 1300),
         vec![Edge::Up(Bind::PushToTalk), Edge::Released]
     );
-    // Alt+Shift+Z with the right Shift pastes and does not dictate.
     assert_eq!(
         tracker.edges(&keys(&[LeftAlt, RightShift, Char('Z')]), 2000),
         vec![Edge::Down(Bind::PasteLast)]
@@ -283,7 +270,6 @@ fn keys_held_when_shortcuts_change_wait_to_be_let_go() {
     assert_eq!(tracker.edges(&keys(&[]), 1100), vec![Edge::Released]);
     tracker.edges(&keys(&[RightShift]), 2000);
     assert!(tracker.settling());
-    // Recording a shortcut in Settings ends with Right Shift still down.
     assert_eq!(tracker.down(), vec![]);
     tracker.hold_off();
     assert!(!tracker.settling());
@@ -308,7 +294,6 @@ fn a_plain_shortcut_extends_one_side() {
         tracker.edges(&keys(&[RightShift, Space]), 50),
         vec![Edge::Down(Bind::PushToTalk), Edge::Down(Bind::HandsFree)]
     );
-    // Letting go of Shift first is the end of the press, not typing.
     assert_eq!(
         tracker.edges(&keys(&[Space]), 150),
         vec![Edge::Up(Bind::PushToTalk), Edge::Up(Bind::HandsFree)]
@@ -360,7 +345,7 @@ fn parses_a_double_tap() {
         Shortcut::parse("Z x2").unwrap_err(),
         "A shortcut needs Ctrl, Alt, Shift or the Windows/Command key"
     );
-    assert!(Bind::HandsFree.unsure(&double_right_shift()));
+    assert!(Bind::HandsFree.is_modifier_only(&double_right_shift()));
 }
 
 #[test]
@@ -492,12 +477,12 @@ fn holding_off_forgets_a_first_tap() {
 }
 
 #[test]
-fn unsure_means_modifiers_only() {
+fn modifier_only_detection_uses_the_configured_chord() {
     let hotkeys = right_shift();
-    assert!(Bind::PushToTalk.unsure(&hotkeys));
-    assert!(Bind::Command.unsure(&hotkeys));
-    assert!(!Bind::HandsFree.unsure(&hotkeys));
-    assert!(!Bind::PasteLast.unsure(&hotkeys));
-    assert!(!Bind::Cancel.unsure(&hotkeys));
-    assert!(!Bind::CopyLast.unsure(&hotkeys));
+    assert!(Bind::PushToTalk.is_modifier_only(&hotkeys));
+    assert!(Bind::Command.is_modifier_only(&hotkeys));
+    assert!(!Bind::HandsFree.is_modifier_only(&hotkeys));
+    assert!(!Bind::PasteLast.is_modifier_only(&hotkeys));
+    assert!(!Bind::Cancel.is_modifier_only(&hotkeys));
+    assert!(!Bind::CopyLast.is_modifier_only(&hotkeys));
 }

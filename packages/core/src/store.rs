@@ -1,5 +1,3 @@
-//! Everything the app remembers, in one SQLite file.
-
 use crate::context::{Category, Rule};
 use crate::format::Replacement;
 use crate::settings::{Retention, Settings};
@@ -57,9 +55,7 @@ CREATE TABLE IF NOT EXISTS examples (
 /// Wall-clock time supplied by the shell so the core stays deterministic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Clock {
-    /// Seconds since the Unix epoch.
     pub now: i64,
-    /// Local offset from UTC in minutes (India is 330).
     pub offset_min: i32,
 }
 
@@ -68,7 +64,6 @@ pub struct Clock {
 pub enum Outcome {
     #[default]
     Pasted,
-    /// No text field was focused; the text was offered for copying.
     Copied,
     Cancelled,
     Failed,
@@ -115,13 +110,9 @@ pub struct Dictation {
     pub title: String,
     pub category: Category,
     pub command: bool,
-    /// Length of the recording.
     pub duration_ms: u32,
-    /// Time actually spent speaking.
     pub speech_ms: u32,
-    /// What the recogniser heard.
     pub raw: String,
-    /// What was pasted.
     pub text: String,
     pub words: u32,
     pub rewritten: bool,
@@ -132,17 +123,13 @@ pub struct Dictation {
     pub total_ms: u32,
     pub outcome: Outcome,
     pub fixes: u32,
-    /// File name of the recording inside the audio folder; empty if not kept.
     pub audio: String,
-    /// The user's corrected version, if they fixed it in History.
     pub edited: Option<String>,
     pub teacher_raw: Option<String>,
     pub teacher_text: Option<String>,
     pub teacher_wer: Option<f64>,
     pub reviewed_at: Option<i64>,
     pub flagged: bool,
-    /// Each recognised word with how sure the recogniser was, 0 to 1.
-    /// Empty when the recogniser does not report it.
     pub heard: Vec<crate::asr::Heard>,
     pub trace: Vec<crate::trace::Span>,
 }
@@ -228,9 +215,7 @@ fn read_dictation(row: &Row) -> rusqlite::Result<Dictation> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Word {
     pub id: i64,
-    /// What the recogniser writes instead; empty for a plain vocabulary word.
     pub heard: String,
-    /// The correct spelling.
     pub term: String,
     /// "manual", "edit" (learned from a correction) or "teacher".
     pub source: String,
@@ -261,7 +246,6 @@ pub struct Suggestion {
     pub count: u32,
 }
 
-/// The replacements the formatter applies, with where each came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rules {
     pub replacements: Vec<Replacement>,
@@ -317,8 +301,6 @@ impl Store {
         Ok(Store { conn })
     }
 
-    // ---- key/value and settings ----
-
     pub fn get(&self, key: &str) -> Option<String> {
         self.conn
             .query_row("SELECT value FROM kv WHERE key = ?1", [key], |row| row.get(0))
@@ -359,14 +341,12 @@ impl Store {
         self.set("rules", &serde_json::to_string(rules).map_err(err)?)
     }
 
-    // ---- dictations ----
-
-    pub fn add_dictation(&self, d: &Dictation) -> Result<i64> {
+    pub fn add_dictation(&self, dictation: &Dictation) -> Result<i64> {
         self.conn
             .execute(
                 "INSERT INTO dictations (created_at, offset_min, app, process, title, category, command, duration_ms, speech_ms, raw, text, words, rewritten, speech_model, rewrite_model, asr_ms, rewrite_ms, total_ms, outcome, fixes, audio, heard, trace)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
-                params![d.created_at, d.offset_min, d.app, d.process, d.title, category_name(d.category), d.command, d.duration_ms, d.speech_ms, d.raw, d.text, d.words, d.rewritten, d.speech_model, d.rewrite_model, d.asr_ms, d.rewrite_ms, d.total_ms, d.outcome.name(), d.fixes, d.audio, serde_json::to_string(&d.heard).map_err(err)?, serde_json::to_string(&d.trace).map_err(err)?],
+                params![dictation.created_at, dictation.offset_min, dictation.app, dictation.process, dictation.title, category_name(dictation.category), dictation.command, dictation.duration_ms, dictation.speech_ms, dictation.raw, dictation.text, dictation.words, dictation.rewritten, dictation.speech_model, dictation.rewrite_model, dictation.asr_ms, dictation.rewrite_ms, dictation.total_ms, dictation.outcome.name(), dictation.fixes, dictation.audio, serde_json::to_string(&dictation.heard).map_err(err)?, serde_json::to_string(&dictation.trace).map_err(err)?],
             )
             .map_err(err)?;
         Ok(self.conn.last_insert_rowid())
@@ -403,14 +383,12 @@ impl Store {
             .ok_or_else(|| "That dictation no longer exists".to_string())
     }
 
-    /// The most recent dictation that produced text, for "paste last".
     pub fn last(&self) -> Option<Dictation> {
         self.select("WHERE text != '' ORDER BY id DESC LIMIT 1", params![])
             .ok()?
             .pop()
     }
 
-    /// Every dictation, oldest first, for insights.
     pub fn all(&self) -> Result<Vec<Dictation>> {
         self.select("ORDER BY id", params![])
     }
@@ -527,7 +505,6 @@ impl Store {
         rows.collect::<rusqlite::Result<_>>().map_err(err)
     }
 
-    /// The dictations the retention setting says should be gone by now.
     pub fn expired(&self, retention: Retention, clock: Clock) -> Result<Vec<i64>> {
         let cutoff = match retention {
             Retention::Keep => return Ok(vec![]),
@@ -537,8 +514,6 @@ impl Store {
         let old = self.select("WHERE created_at < ?1", params![cutoff])?;
         Ok(old.iter().map(|d| d.id).collect())
     }
-
-    // ---- dictionary ----
 
     pub fn dictionary(&self) -> Result<Vec<Word>> {
         let mut statement = self
@@ -632,7 +607,6 @@ impl Store {
         Ok(())
     }
 
-    /// Terms given to the recogniser and the language model as known spellings.
     pub fn vocabulary(&self) -> Vec<String> {
         let mut terms: Vec<String> = Vec::new();
         for word in self.dictionary().unwrap_or_default() {
@@ -642,8 +616,6 @@ impl Store {
         }
         terms
     }
-
-    // ---- snippets ----
 
     pub fn snippets(&self) -> Result<Vec<Snippet>> {
         let mut statement = self
@@ -663,7 +635,6 @@ impl Store {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
     }
 
-    /// Creates a snippet, or updates the one with `id`.
     pub fn save_snippet(&self, id: Option<i64>, trigger: &str, expansion: &str) -> Result<i64> {
         let trigger = trigger.trim();
         if trigger.is_empty() || expansion.trim().is_empty() {
@@ -716,9 +687,6 @@ impl Store {
         Ok(())
     }
 
-    // ---- formatter rules ----
-
-    /// Dictionary entries and snippets as replacements for the formatter.
     pub fn replacement_rules(&self) -> Rules {
         let mut rules = Rules {
             replacements: vec![],
@@ -740,12 +708,10 @@ impl Store {
         rules
     }
 
-    /// Counts a use of each rule that fired (indexes into `rules.replacements`).
     pub fn record_hits(&self, rules: &Rules, fired: &[usize]) -> Result<()> {
         self.record_origin_hits(&rules.origins_of(fired))
     }
 
-    /// Counts a use of each dictionary entry or snippet, by its row.
     pub fn record_origin_hits(&self, origins: &[(bool, i64)]) -> Result<()> {
         for (snippet, id) in origins {
             let table = if *snippet { "snippets" } else { "dictionary" };
@@ -755,8 +721,6 @@ impl Store {
         }
         Ok(())
     }
-
-    // ---- notes ----
 
     pub fn notes(&self) -> Result<Vec<Note>> {
         let mut statement = self
@@ -806,8 +770,6 @@ impl Store {
         Ok(())
     }
 
-    // ---- learning ----
-
     /// Counts one more sighting of a correction and returns the new total.
     /// Already-known and forgotten corrections return 0.
     pub fn suggest(&self, heard: &str, term: &str, weight: u32) -> Result<u32> {
@@ -836,7 +798,6 @@ impl Store {
             .map(|count| count.unwrap_or(0))
     }
 
-    /// Moves a counted correction into the dictionary.
     pub fn accept(&self, heard: &str, term: &str, source: &str, clock: Clock) -> Result<()> {
         let heard = heard.trim().to_lowercase();
         self.add_word(&heard, term, source, clock)?;
@@ -845,7 +806,6 @@ impl Store {
         Ok(())
     }
 
-    /// Corrections seen but not yet accepted, most frequent first.
     pub fn suggestions(&self) -> Result<Vec<Suggestion>> {
         let mut statement = self
             .conn
@@ -895,7 +855,6 @@ impl Store {
         Ok(())
     }
 
-    /// Dictations with a recording that the teacher has not reviewed yet.
     pub fn pending_review(&self, limit: usize) -> Result<Vec<Dictation>> {
         self.select(
             "WHERE reviewed_at IS NULL AND audio != '' AND outcome IN ('pasted', 'copied') ORDER BY id LIMIT ?1",
@@ -903,14 +862,20 @@ impl Store {
         )
     }
 
-    pub fn save_review(&self, id: i64, teacher_raw: &str, teacher_text: &str, wer: f64, clock: Clock) -> Result<()> {
+    pub fn save_review(
+        &self,
+        id: i64,
+        teacher_raw: &str,
+        teacher_text: &str,
+        word_error_rate: f64,
+        clock: Clock,
+    ) -> Result<()> {
         self.conn
-            .execute("UPDATE dictations SET teacher_raw = ?2, teacher_text = ?3, teacher_wer = ?4, reviewed_at = ?5 WHERE id = ?1", params![id, teacher_raw, teacher_text, wer, clock.now])
+            .execute("UPDATE dictations SET teacher_raw = ?2, teacher_text = ?3, teacher_wer = ?4, reviewed_at = ?5 WHERE id = ?1", params![id, teacher_raw, teacher_text, word_error_rate, clock.now])
             .map_err(err)?;
         Ok(())
     }
 
-    /// Marks a dictation reviewed without a result (its recording is unreadable).
     pub fn skip_review(&self, id: i64, clock: Clock) -> Result<()> {
         self.conn
             .execute(

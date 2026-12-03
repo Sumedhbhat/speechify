@@ -10,9 +10,7 @@ fn quiet_recordings_are_raised_and_silence_is_refused() {
     assert!((0.24..=0.26).contains(&peak), "{peak}");
     let loud = tone(500, 0.6);
     assert_eq!(normalize(&loud).unwrap(), loud);
-    // At most 50 dB of gain.
     assert!((normalize(&[0.0002; 1000]).unwrap()[0] - 0.0632).abs() < 1e-3);
-    // One loud click neither stops a soft voice being raised nor overflows.
     let mut clicked = tone(1000, 0.01);
     clicked[100] = 0.9;
     let raised = normalize(&clicked).unwrap();
@@ -37,7 +35,6 @@ fn trims_to_detected_speech_with_room_around_it() {
     );
     let past = trim_to(&samples, std::slice::from_ref(&(40_000..41_000)), None);
     assert_eq!((past.samples.len(), past.speech_ms), (0, 62));
-    // The loudness span widens the cut on either side, never narrows it.
     let soft_edges = trim_to(&samples, std::slice::from_ref(&(16_000..20_000)), Some(2000..30_000));
     assert_eq!(
         (soft_edges.samples[0], soft_edges.samples.len(), soft_edges.speech_ms),
@@ -90,7 +87,6 @@ fn resampling_in_parts_matches_resampling_the_whole() {
             assert_eq!(out, whole(&signal, rate), "{rate} Hz in parts of {part}");
         }
     }
-    // Nothing in, nothing out; a second finish adds nothing.
     let mut idle = Resampler::new(48_000);
     assert!(idle.push(&[]).is_empty() && idle.finish().is_empty());
     let mut done = Resampler::new(RATE);
@@ -117,7 +113,6 @@ fn trims_to_the_spoken_part() {
     let trimmed = trim(&clip);
     assert_eq!(trimmed.speech_ms, 1000);
     assert_eq!(trimmed.samples.len(), 16_000 + 10 * FRAME + 14 * FRAME);
-    // Speech running to the very end is not cut short.
     let abrupt = trim(&tone(400, 0.3));
     assert_eq!(abrupt.samples.len(), 6400);
     assert_eq!(abrupt.span, 0..6400);

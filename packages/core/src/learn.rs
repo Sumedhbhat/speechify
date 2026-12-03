@@ -1,8 +1,5 @@
-//! Finds corrections worth remembering in the difference between what was
-//! written and what it should have been.
-
 use crate::asr::Heard;
-use crate::diff::{align, normalize, words, Op};
+use crate::diff::{align, normalize, words, AlignmentOperation};
 use crate::format::Replacement;
 
 /// Below this the recogniser was close to guessing between words, as in
@@ -37,18 +34,18 @@ fn strip(word: &str) -> &str {
 /// Corrections found by comparing `before` with the corrected `after`.
 /// Only small swaps count: a rewritten sentence teaches nothing about spelling.
 pub fn corrections(before: &str, after: &str) -> Vec<Replacement> {
-    let ops = align(before, after);
+    let operations = align(before, after);
     let total = words(before).len().max(1);
-    let changed: usize = ops
+    let changed: usize = operations
         .iter()
-        .map(|op| if let Op::Change(left, _) = op { left.len().max(1) } else { 0 })
+        .map(|operation| if let AlignmentOperation::Change(left, _) = operation { left.len().max(1) } else { 0 })
         .sum();
     if changed * 2 > total && total > 3 {
         return vec![];
     }
     let mut found: Vec<Replacement> = Vec::new();
-    for op in &ops {
-        let Op::Change(left, right) = op else {
+    for operation in &operations {
+        let AlignmentOperation::Change(left, right) = operation else {
             continue;
         };
         if left.is_empty() || right.is_empty() || left.len() > 3 || right.len() > 3 {
@@ -74,8 +71,8 @@ pub fn corrections(before: &str, after: &str) -> Vec<Replacement> {
         found.push(Replacement { from, to });
     }
     // Capitalisation fixes ("github" → "GitHub") align as equal words.
-    for op in &ops {
-        let Op::Same(left, right) = op else { continue };
+    for operation in &operations {
+        let AlignmentOperation::Same(left, right) = operation else { continue };
         let (left, right) = (strip(left), strip(right));
         let cased = right.chars().skip(1).any(char::is_uppercase);
         if left != right && cased && learnable(right) && !found.iter().any(|known| known.from == left.to_lowercase()) {
@@ -88,8 +85,6 @@ pub fn corrections(before: &str, after: &str) -> Vec<Replacement> {
     found
 }
 
-/// Names and terms in a text that a recogniser is likely to get wrong:
-/// mixed-case or capitalised mid-sentence words that are not everyday English.
 pub fn notable_terms(text: &str) -> Vec<String> {
     let mut terms: Vec<String> = Vec::new();
     let mut sentence_start = true;
@@ -140,7 +135,6 @@ fn sound(text: &str) -> Vec<char> {
     key
 }
 
-/// Levenshtein distance between two sequences.
 fn distance(a: &[char], b: &[char]) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, left) in a.iter().enumerate() {
@@ -157,8 +151,6 @@ fn distance(a: &[char], b: &[char]) -> usize {
     row[b.len()]
 }
 
-/// Whether `to` sounds like `from`: a fix of what the recogniser heard,
-/// rather than a change of what the user meant.
 pub fn sounds_alike(from: &str, to: &str) -> bool {
     let (a, b) = (sound(from), sound(to));
     !a.is_empty() && distance(&a, &b) * 5 <= a.len().max(b.len()) * 2
@@ -190,7 +182,6 @@ fn states_a_fact(phrase: &str) -> bool {
         .any(|word| FACTS.contains(&format!(" {word} ")) || crate::format::is_number_word(&word))
 }
 
-/// Plain letters only: the sound comparison can judge it.
 fn comparable(phrase: &str) -> bool {
     phrase
         .chars()
@@ -213,7 +204,6 @@ fn name_like(from: &str, to: &str, written: &str) -> bool {
     mixed || later || (parts.first().is_some_and(|word| capital(word)) && mid_sentence)
 }
 
-/// How much a correction proves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Evidence {
     /// A name or term that sounds like what was heard, and the recogniser
@@ -230,8 +220,6 @@ pub enum Evidence {
     None,
 }
 
-/// Judges a correction of `written` (the text the user corrected), using the
-/// recogniser's per-word confidence `heard` for that dictation (maybe empty).
 pub fn evidence(correction: &Replacement, written: &str, heard: &[Heard]) -> Evidence {
     let (from, to) = (&correction.from, &correction.to);
     if states_a_fact(from) || states_a_fact(to) {

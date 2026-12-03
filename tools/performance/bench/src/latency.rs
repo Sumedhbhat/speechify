@@ -42,23 +42,23 @@ fn cuts() -> Cuts {
 /// Recordings of about `seconds` each, from consecutive clips with a short
 /// breath between them, and the reference text of each.
 fn recordings(clips: &[Clip], seconds: f64, gap_ms: usize, limit: usize) -> Result<Vec<(String, Vec<f32>, String)>> {
-    let mut out = Vec::new();
-    let (mut ids, mut pcm, mut text) = (Vec::new(), Vec::new(), Vec::new());
+    let mut recordings = Vec::new();
+    let (mut ids, mut joined_samples, mut text) = (Vec::new(), Vec::new(), Vec::new());
     for clip in clips {
-        pcm.extend(samples(&clip.audio)?);
-        pcm.extend(std::iter::repeat_n(0.0, gap_ms * 16));
+        joined_samples.extend(samples(&clip.audio)?);
+        joined_samples.extend(std::iter::repeat_n(0.0, gap_ms * 16));
         ids.push(clip.id.clone());
         text.push(clip.reference.clone());
-        if pcm.len() as f64 >= seconds * 16_000.0 {
-            out.push((ids.join("+"), std::mem::take(&mut pcm), text.join(" ")));
+        if joined_samples.len() as f64 >= seconds * 16_000.0 {
+            recordings.push((ids.join("+"), std::mem::take(&mut joined_samples), text.join(" ")));
             ids.clear();
             text.clear();
-            if out.len() == limit {
+            if recordings.len() == limit {
                 break;
             }
         }
     }
-    Ok(out)
+    Ok(recordings)
 }
 
 fn request(audio: &[f32]) -> Request<'_> {
@@ -71,7 +71,7 @@ fn request(audio: &[f32]) -> Request<'_> {
     }
 }
 
-fn raw_of(outcome: Outcome) -> String {
+fn raw_transcript(outcome: Outcome) -> String {
     match outcome {
         Outcome::Text { record, .. } => record.raw,
         _ => String::new(),
@@ -91,7 +91,6 @@ fn check_resumable(rows: &[Value], setup: &Value) -> Result<()> {
     }
 }
 
-/// The output's folder, made before any time is spent measuring.
 fn prepare(output: &Path) -> Result<Vec<Value>> {
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -117,8 +116,8 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
     let device = std::env::var("LIVE_DEVICE").unwrap_or_else(|_| "cpu".into());
     let detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), &device)?;
     let mut engine = Engine::open(runtime, &path, &device)?.with_detector(detector);
-    let mut s = settings();
-    s.speech.device = device.clone();
+    let mut settings_for_run = settings();
+    settings_for_run.speech.device = device.clone();
     let store = Store::memory();
     let gap = env_ms("LIVE_GAP_MS", 350);
     let setup =
@@ -127,8 +126,8 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
     check_resumable(&rows, &setup)?;
     // One warm-up, so the first measured run does not pay for it.
     let warm = samples(&clips[0].audio)?;
-    pipeline::run(&request(&warm), &s, &store, &mut engine, None)?;
-    for (id, pcm, reference) in recordings(&clips, seconds, gap, limit)? {
+    pipeline::run(&request(&warm), &settings_for_run, &store, &mut engine, None)?;
+    for (id, samples, reference) in recordings(&clips, seconds, gap, limit)? {
         for mode in modes {
             if rows
                 .iter()
@@ -136,7 +135,7 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
             {
                 continue;
             }
-            let duration = Duration::from_secs_f64(pcm.len() as f64 / 16_000.0);
+            let duration = Duration::from_secs_f64(samples.len() as f64 / 16_000.0);
             let mut live = Live::new(cuts());
             let mut busy = Duration::ZERO;
             let mut advance_errors = 0;
@@ -151,10 +150,13 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
                     previous: "",
                 };
                 let mut available = 0;
-                while available < pcm.len() {
-                    available = (available + 1600).min(pcm.len());
+                while available < samples.len() {
+                    available = (available + 1600).min(samples.len());
                     let begun = Instant::now();
-                    if live.advance(&pcm[live.done()..available], &mut engine, &hint).is_err() {
+                    if live
+                        .advance(&samples[live.consumed_samples()..available], &mut engine, &hint)
+                        .is_err()
+                    {
                         advance_errors += 1;
                     }
                     busy += begun.elapsed();
@@ -167,12 +169,15 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
                     previous: "",
                 };
                 loop {
-                    let available = ((started.elapsed().as_secs_f64() * 16_000.0) as usize).min(pcm.len());
-                    if available == pcm.len() {
+                    let available = ((started.elapsed().as_secs_f64() * 16_000.0) as usize).min(samples.len());
+                    if available == samples.len() {
                         break;
                     }
                     let begun = Instant::now();
-                    if live.advance(&pcm[live.done()..available], &mut engine, &hint).is_err() {
+                    if live
+                        .advance(&samples[live.consumed_samples()..available], &mut engine, &hint)
+                        .is_err()
+                    {
                         advance_errors += 1;
                     }
                     busy += begun.elapsed();
@@ -181,12 +186,12 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
             } else if mode == "whole" {
                 std::thread::sleep(duration);
             }
-            let left_ms = (pcm.len() - live.done()) as f64 / 16.0;
+            let left_ms = (samples.len() - live.consumed_samples()) as f64 / 16.0;
             let finish_started = Instant::now();
             let outcome = pipeline::run_live(
-                &request(&pcm),
+                &request(&samples),
                 &mut pipeline::Draft::new(live),
-                &s,
+                &settings_for_run,
                 &store,
                 &mut engine,
                 None,
@@ -198,19 +203,19 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
             } else {
                 Instant::now().saturating_duration_since(ends).as_secs_f64() * 1000.0
             };
-            let raw = raw_of(outcome);
-            let wer = diff::wer(&reference, &raw);
+            let raw = raw_transcript(outcome);
+            let word_error_rate = diff::word_error_rate(&reference, &raw);
             eprintln!(
                 "{model} {mode} {:.0}s: wait {wait_ms:.0} ms, WER {:.1}%, left {left_ms:.0} ms, busy {:.0}%",
                 duration.as_secs_f64(),
-                wer * 100.0,
+                word_error_rate * 100.0,
                 busy.as_secs_f64() * 100.0 / duration.as_secs_f64()
             );
             rows.push(json!({
                 "id": id, "mode": mode, "model": model, "device": engine.device(),
                 "audio_s": duration.as_secs_f64(), "wait_ms": wait_ms, "left_ms": left_ms,
                 "busy_ms": busy.as_secs_f64() * 1000.0, "advance_errors": advance_errors,
-                "wer": wer, "reference": reference, "raw": raw,
+                "wer": word_error_rate, "reference": reference, "raw": raw,
                 "setup": setup,
             }));
             save(output, &rows)?;
@@ -219,8 +224,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
     Ok(())
 }
 
-/// Cleanup in blocks while speaking against cleanup of the whole at the end,
-/// on the same recognised words, with a real language model.
 pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usize) -> Result<()> {
     let clips: Vec<Clip> = read(manifest)?;
     let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").map_err(|e| e.to_string())?;
@@ -232,9 +235,9 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
     let llm_model = std::env::var("LIVE_LLM_MODEL").unwrap_or_else(|_| "gemma3:1b".into());
     let chat = Chat::new(&url, "", &llm_model, Duration::from_secs(600));
     let inline = Inline(&chat);
-    let mut s = settings();
-    s.rewrite.enabled = true;
-    s.rewrite.model = llm_model.clone();
+    let mut settings_for_run = settings();
+    settings_for_run.rewrite.enabled = true;
+    settings_for_run.rewrite.model = llm_model.clone();
     let store = Store::memory();
     let gap = env_ms("LIVE_GAP_MS", 350);
     let setup =
@@ -247,7 +250,7 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
         vocabulary: &hint_vocabulary,
         previous: "",
     };
-    for (id, pcm, reference) in recordings(&clips, seconds, gap, limit)? {
+    for (id, samples, reference) in recordings(&clips, seconds, gap, limit)? {
         if rows.iter().any(|r| r["id"] == id.as_str()) {
             continue;
         }
@@ -255,7 +258,7 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
         let to = Destination {
             target: &target,
             category: Category::Work,
-            settings: &s,
+            settings: &settings_for_run,
             store: &store,
             rewriter: Some(&inline as &dyn Rewriter),
         };
@@ -263,11 +266,11 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
         let mut available = 0;
         let mut early_ms = 0.0;
         let mut blocks = 0;
-        while available < pcm.len() {
-            available = (available + 1600).min(pcm.len());
+        while available < samples.len() {
+            available = (available + 1600).min(samples.len());
             if let Ok(true) = draft
                 .live
-                .advance(&pcm[draft.live.done()..available], &mut engine, &hint)
+                .advance(&samples[draft.live.consumed_samples()..available], &mut engine, &hint)
             {
                 let begun = Instant::now();
                 // A fresh breaker each time: this measures every block, not the breaker.
@@ -278,9 +281,9 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
             }
         }
         let outcome = pipeline::run_live(
-            &request(&pcm),
+            &request(&samples),
             &mut draft,
-            &s,
+            &settings_for_run,
             &store,
             &mut engine,
             Some(&inline),
@@ -292,7 +295,7 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
             &record.raw,
             &target,
             Category::Work,
-            &s,
+            &settings_for_run,
             &store,
             Some(&chat),
             (&mut RewriteCircuit::default(), 0),
@@ -302,8 +305,8 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
         eprintln!(
             "{id}: blocks {blocks} early {early_ms:.0} ms, last block {} ms vs whole {whole_ms:.0} ms; WER blocks {:.1}% whole {:.1}%",
             record.rewrite_ms,
-            diff::wer(&reference, &record.text) * 100.0,
-            diff::wer(&reference, &whole.text) * 100.0
+            diff::word_error_rate(&reference, &record.text) * 100.0,
+            diff::word_error_rate(&reference, &whole.text) * 100.0
         );
         rows.push(json!({
             "id": id, "reference": reference, "raw": record.raw,

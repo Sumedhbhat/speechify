@@ -156,7 +156,7 @@ fn transcription(runtime: &Path, model: &Path) -> Result<Value> {
         "runs_ms": runs,
         "audio_s": audio_s,
         "realtime": audio_s * 1000.0 / time_ms,
-        "wer": diff::wer(JFK, &text),
+        "wer": diff::word_error_rate(JFK, &text),
         "text": text,
     }))
 }
@@ -366,8 +366,8 @@ fn language_model(scenarios: &[Scenario], url: &str, model: &str) -> (Value, Vec
 }
 
 fn run() -> Result<()> {
-    let args: Vec<String> = env::args().collect();
-    let (Some(cases), Some(output)) = (args.get(1), args.get(2)) else {
+    let arguments: Vec<String> = env::args().collect();
+    let (Some(cases), Some(output)) = (arguments.get(1), arguments.get(2)) else {
         return Err("Usage: perf SCENARIOS OUTPUT".into());
     };
     let scenarios: Vec<Scenario> =

@@ -21,9 +21,6 @@ pub fn answer_probe(args: &[String]) -> bool {
     true
 }
 
-/// Lists compute devices in a child process (`speechify --probe-devices`),
-/// so a GPU driver that crashes while registering cannot crash the app. A
-/// probe that fails or hangs reports no devices, which picks the CPU models.
 fn probe_devices(runtime_dir: &Path) -> Vec<Device> {
     use std::io::Read;
     use std::process::{Command, Stdio};
@@ -48,15 +45,13 @@ fn probe_devices(runtime_dir: &Path) -> Vec<Device> {
             }
         }
     }
-    let mut out = String::new();
+    let mut probe_output = String::new();
     if let Some(mut stdout) = child.stdout.take() {
-        let _ = stdout.read_to_string(&mut out);
+        let _ = stdout.read_to_string(&mut probe_output);
     }
-    serde_json::from_str(out.trim()).unwrap_or_default()
+    serde_json::from_str(probe_output.trim()).unwrap_or_default()
 }
 
-/// Where the bundled speech runtime lives. `SPEECHIFY_NATIVE_DIR` overrides
-/// it when running from source.
 pub fn runtime_dir(app: &AppHandle) -> PathBuf {
     // Only builds from source honour the override; an installed app always
     // loads the runtime it shipped with.

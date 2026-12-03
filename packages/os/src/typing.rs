@@ -1,5 +1,3 @@
-//! Typing text into other applications through the clipboard.
-
 use arboard::Clipboard;
 use enigo::{Direction, Enigo, Key, Keyboard as _, Settings};
 use std::sync::Mutex;
@@ -7,11 +5,8 @@ use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteKeys {
-    /// Ctrl+V, or Cmd+V on a Mac.
     Standard,
-    /// Ctrl+Shift+V.
     WithShift,
-    /// Shift+Insert.
     ShiftInsert,
 }
 
@@ -62,14 +57,19 @@ impl ClipboardState {
 
     fn begin(&mut self, text: &str) -> Result<u64, arboard::Error> {
         let current = self.text()?;
-        let previous = previous_text(self.pending.as_ref(), self.generation, current, clipboard_stamp());
+        let previous = previous_text(
+            self.pending.as_ref(),
+            self.generation,
+            current,
+            clipboard_sequence_number(),
+        );
         set_transient(self.clipboard(), text)?;
         self.generation = self.generation.wrapping_add(1);
         self.pending = Some(Pending {
             generation: self.generation,
             text: text.into(),
             previous,
-            stamp: clipboard_stamp(),
+            stamp: clipboard_sequence_number(),
         });
         Ok(self.generation)
     }
@@ -84,7 +84,12 @@ impl ClipboardState {
         }
         let current = self.text()?;
         let pending = self.pending.take().expect("checked above");
-        if restore_matches(&pending, self.generation, current.as_deref(), clipboard_stamp()) {
+        if restore_matches(
+            &pending,
+            self.generation,
+            current.as_deref(),
+            clipboard_sequence_number(),
+        ) {
             // A text-only adapter cannot reconstruct images or other formats.
             // Leave the dictated text rather than clearing unknown contents.
             if let Some(previous) = pending.previous {
@@ -94,7 +99,7 @@ impl ClipboardState {
                     // Set::new. Recheck under that OS lock so another app
                     // cannot copy between this check and the restore write.
                     let writer = self.clipboard().set();
-                    if clipboard_stamp() == Some(stamp) {
+                    if clipboard_sequence_number() == Some(stamp) {
                         writer.text(previous)?;
                     }
                 }
@@ -123,7 +128,7 @@ fn restore_matches(pending: &Pending, generation: u64, current: Option<&str>, st
 }
 
 #[cfg(windows)]
-fn clipboard_stamp() -> Option<u32> {
+fn clipboard_sequence_number() -> Option<u32> {
     #[link(name = "user32")]
     extern "system" {
         fn GetClipboardSequenceNumber() -> u32;
@@ -133,7 +138,7 @@ fn clipboard_stamp() -> Option<u32> {
 }
 
 #[cfg(not(windows))]
-fn clipboard_stamp() -> Option<u32> {
+fn clipboard_sequence_number() -> Option<u32> {
     None
 }
 
@@ -272,7 +277,12 @@ pub fn paste(text: &str, keys: PasteKeys, restore_ms: u64) -> Result<(), String>
             let current = state.text()?;
             Ok(state.pending.as_ref().is_some_and(|pending| {
                 pending.generation == generation
-                    && restore_matches(pending, state.generation, current.as_deref(), clipboard_stamp())
+                    && restore_matches(
+                        pending,
+                        state.generation,
+                        current.as_deref(),
+                        clipboard_sequence_number(),
+                    )
             }))
         })?;
         if !still_ours {
@@ -335,7 +345,7 @@ pub fn selection() -> String {
                 // those exact contents are still current.
                 if let Some(pending) = &mut state.pending {
                     pending.text = current.clone().unwrap_or_default();
-                    pending.stamp = clipboard_stamp();
+                    pending.stamp = clipboard_sequence_number();
                 }
                 return Ok(current);
             }

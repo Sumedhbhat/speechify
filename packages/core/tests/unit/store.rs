@@ -229,7 +229,6 @@ fn dictionary_words_corrections_and_forgetting() {
     );
     assert_eq!(store.vocabulary(), vec!["kubectl", "Kubernetes", "Sumedh Bhat"]);
 
-    // A deleted learned word is never learned again, but can be added by hand.
     store.remove_word(words[0].id).unwrap();
     store.remove_word(9999).unwrap();
     assert!(store.is_forgotten("Cube Control", "kubectl"));
@@ -352,7 +351,6 @@ fn suggestions_accumulate_then_resolve() {
     store.resolve_suggestion(999, true, "teacher", NOW).unwrap();
     assert!(store.suggestions().unwrap().is_empty());
     assert_eq!(store.dictionary().unwrap()[0].source, "teacher");
-    // Known and rejected corrections stop counting.
     assert_eq!(store.suggest("sumit", "Sumedh", 1).unwrap(), 0);
     assert_eq!(store.suggest("bat", "Bhat", 1).unwrap(), 0);
 }

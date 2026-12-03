@@ -30,7 +30,6 @@ if [ -n "${MACOS_CERTIFICATE_P12:-}" ]; then
   work="$(mktemp -d)"
   keychain="$work/signing.keychain-db"
   keychain_password="$(openssl rand -hex 16)"
-  # The search list as it was, one path per entry (paths can hold spaces).
   searched=()
   while IFS= read -r line; do
     line="${line#"${line%%[![:space:]]*}"}"

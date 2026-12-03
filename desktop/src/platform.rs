@@ -1,5 +1,3 @@
-//! `Platform` for a real desktop: the OS adapters behind the controller's trait.
-
 use crate::{diagnostics, shell};
 use speechify_application::app::{Bar, Focus, Platform};
 use speechify_core::audio::{self, Chime};
@@ -18,7 +16,6 @@ pub struct Desktop {
     pub app: AppHandle,
     pub audio_dir: PathBuf,
     recorder: Option<Recorder>,
-    /// The recording so far at 16 kHz, and the converter that feeds it.
     converted: Vec<f32>,
     resampler: audio::Resampler,
     started: Instant,
@@ -26,7 +23,6 @@ pub struct Desktop {
     quitting: Arc<AtomicBool>,
 }
 
-/// The wall clock with the local UTC offset.
 pub fn clock() -> Clock {
     let now = chrono::Local::now();
     Clock {
@@ -68,14 +64,13 @@ impl Platform for Desktop {
         }
         let app = self.app.clone();
         let mut last = Instant::now();
-        // The bar's waveform: one loudness value about twenty times a second.
         let on_chunk = Box::new(move |chunk: &[f32]| {
             if last.elapsed() >= Duration::from_millis(45) {
                 last = Instant::now();
                 let _ = app.emit_to("bar", "level", audio::level(chunk));
             }
         });
-        let recorder = diagnostics::attempt("capture.start", || Recorder::start(microphone, on_chunk))?;
+        let recorder = diagnostics::trace_result("capture.start", || Recorder::start(microphone, on_chunk))?;
         self.converted = Vec::new();
         self.resampler = audio::Resampler::new(recorder.rate());
         self.recorder = Some(recorder);
@@ -83,7 +78,9 @@ impl Platform for Desktop {
     }
 
     fn stop_capture(&mut self) -> Vec<f32> {
-        if let Some((rest, _)) = diagnostics::scope("capture.stop", || self.recorder.take().map(Recorder::stop)) {
+        if let Some((rest, _)) =
+            diagnostics::trace_duration("capture.stop", || self.recorder.take().map(Recorder::stop))
+        {
             let tail = self.resampler.push(&rest);
             self.converted.extend(tail);
             self.converted.extend(self.resampler.finish());
@@ -100,7 +97,7 @@ impl Platform for Desktop {
     }
 
     fn target(&mut self) -> Target {
-        diagnostics::scope("focus.target", focus::active_window)
+        diagnostics::trace_duration("focus.target", focus::active_window)
             .map(|window| Target {
                 app: window.app,
                 process: window.process,
@@ -110,7 +107,7 @@ impl Platform for Desktop {
     }
 
     fn focus(&mut self) -> Focus {
-        match diagnostics::scope("focus.editable", focus::editable) {
+        match diagnostics::trace_duration("focus.editable", focus::editable) {
             focus::Editable::Yes => Focus::Editable,
             focus::Editable::No => Focus::NotEditable,
             focus::Editable::Unknown => Focus::Unknown,
@@ -118,7 +115,7 @@ impl Platform for Desktop {
     }
 
     fn selection(&mut self) -> String {
-        diagnostics::scope("typing.selection", typing::selection)
+        diagnostics::trace_duration("typing.selection", typing::selection)
     }
 
     fn paste(&mut self, text: &str, keys: PasteKeys, restore_ms: u64) -> Result<()> {
@@ -130,16 +127,16 @@ impl Platform for Desktop {
             PasteKeys::WithShift => typing::PasteKeys::WithShift,
             PasteKeys::ShiftInsert => typing::PasteKeys::ShiftInsert,
         };
-        diagnostics::attempt("typing.paste", || typing::paste(text, keys, restore_ms))
+        diagnostics::trace_result("typing.paste", || typing::paste(text, keys, restore_ms))
     }
 
     fn copy(&mut self, text: &str) -> Result<()> {
-        diagnostics::attempt("typing.copy", || typing::copy(text))
+        diagnostics::trace_result("typing.copy", || typing::copy(text))
     }
 
     fn press_enter(&mut self) {
         if !self.quitting.load(Ordering::SeqCst) {
-            diagnostics::scope("typing.enter", typing::press_enter);
+            diagnostics::trace_duration("typing.enter", typing::press_enter);
         }
     }
 
@@ -166,7 +163,6 @@ impl Platform for Desktop {
             },
         );
         shell::show_bar(&self.app, &bar);
-        // Anything that ends a dictation may have added to the history.
         if matches!(bar, Bar::Done { .. } | Bar::Card { .. }) {
             let _ = self.app.emit("history-changed", ());
         }

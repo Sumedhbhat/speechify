@@ -205,37 +205,37 @@ class Comment(unittest.TestCase):
 
 class Command(unittest.TestCase):
     def run_report(self, platforms, *extra, main=None):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            temporary_dir = Path(temporary_dir)
             for side, found in (("head", platforms), ("main", main or {})):
                 for key, runs in found.items():
-                    folder = tmp / "in" / f"perf-result-{key}" / side
+                    folder = temporary_dir / "in" / f"perf-result-{key}" / side
                     folder.mkdir(parents=True)
                     for i, p in enumerate(runs if isinstance(runs, list) else [runs], 1):
                         (folder / f"{i}.json").write_text(json.dumps(p))
-            out = subprocess.run(
+            process_result = subprocess.run(
                 [
                     sys.executable,
                     str(HERE / "perf_report.py"),
-                    str(tmp / "in"),
+                    str(temporary_dir / "in"),
                     "--head-sha",
                     "1234567",
                     "--out-json",
-                    str(tmp / "record.json"),
+                    str(temporary_dir / "record.json"),
                     "--out-md",
-                    str(tmp / "comment.md"),
+                    str(temporary_dir / "comment.md"),
                     *extra,
                 ],
                 capture_output=True,
                 text=True,
             )
-            record = json.loads((tmp / "record.json").read_text()) if out.returncode == 0 else None
-            body = (tmp / "comment.md").read_text() if out.returncode == 0 else ""
-            return out, record, body
+            record = json.loads((temporary_dir / "record.json").read_text()) if process_result.returncode == 0 else None
+            body = (temporary_dir / "comment.md").read_text() if process_result.returncode == 0 else ""
+            return process_result, record, body
 
     def test_record_is_written(self):
-        out, record, _ = self.run_report(everywhere(), "--complete")
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, record, _ = self.run_report(everywhere(), "--complete")
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertEqual(record["schema"], perf_report.SCHEMA)
         self.assertIsNone(record["pr"])
         self.assertEqual(record["platforms"]["linux"]["transcription"]["time_ms"], 1000.0)
@@ -243,14 +243,14 @@ class Command(unittest.TestCase):
     def test_complete_refuses_a_missing_platform(self):
         current = everywhere()
         del current["windows"]
-        out, _, _ = self.run_report(current, "--complete")
-        self.assertNotEqual(out.returncode, 0)
-        self.assertIn("No results from Windows", out.stderr)
+        process_result, _, _ = self.run_report(current, "--complete")
+        self.assertNotEqual(process_result.returncode, 0)
+        self.assertIn("No results from Windows", process_result.stderr)
 
     def test_rounds_are_combined_by_their_median(self):
         rounds = {key: [platform(key, time_ms=t) for t in (900.0, 5000.0, 1000.0)] for key, _ in perf_report.PLATFORMS}
-        out, record, _ = self.run_report(rounds, "--complete")
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, record, _ = self.run_report(rounds, "--complete")
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         linux = record["platforms"]["linux"]
         self.assertEqual(linux["transcription"]["time_ms"], 1000.0)
         self.assertEqual(linux["rounds"], 3)
@@ -258,23 +258,23 @@ class Command(unittest.TestCase):
 
     def test_ten_rounds_keep_the_first_rounds_scenarios(self):
         rounds = [platform("linux", text="first")] + [platform("linux", text=f"later {i}") for i in range(9)]
-        out, record, _ = self.run_report({"linux": rounds})
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, record, _ = self.run_report({"linux": rounds})
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertEqual(record["platforms"]["linux"]["scenarios"][0]["llm"]["text"], "first")
 
     def test_answers_that_change_between_rounds_are_listed(self):
         steady, changed = platform("linux"), platform("linux")
         steady["scenarios"][0]["llm"]["answer"] = "Okay."
         changed["scenarios"][0]["llm"]["answer"] = "Okay!"
-        out, record, _ = self.run_report({"linux": [steady, changed]})
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, record, _ = self.run_report({"linux": [steady, changed]})
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertEqual(record["platforms"]["linux"]["unsteady"], ["filler-short"])
 
     def test_main_from_the_same_job_is_the_comparison(self):
         main = {key: [platform(key, time_ms=t) for t in (1000.0, 1010.0, 990.0)] for key, _ in perf_report.PLATFORMS}
         head = {key: [platform(key, time_ms=t) for t in (1300.0, 1290.0, 1310.0)] for key, _ in perf_report.PLATFORMS}
-        out, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("Compared with `main` at `feedfac`", body)
         self.assertIn("1300 ms (+30% ⚠️)", body)
         self.assertEqual(record["platforms"]["linux"]["transcription"]["time_ms"], 1300.0)
@@ -282,15 +282,15 @@ class Command(unittest.TestCase):
     def test_main_in_another_format_is_not_compared(self):
         old = platform("linux")
         old["schema"] = perf_report.SCHEMA - 1
-        out, _, body = self.run_report({"linux": platform("linux")}, "--main-sha", "feedface99", main={"linux": old})
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, _, body = self.run_report({"linux": platform("linux")}, "--main-sha", "feedface99", main={"linux": old})
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("could not be built or measured on any platform", body)
 
     def test_rounds_that_overlap_are_not_marked(self):
         main = {"macos": [platform("macos", time_ms=t) for t in (1800.0, 1950.0, 1760.0)]}
         head = {"macos": [platform("macos", time_ms=t) for t in (3750.0, 3200.0, 1010.0)]}
-        out, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertEqual(record["platforms"]["macos"]["round_values"]["time_ms"], [3750.0, 3200.0, 1010.0])
         self.assertIn("3200 ms (+78% ~)", body)
         self.assertIn("No regressions beyond the noise margin.", body)
@@ -304,16 +304,16 @@ class Command(unittest.TestCase):
 
         main = {"linux": [rejecting(n) for n in (0, 1, 2)]}
         head = {"linux": [rejecting(n) for n in (1, 2, 3)]}
-        out, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("2/10 (+1 ~)", body)
         self.assertIn("Too noisy to tell from main, because the rounds overlap: Answers rejected", body)
 
     def test_rounds_that_separate_are_marked(self):
         main = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1010.0, 990.0)]}
         head = {"linux": [platform("linux", time_ms=t) for t in (1150.0, 1140.0, 1160.0)]}
-        out, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("1150 ms (+15% ⚠️)", body)
         self.assertNotIn("Too noisy", body)
 

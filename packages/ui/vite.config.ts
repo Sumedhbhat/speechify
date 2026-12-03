@@ -3,7 +3,6 @@ import { defineConfig } from "vite";
 
 const page = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 
-// Two windows: the main app and the floating dictation bar.
 export default defineConfig({
   clearScreen: false,
   server: { port: 5173, strictPort: true },

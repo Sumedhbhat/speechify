@@ -1,4 +1,3 @@
-//! Speechify's desktop shell: windows, tray and threads around the core.
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
 mod commands;
@@ -16,7 +15,6 @@ use speechify_application::session::Event;
 use std::sync::Arc;
 use tauri::{Manager, RunEvent, WindowEvent};
 
-/// The release build stamps its full version (including nightly numbers).
 pub const VERSION: &str = match option_env!("SPEECHIFY_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),
@@ -30,34 +28,33 @@ fn main() {
         );
         return;
     }
-    let args: Vec<String> = std::env::args().collect();
-    if startup::answer_probe(&args) {
+    let arguments: Vec<String> = std::env::args().collect();
+    if startup::answer_probe(&arguments) {
         return;
     }
-    let toggle = args.iter().any(|arg| arg == "--toggle");
-    let cancel = args.iter().any(|arg| arg == "--cancel");
-    let background = args.iter().any(|arg| arg == "--background") || toggle || cancel;
+    let toggle = arguments.iter().any(|arg| arg == "--toggle");
+    let cancel = arguments.iter().any(|arg| arg == "--cancel");
+    let background = arguments.iter().any(|arg| arg == "--background") || toggle || cancel;
     #[cfg(feature = "e2e")]
     startup::test_data_dir();
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(not(feature = "e2e"))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
         // A second launch talks to the running app: `speechify --toggle`
         // starts or stops dictation (for system shortcuts on Wayland).
         let Some(shared) = app.try_state::<Arc<worker::Shared>>() else { return };
-        if args.iter().any(|arg| arg == "--toggle") {
-            shared.send(worker::Msg::Input(Event::BarClick));
-        } else if args.iter().any(|arg| arg == "--update") {
-            // `speechify --update` installs the newest release, if any.
+        if arguments.iter().any(|arg| arg == "--toggle") {
+            shared.send(worker::WorkerMessage::Input(Event::BarClick));
+        } else if arguments.iter().any(|arg| arg == "--update") {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let _ = updates::install(&app).await;
             });
-        } else if args.iter().any(|arg| arg == "--cancel") {
-            shared.send(worker::Msg::Input(Event::BarCancel));
-        } else if !args.iter().any(|arg| arg == "--background") {
+        } else if arguments.iter().any(|arg| arg == "--cancel") {
+            shared.send(worker::WorkerMessage::Input(Event::BarCancel));
+        } else if !arguments.iter().any(|arg| arg == "--background") {
             shell::show_main(app, "home");
         }
     }));
@@ -132,16 +129,14 @@ fn main() {
             shell::bar_never_activates(app.handle());
             shell::place_bar(app.handle(), &Bar::Idle);
             if toggle {
-                shared.send(worker::Msg::StartupToggle);
+                shared.send(worker::WorkerMessage::StartupToggle);
             }
-            // Started at login, the app stays in the tray; started by hand, it opens.
             if !background {
                 shell::show_main(app.handle(), "home");
             }
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the main window keeps dictation running in the tray.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
@@ -152,8 +147,6 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Speechify could not start")
         .run(|app, event| {
-            // The Dock icon stays visible on a Mac; clicking it brings the
-            // window back after it was closed to the tray.
             #[cfg(target_os = "macos")]
             if let RunEvent::Reopen { .. } = event {
                 shell::show_main(app, "home");

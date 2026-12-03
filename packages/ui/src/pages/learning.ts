@@ -1,50 +1,48 @@
-// Learning: the nightly teacher that re-checks dictations with bigger models.
-
 import type { TeacherReport, TeacherStatus } from "../shared/api";
 import { number, select, text, toggle } from "../shared/controls";
-import type { Deps, Page } from "../shared/deps";
+import type { PageDependencies, Page } from "../shared/deps";
 import { dateTime, hourLabel, percent, plural } from "../shared/format";
-import { emptyState, errorText, h, pageHeader, section, toast } from "../shared/ui";
+import { emptyState, errorText, createElement, pageHeader, section, toast } from "../shared/ui";
 
 function report(last: TeacherReport): HTMLElement {
   const item = (label: string, value: string) =>
-    h("div", { className: "stat" }, [
-      h("dt", { textContent: label }),
-      h("dd", { textContent: value }),
+    createElement("div", { className: "stat" }, [
+      createElement("dt", { textContent: label }),
+      createElement("dd", { textContent: value }),
     ]);
-  return h("div", { className: "report" }, [
-    h("dl", { className: "stats" }, [
+  return createElement("div", { className: "report" }, [
+    createElement("dl", { className: "stats" }, [
       item("Reviewed", String(last.reviewed)),
       item("Accuracy", last.average_wer === null ? "–" : percent(1 - last.average_wer)),
       item("Corrections learned", String(last.learned.length)),
       item("Examples added", String(last.examples)),
     ]),
     last.learned.length > 0 &&
-      h(
+      createElement(
         "ul",
         { className: "learned" },
         last.learned.map((r) =>
-          h("li", {}, [
-            h("span", { className: "heard", textContent: r.from }),
+          createElement("li", {}, [
+            createElement("span", { className: "heard", textContent: r.from }),
             " → ",
-            h("strong", { textContent: r.to }),
+            createElement("strong", { textContent: r.to }),
           ]),
         ),
       ),
   ]);
 }
 
-export function createLearningPage({ api, events, settings: store }: Deps): Page {
-  const controls = h("div");
-  const state = h("div");
-  const exported = h("p", { className: "hint", "aria-live": "polite" });
-  const run = h("button", {
+export function createLearningPage({ api, events, settings: store }: PageDependencies): Page {
+  const controls = createElement("div");
+  const state = createElement("div");
+  const exported = createElement("p", { className: "hint", "aria-live": "polite" });
+  const reviewButton = createElement("button", {
     type: "button",
     className: "btn primary",
     textContent: "Review now",
     onclick: () => void start(),
   });
-  const exportButton = h("button", {
+  const exportButton = createElement("button", {
     type: "button",
     className: "btn",
     textContent: "Export training data",
@@ -52,10 +50,10 @@ export function createLearningPage({ api, events, settings: store }: Deps): Page
   });
 
   function renderStatus(status: TeacherStatus): void {
-    run.disabled = status.running;
-    run.textContent = status.running ? "Reviewing…" : "Review now";
+    reviewButton.disabled = status.running;
+    reviewButton.textContent = status.running ? "Reviewing…" : "Review now";
     state.replaceChildren(
-      h("p", { className: "status-note" }, [
+      createElement("p", { className: "status-note" }, [
         status.last_run === null ? "Not run yet." : `Last review ${dateTime(status.last_run)}.`,
         ` ${plural(status.waiting, "dictation")} waiting.`,
       ]),
@@ -73,8 +71,8 @@ export function createLearningPage({ api, events, settings: store }: Deps): Page
   }
 
   async function start(): Promise<void> {
-    run.disabled = true;
-    run.textContent = "Reviewing…";
+    reviewButton.disabled = true;
+    reviewButton.textContent = "Reviewing…";
     try {
       await api.runTeacher();
     } catch (error) {
@@ -86,7 +84,7 @@ export function createLearningPage({ api, events, settings: store }: Deps): Page
   async function exportData(): Promise<void> {
     try {
       const path = await api.exportTraining();
-      exported.replaceChildren("Saved to ", h("code", { textContent: path }));
+      exported.replaceChildren("Saved to ", createElement("code", { textContent: path }));
     } catch (error) {
       toast(errorText(error), "error");
     }
@@ -101,14 +99,14 @@ export function createLearningPage({ api, events, settings: store }: Deps): Page
     void refresh().catch((failure: unknown) => toast(errorText(failure), "error"));
   });
 
-  const el = h("div", { className: "page learning" }, [
+  const element = createElement("div", { className: "page learning" }, [
     pageHeader("Learning", "Speechify gets better at your voice while you sleep."),
-    h("div", { className: "prose" }, [
-      h("p", {
+    createElement("div", { className: "prose" }, [
+      createElement("p", {
         textContent:
           "Once a day, a bigger speech model and a bigger language model listen again to dictations whose recordings were kept, and compare them with what was typed.",
       }),
-      h("p", {
+      createElement("p", {
         textContent:
           "Mistakes that keep coming back become dictionary corrections, and the best results become examples in the everyday model’s instructions. Nothing is retrained. Speechify must be running, and the review pauses when you start dictating.",
       }),
@@ -116,13 +114,13 @@ export function createLearningPage({ api, events, settings: store }: Deps): Page
     section("Schedule", "", [controls]),
     section("Last review", "", [
       state,
-      h("div", { className: "row" }, [run, exportButton]),
+      createElement("div", { className: "row" }, [reviewButton, exportButton]),
       exported,
     ]),
   ]);
 
   return {
-    el,
+    element,
     async show() {
       const [settings, status] = await Promise.all([store.load(), api.teacherStatus()]);
       controls.replaceChildren(

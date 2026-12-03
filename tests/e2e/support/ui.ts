@@ -35,7 +35,7 @@ export async function typeInto(selector: string, text: string): Promise<void> {
   await $(selector).setValue(text);
 }
 
-export async function tryFormat(said: string): Promise<void> {
+export async function tryFormat(dictation: string): Promise<void> {
   await openPage("style");
-  await typeInto("#try-text", said);
+  await typeInto("#try-text", dictation);
 }

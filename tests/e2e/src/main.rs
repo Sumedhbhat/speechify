@@ -138,8 +138,8 @@ fn seed(data_dir: &Path, fixture: &str, clock: Clock) -> Result<()> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let [data_dir, fixture] = args.as_slice() else {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let [data_dir, fixture] = arguments.as_slice() else {
         eprintln!("usage: seed <data-dir> <fixture.json>");
         return ExitCode::from(2);
     };

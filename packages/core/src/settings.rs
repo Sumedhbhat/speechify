@@ -6,10 +6,8 @@ use std::sync::LazyLock;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Defaults {
-    /// The one model dictation uses, made to recognise speech as it is spoken.
     pub speech_model: String,
     pub cleanup_model: String,
-    /// The one model the nightly review uses.
     pub teacher_speech_model: String,
     pub teacher_cleanup_model: String,
 }
@@ -20,21 +18,16 @@ pub static DEFAULTS: LazyLock<Defaults> =
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Style {
-    /// Capitals and full punctuation.
     #[default]
     Formal,
-    /// Capitals, no full stop at the end of a short message.
     Casual,
-    /// No capitals, no closing full stop.
     VeryCasual,
-    /// Like formal, ending on an exclamation mark.
     Excited,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Spelling {
-    /// Indian and British spellings: colour, organise, centre.
     #[default]
     Indian,
     American,
@@ -43,22 +36,17 @@ pub enum Spelling {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum NumberSystem {
-    /// 2,50,000
     #[default]
     Indian,
-    /// 250,000
     International,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Cleanup {
-    /// Paste exactly what was recognised.
     None,
-    /// Remove fillers, fix corrections, format lists.
     #[default]
     Light,
-    /// Also tighten wording.
     Medium,
 }
 
@@ -67,7 +55,6 @@ pub enum Cleanup {
 pub enum Retention {
     #[default]
     Keep,
-    /// Delete dictations older than a day.
     Day,
     /// Store nothing; history and learning are off.
     Never,
@@ -125,7 +112,6 @@ impl Default for Styles {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Speech {
-    /// "auto", "cpu", "vulkan", "metal" or "cuda".
     pub device: String,
     pub language: String,
     /// Optional OpenAI-compatible transcription server used instead of the local model.
@@ -150,9 +136,7 @@ impl Default for Speech {
 #[serde(default)]
 pub struct Rewrite {
     pub level: Cleanup,
-    /// Use a local language model for cleanup; the rules still run without it.
     pub enabled: bool,
-    /// Ollama by default; any OpenAI-compatible server works.
     pub url: String,
     pub key: String,
     pub model: String,
@@ -180,12 +164,9 @@ impl Default for Rewrite {
 #[serde(default)]
 pub struct Teacher {
     pub enabled: bool,
-    /// Local hour (0-23) after which the nightly review may run.
     pub hour: u32,
     pub rewrite_model: String,
-    /// A correction seen this many times is added to the dictionary.
     pub learn_after: u32,
-    /// Most dictations reviewed per run.
     pub batch: usize,
 }
 
@@ -219,9 +200,7 @@ pub struct Settings {
     pub launch_at_login: bool,
     pub retention: Retention,
     pub keep_audio: bool,
-    /// Learn dictionary words from corrections.
     pub auto_learn: bool,
-    /// Saying "press enter" at the end sends Enter after pasting.
     pub press_enter: bool,
     pub theme: String,
 }

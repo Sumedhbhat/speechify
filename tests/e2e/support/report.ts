@@ -17,7 +17,7 @@ export function writeReport(): string {
   const template = readFileSync(PAGE, "utf8");
   if (!SLOT.test(template)) throw new Error(`${PAGE} has no replay-data script`);
   const page = template.replace(SLOT, (_, open: string, close: string) => open + data + close);
-  const out = path.join(REPLAY, "index.html");
-  writeFileSync(out, page);
-  return out;
+  const reportPath = path.join(REPLAY, "index.html");
+  writeFileSync(reportPath, page);
+  return reportPath;
 }

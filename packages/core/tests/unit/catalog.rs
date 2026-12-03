@@ -18,7 +18,6 @@ fn catalog_is_consistent() {
     assert_eq!(find("whisper-large-v3").unwrap().name, "Whisper large-v3");
     assert_eq!(find("nope").unwrap_err(), "Unknown speech model \"nope\"");
 
-    // Dictation streams; the teacher wants the most accurate model.
     assert!(dictation().streaming);
     assert_eq!(dictation().id, "parakeet-unified-en-0.6b");
     assert!(!teacher().streaming);
@@ -51,13 +50,11 @@ fn only_a_graphics_card_gets_the_cleanup_model() {
         )
     );
     assert!(plan(&[rtx, bigger]).reason.contains("RTX 4070"));
-    // Integrated graphics, a small card or no card at all: no cleanup model.
     for machine in [vec![cpu.clone()], vec![cpu.clone(), igpu], vec![cpu, small], vec![]] {
         let chosen = plan(&machine);
         assert!(!chosen.rewrite);
         assert!(chosen.reason.starts_with("No graphics card"));
     }
-    // Devices travel as JSON from the probe process.
     let json = serde_json::to_string(&[device(DeviceClass::Gpu, 8188, "RTX")]).unwrap();
     assert_eq!(
         serde_json::from_str::<Vec<Device>>(&json).unwrap()[0].class,
@@ -81,7 +78,6 @@ fn the_first_start_chooses_cleanup_and_later_starts_keep_it() {
     let store = crate::store::Store::memory();
     let chosen = first_run(&store, &[]).unwrap().unwrap();
     assert!(!chosen.rewrite && !store.settings().rewrite.enabled);
-    // The user changes their mind; a later start must not undo that.
     let mut changed = store.settings();
     changed.rewrite.enabled = true;
     store.save_settings(&changed).unwrap();
@@ -124,7 +120,6 @@ fn downloads_verify_the_checksum() {
     assert_eq!(std::fs::read_to_string(&dest).unwrap(), "hello");
     assert_eq!(seen, (5, 5));
     assert!(installed(&dir, &good));
-    // Already there: no request is made.
     download(&dir, &good, &mut |_, _| true).unwrap();
     assert_eq!(server.requests().len(), 1);
 

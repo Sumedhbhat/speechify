@@ -7,7 +7,7 @@ async function setup(data = insights()) {
   const ctx = makeDeps();
   ctx.api.getInsights.mockResolvedValue(data);
   const page = createInsightsPage(ctx.deps);
-  document.body.append(page.el);
+  document.body.append(page.element);
   await page.show();
   return ctx;
 }

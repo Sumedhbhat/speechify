@@ -1,7 +1,5 @@
-// Dictation history on the home page: search, day groups, row actions, edit.
-
 import type { Dictation } from "../../shared/api";
-import type { Deps } from "../../shared/deps";
+import type { PageDependencies } from "../../shared/deps";
 import {
   categoryLabel,
   dayKey,
@@ -10,27 +8,26 @@ import {
   timeOfDay,
   todayKey,
 } from "../../shared/format";
-import { modelLine, seconds, stepsLine, wait, waitLine } from "./timing";
+import { modelLine, formatSeconds, stepsLine, waitBreakdown, waitLine } from "./timing";
 import {
   confirmButton,
   debounce,
   emptyState,
   errorText,
-  h,
+  createElement,
   iconButton,
   toast,
 } from "../../shared/ui";
 
 const PAGE = 50;
 
-/** What the user wants from a dictation: their correction, if they made one. */
-function shown(item: Dictation): string {
+function displayedText(item: Dictation): string {
   return item.edited ?? item.text;
 }
 
 type Cleanup = { chip: string; className: string; detail: string };
 
-function cleanup(item: Dictation): Cleanup {
+function cleanupSummary(item: Dictation): Cleanup {
   if (item.rewritten) {
     return {
       chip: "Language model",
@@ -52,12 +49,11 @@ function cleanup(item: Dictation): Cleanup {
   };
 }
 
-export function createHistory({ api, events }: Deps) {
+export function createHistory({ api, events }: PageDependencies) {
   let items: Dictation[] = [];
   let query = "";
   let request = 0;
   let editing: number | null = null;
-  // The correction being typed survives redraws (details, paging, deletes).
   let draft = "";
   // Each edit gets a number, so a save that finishes after its edit was
   // cancelled or replaced does not close the edit that is open now.
@@ -68,15 +64,15 @@ export function createHistory({ api, events }: Deps) {
   const expanded = new Set<number>();
   const rows = new Map<number, HTMLElement>();
 
-  const list = h("div", { className: "history-list" });
-  const more = h("button", {
+  const list = createElement("div", { className: "history-list" });
+  const more = createElement("button", {
     type: "button",
     className: "btn more",
     textContent: "Load more",
     hidden: true,
-    onclick: () => void loadOrSay(false),
+    onclick: () => void loadHistoryWithError(false),
   });
-  const searchInput = h("input", {
+  const searchInput = createElement("input", {
     type: "search",
     className: "search",
     placeholder: "Search what you said",
@@ -85,23 +81,27 @@ export function createHistory({ api, events }: Deps) {
   });
   const search = debounce((value: string) => {
     query = value;
-    void loadOrSay(true);
+    void loadHistoryWithError(true);
   }, 250);
   const clear = confirmButton("Clear history", "Click again to delete everything", () =>
     api.deleteDictations(null).then(
-      () => loadOrSay(true),
+      () => loadHistoryWithError(true),
       (error: unknown) => toast(errorText(error), "error"),
     ),
   );
 
-  const el = h("section", { className: "section history", "aria-labelledby": "history-title" }, [
-    h("div", { className: "section-head" }, [
-      h("h2", { id: "history-title", textContent: "History" }),
-      h("div", { className: "section-tools" }, [searchInput, clear]),
-    ]),
-    list,
-    more,
-  ]);
+  const element = createElement(
+    "section",
+    { className: "section history", "aria-labelledby": "history-title" },
+    [
+      createElement("div", { className: "section-head" }, [
+        createElement("h2", { id: "history-title", textContent: "History" }),
+        createElement("div", { className: "section-tools" }, [searchInput, clear]),
+      ]),
+      list,
+      more,
+    ],
+  );
 
   async function load(reset: boolean): Promise<void> {
     const token = ++request;
@@ -110,7 +110,6 @@ export function createHistory({ api, events }: Deps) {
     if (token !== request) return;
     items = reset ? page : [...items, ...page];
     more.hidden = page.length < PAGE;
-    // An edit whose dictation is no longer listed (a new search) ends.
     if (editing !== null && !items.some((item) => item.id === editing)) {
       editing = null;
       session += 1;
@@ -118,8 +117,7 @@ export function createHistory({ api, events }: Deps) {
     render();
   }
 
-  /** Loads, keeping the current results and saying so if that fails. */
-  function loadOrSay(reset: boolean): Promise<void> {
+  function loadHistoryWithError(reset: boolean): Promise<void> {
     return load(reset).catch((error: unknown) => toast(errorText(error), "error"));
   }
 
@@ -139,38 +137,40 @@ export function createHistory({ api, events }: Deps) {
     const today = todayKey();
     const groups: HTMLElement[] = [];
     let current = "";
-    let ul = h("ul", { className: "entries" });
+    let historyList = createElement("ul", { className: "entries" });
     for (const item of items) {
       const key = dayKey(item.created_at, item.offset_min);
       if (key !== current) {
         current = key;
-        ul = h("ul", { className: "entries" });
+        historyList = createElement("ul", { className: "entries" });
         groups.push(
-          h("div", { className: "day" }, [h("h3", { textContent: dayLabel(key, today) }), ul]),
+          createElement("div", { className: "day" }, [
+            createElement("h3", { textContent: dayLabel(key, today) }),
+            historyList,
+          ]),
         );
       }
-      const li = row(item);
-      rows.set(item.id, li);
-      ul.append(li);
+      const historyRow = row(item);
+      rows.set(item.id, historyRow);
+      historyList.append(historyRow);
     }
     list.replaceChildren(...groups);
   }
 
-  /** Redraws one row and keeps focus on the same action. */
-  function redraw(item: Dictation): void {
+  function redrawRow(item: Dictation): void {
     const old = rows.get(item.id)!;
     const focused = document.activeElement as HTMLElement;
     const action = old.contains(focused) ? focused.dataset.action : undefined;
-    const li = row(item);
-    old.replaceWith(li);
-    rows.set(item.id, li);
-    if (action) li.querySelector<HTMLElement>(`[data-action="${action}"]`)!.focus();
+    const historyRow = row(item);
+    old.replaceWith(historyRow);
+    rows.set(item.id, historyRow);
+    if (action) historyRow.querySelector<HTMLElement>(`[data-action="${action}"]`)!.focus();
   }
 
   function row(item: Dictation): HTMLElement {
     const open = expanded.has(item.id);
-    const tidied = cleanup(item);
-    const actions = h("div", { className: "entry-actions" }, [
+    const tidied = cleanupSummary(item);
+    const actions = createElement("div", { className: "entry-actions" }, [
       iconButton("copy", "Copy", () => void copy(item), { "data-action": "copy" }),
       item.audio &&
         iconButton("play", "Play recording", () => void play(item), { "data-action": "play" }),
@@ -180,42 +180,51 @@ export function createHistory({ api, events }: Deps) {
       }),
       iconButton("edit", "Edit", () => startEdit(item), { "data-action": "edit" }),
       iconButton("trash", "Delete", () => void remove(item), { "data-action": "delete" }),
-      iconButton("chevron", open ? "Hide details" : "Show details", () => toggle(item), {
+      iconButton("chevron", open ? "Hide details" : "Show details", () => toggleDetails(item), {
         "data-action": "details",
         "aria-expanded": String(open),
         className: "icon-btn chevron",
       }),
     ]);
-    return h("li", { className: `entry${item.flagged ? " flagged" : ""}${open ? " open" : ""}` }, [
-      h("div", { className: "entry-meta" }, [
-        h("time", { textContent: timeOfDay(item.created_at, item.offset_min) }),
-        h("span", { className: "entry-app", textContent: item.app || "Unknown app" }),
-        h("span", { className: "chip", textContent: categoryLabel(item.category) }),
-        h("span", { className: tidied.className, textContent: tidied.chip, title: tidied.detail }),
-        h("span", {
-          className: "entry-wait",
-          textContent: seconds(wait(item).total),
-          title: "How long you waited after you stopped",
-        }),
-        item.command && h("span", { className: "chip accent", textContent: "Command" }),
-        item.flagged && h("span", { className: "chip warn", textContent: "Flagged" }),
-      ]),
-      editing === item.id
-        ? editor(item)
-        : h("p", { className: "entry-text", textContent: shown(item) }),
-      actions,
-      open && detail(item, tidied),
-    ]);
+    return createElement(
+      "li",
+      { className: `entry${item.flagged ? " flagged" : ""}${open ? " open" : ""}` },
+      [
+        createElement("div", { className: "entry-meta" }, [
+          createElement("time", { textContent: timeOfDay(item.created_at, item.offset_min) }),
+          createElement("span", { className: "entry-app", textContent: item.app || "Unknown app" }),
+          createElement("span", { className: "chip", textContent: categoryLabel(item.category) }),
+          createElement("span", {
+            className: tidied.className,
+            textContent: tidied.chip,
+            title: tidied.detail,
+          }),
+          createElement("span", {
+            className: "entry-wait",
+            textContent: formatSeconds(waitBreakdown(item).total),
+            title: "How long you waited after you stopped",
+          }),
+          item.command &&
+            createElement("span", { className: "chip accent", textContent: "Command" }),
+          item.flagged && createElement("span", { className: "chip warn", textContent: "Flagged" }),
+        ]),
+        editing === item.id
+          ? editor(item)
+          : createElement("p", { className: "entry-text", textContent: displayedText(item) }),
+        actions,
+        open && detail(item, tidied),
+      ],
+    );
   }
 
   function detail(item: Dictation, tidied: Cleanup): HTMLElement {
     const steps = stepsLine(item);
     const model = modelLine(item);
     const pair = (label: string, value: string) => [
-      h("dt", { textContent: label }),
-      h("dd", { textContent: value }),
+      createElement("dt", { textContent: label }),
+      createElement("dd", { textContent: value }),
     ];
-    return h("dl", { className: "detail" }, [
+    return createElement("dl", { className: "detail" }, [
       ...pair("Heard", item.raw),
       ...pair("Typed", item.text),
       ...(item.edited === null ? [] : pair("Corrected", item.edited)),
@@ -230,7 +239,7 @@ export function createHistory({ api, events }: Deps) {
   }
 
   function editor(item: Dictation): HTMLElement {
-    const area = h("textarea", {
+    const area = createElement("textarea", {
       className: "entry-edit",
       value: draft,
       rows: 3,
@@ -239,32 +248,31 @@ export function createHistory({ api, events }: Deps) {
     });
     const save = async () => {
       const text = area.value.trim();
-      const mine = session;
+      const savingSession = session;
       try {
         const learned = await api.editDictation(item.id, text);
         if (learned.length)
           toast(`Learned: ${learned.map((r) => `${r.from} → ${r.to}`).join(", ")}`);
         else toast("Correction saved");
-        // The shell keeps what was typed and stores the correction beside it.
         item.edited = text;
-        if (mine === session) stopEdit(item);
-        else if (rows.has(item.id) && editing !== item.id) redraw(item);
+        if (savingSession === session) stopEdit(item);
+        else if (rows.has(item.id) && editing !== item.id) redrawRow(item);
       } catch (error) {
         toast(errorText(error), "error");
       }
     };
     queueMicrotask(() => area.focus());
-    return h("div", { className: "entry-editor" }, [
+    return createElement("div", { className: "entry-editor" }, [
       area,
-      h("div", { className: "row" }, [
-        h("button", {
+      createElement("div", { className: "row" }, [
+        createElement("button", {
           type: "button",
           className: "btn primary",
           textContent: "Save",
           "data-action": "edit",
           onclick: () => void save(),
         }),
-        h("button", {
+        createElement("button", {
           type: "button",
           className: "btn",
           textContent: "Cancel",
@@ -278,10 +286,10 @@ export function createHistory({ api, events }: Deps) {
   function startEdit(item: Dictation): void {
     const previous = items.find((other) => other.id === editing);
     editing = item.id;
-    draft = shown(item);
+    draft = displayedText(item);
     session += 1;
-    if (previous && previous !== item) redraw(previous);
-    redraw(item);
+    if (previous && previous !== item) redrawRow(previous);
+    redrawRow(item);
   }
 
   function stopEdit(item: Dictation): void {
@@ -291,18 +299,18 @@ export function createHistory({ api, events }: Deps) {
       stale = false;
       void load(true);
     } else {
-      redraw(item);
+      redrawRow(item);
     }
   }
 
-  function toggle(item: Dictation): void {
+  function toggleDetails(item: Dictation): void {
     if (!expanded.delete(item.id)) expanded.add(item.id);
-    redraw(item);
+    redrawRow(item);
   }
 
   async function copy(item: Dictation): Promise<void> {
     try {
-      await api.copyText(shown(item));
+      await api.copyText(displayedText(item));
       toast("Copied");
     } catch (error) {
       toast(errorText(error), "error");
@@ -325,14 +333,13 @@ export function createHistory({ api, events }: Deps) {
   }
 
   async function flag(item: Dictation): Promise<void> {
-    // One change at a time per dictation, and the result is what was asked for.
     if (flagging.has(item.id)) return;
     flagging.add(item.id);
     const wanted = !item.flagged;
     try {
       await api.flagDictation(item.id, wanted);
       item.flagged = wanted;
-      if (rows.has(item.id)) redraw(item);
+      if (rows.has(item.id)) redrawRow(item);
     } catch (error) {
       toast(errorText(error), "error");
     } finally {
@@ -361,5 +368,5 @@ export function createHistory({ api, events }: Deps) {
   void events.historyChanged(
     () => void refresh().catch((error: unknown) => toast(errorText(error), "error")),
   );
-  return { el, refresh };
+  return { element, refresh };
 }

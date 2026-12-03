@@ -6,12 +6,10 @@ use crate::testing::{Reply, Server};
 pub(crate) struct Talker {
     pub settles: Vec<Result<String>>,
     pub ending: Result<String>,
-    /// What recognising the whole recording at once gives.
     pub whole: String,
     pub detects: bool,
     pub started: usize,
     pub fed: usize,
-    /// Each feed waits until this is free.
     pub gate: Option<Arc<Mutex<()>>>,
 }
 
@@ -91,12 +89,10 @@ fn a_shared_recogniser_can_wait_for_its_other_handles() {
     });
     assert!(shared.wait_alone(Duration::from_secs(5)));
     gone.join().unwrap();
-    // A speech server can be asked from anywhere.
     let mut remote = Remote::new("http://127.0.0.1:9", "", "model");
     assert_eq!(remote.share().unwrap().name(), "model");
 }
 
-/// A recogniser whose detector gives these answers in turn, then none.
 struct Detecting(Vec<Option<Result<Vec<std::ops::Range<usize>>>>>);
 
 impl Recognizer for Detecting {
@@ -121,15 +117,12 @@ fn isolate_uses_the_detector_and_falls_back_to_loudness() {
     let mut found = Detecting(vec![Some(Ok(std::iter::once(4000..8000).collect()))]);
     let trimmed = isolate(&mut found, &speech).unwrap();
     assert_eq!((trimmed.speech_ms, trimmed.samples.len()), (250, 12_000));
-    // What reaches the recogniser has been raised to a normal level.
     assert!(trimmed.samples.iter().any(|sample| sample.abs() > 0.2));
     assert_eq!(found.transcribe(&trimmed.samples, &Hint::default()).unwrap(), "12000");
     assert_eq!(found.name(), "detecting");
-    // With no detector, the loudness trim of the original recording is used.
     assert_eq!(isolate(&mut found, &speech).unwrap(), crate::audio::trim(&speech));
     let mut broken = Detecting(vec![Some(Err("The voice detector failed".into()))]);
     assert_eq!(isolate(&mut broken, &speech).unwrap_err(), "The voice detector failed");
-    // No signal at all: nothing to recognise, and the detector is not asked.
     let mut untouched = Detecting(vec![Some(Err("must not run".into()))]);
     assert_eq!(
         isolate(&mut untouched, &[0.0; 16_000]).unwrap(),
@@ -139,7 +132,6 @@ fn isolate_uses_the_detector_and_falls_back_to_loudness() {
 
 #[test]
 fn a_soft_whisper_gets_a_second_look_at_a_lower_threshold() {
-    // Sustained soft sound over a quiet room: the loudness trim finds it.
     let mut soft = vec![0.0005; 8000];
     soft.extend(crate::audio::tone(1000, 0.02));
     soft.extend(vec![0.0005; 8000]);
@@ -150,12 +142,10 @@ fn a_soft_whisper_gets_a_second_look_at_a_lower_threshold() {
     let kept = isolate(&mut second_look, &soft).unwrap();
     assert_eq!(kept.speech_ms, 687);
     assert!(!kept.samples.is_empty());
-    // Nothing at the lower threshold either: nothing is kept.
     let mut nothing = Detecting(vec![Some(Ok(vec![])), Some(Ok(vec![]))]);
     assert!(isolate(&mut nothing, &soft).unwrap().samples.is_empty());
     let mut gone = Detecting(vec![Some(Ok(vec![]))]);
     assert!(isolate(&mut gone, &soft).unwrap().samples.is_empty());
-    // Without sustained sound the lower threshold is never consulted.
     let steady = crate::audio::tone(1000, 0.01);
     let mut untouched = Detecting(vec![Some(Ok(vec![])), Some(Err("must not run".into()))]);
     assert!(isolate(&mut untouched, &steady).unwrap().samples.is_empty());
@@ -203,7 +193,6 @@ fn prompt_sets_style_and_newest_terms() {
         previous: "",
     });
     assert!(long.ends_with("Term098, Term099.") && !long.contains("Term000") && long.len() < 430);
-    // A later piece also gets the end of what was said before it.
     let before = prompt(&Hint {
         language: "en",
         vocabulary: &[],
@@ -216,13 +205,11 @@ fn prompt_sets_style_and_newest_terms() {
         vocabulary: &[],
         previous: &story,
     });
-    // Whole words only, the newest ones, at most 200 characters.
     assert!(
         tail.ends_with("w98 w99") && tail.starts_with('w') && tail.len() <= 200,
         "{tail}"
     );
     assert!(!tail.contains("w49"));
-    // A wide space is still a word boundary, and is cut after whole.
     let wide = format!("{}\u{3000}{}", "x".repeat(150), "y".repeat(100));
     assert_eq!(
         prompt(&Hint {

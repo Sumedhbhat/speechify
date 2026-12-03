@@ -1,19 +1,14 @@
-// One shared copy of the settings. Changes are applied to a copy and saved;
-// the copy only becomes current once the shell accepts it.
-
 import type { Settings } from "./api";
 import type { Api } from "./deps";
 import { errorText } from "./ui";
 
 export interface SettingsStore {
-  /** Fetches the settings the first time; later calls reuse them. */
   load(): Promise<Settings>;
   /**
    * Applies `change` to a copy and saves it. Resolves to "" once saved, or to
    * the shell's error sentence when the save was rejected.
    */
   update(change: (settings: Settings) => void): Promise<string>;
-  /** Called after every accepted save. */
   subscribe(listener: (settings: Settings) => void): void;
   /** The settings once every save started so far has finished. */
   settled(): Promise<Settings>;
@@ -38,12 +33,12 @@ export function createSettingsStore(
   };
 
   const save = async (change: (settings: Settings) => void) => {
-    let next: Settings;
+    let updatedSettings: Settings;
     try {
-      next = JSON.parse(JSON.stringify(await load())) as Settings;
-      change(next);
-      await api.saveSettings(next);
-      loaded = Promise.resolve(next);
+      updatedSettings = JSON.parse(JSON.stringify(await load())) as Settings;
+      change(updatedSettings);
+      await api.saveSettings(updatedSettings);
+      loaded = Promise.resolve(updatedSettings);
     } catch (error) {
       const message = errorText(error);
       onError(message);
@@ -53,7 +48,7 @@ export function createSettingsStore(
     // the control look as if the save was rejected.
     for (const listener of listeners) {
       try {
-        listener(next);
+        listener(updatedSettings);
       } catch (error) {
         console.error(error);
       }

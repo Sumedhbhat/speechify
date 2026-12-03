@@ -68,9 +68,7 @@ fn recurring_mistakes_become_dictionary_corrections() {
         Some("Ask Sumedh Bhat about the launch plan.")
     );
     assert_eq!(reviewed.teacher_wer, Some(2.0 / 7.0));
-    // The ideal texts became worked examples for the everyday model.
     assert_eq!(store.examples(Category::Work, 5).len(), 2);
-    // Everything is reviewed now; a second run does nothing.
     let again = review(&store, &settings, &mut Fixed::new(&[]), None, &loader, NOW, &|| true).unwrap();
     assert_eq!(again, Report::default());
 }
@@ -105,7 +103,6 @@ fn the_teacher_model_writes_the_ideal_text_and_user_edits_outrank_it() {
     let examples = store.examples(Category::Work, 5);
     assert!(examples.contains(&("call asha".into(), "Call Aasha now.".into())));
     assert!(examples.contains(&("um lets meet friday".into(), "Let's meet Friday.".into())));
-    // With learning off, the correction waits as a suggestion.
     assert!(store.dictionary().unwrap().is_empty());
     assert!(!store.suggestions().unwrap().is_empty());
 }
@@ -250,7 +247,6 @@ fn shared_names_supply_vocabulary_and_corroborate_a_first_mishearing() {
             .text
     };
     assert_eq!(compose(&store).to_lowercase(), compose(&Store::memory()).to_lowercase());
-    // Forgetting survives review; a plain vocabulary term cannot re-add itself.
     let word = store
         .dictionary()
         .unwrap()
@@ -319,7 +315,6 @@ fn stops_when_asked_and_reports_engine_failures() {
     );
 }
 
-/// A dictation as `recorded` makes it, with the recogniser's confidence in each raw word.
 fn heard_with(store: &Store, raw: &str, text: &str, sure: &[(&str, f32)]) -> i64 {
     let heard = raw
         .split_whitespace()
@@ -378,7 +373,6 @@ fn ordinary_words_are_only_suggested_however_unsure_the_recogniser_was() {
         let id = heard_with(&store, raw, text, &[("cube", 0.3), ("control", 0.3), ("increase", 0.2)]);
         assert!(learn_from_edit(&store, &settings, id, edit, NOW).unwrap().is_empty());
     }
-    // Waiting for the user in the Dictionary page, even after coming up twice.
     assert!(store.dictionary().unwrap().is_empty());
     let waiting: Vec<(String, String, u32)> = store
         .suggestions()
@@ -405,7 +399,6 @@ fn a_hand_fix_of_confident_words_must_come_up_twice() {
         .is_empty());
     assert_eq!(store.suggestions().unwrap()[0].count, 1);
     assert!(store.dictionary().unwrap().is_empty());
-    // The same fix again, on a recording with no confidence at all, is enough.
     let second = recorded(
         &store,
         "tell sumit bat it shipped",
@@ -420,8 +413,6 @@ fn a_hand_fix_of_confident_words_must_come_up_twice() {
 fn an_edit_that_changes_the_meaning_is_never_learned() {
     let store = Store::memory();
     let settings = Settings::default();
-    // Even where the recogniser was unsure, "open" to "close" is a new
-    // instruction, not a misheard word; nor is a change of number.
     let unsure = [("open", 0.3), ("three", 0.3)];
     for (raw, text, edit) in [
         ("open the file now", "Open the file now.", "Close the file now."),
@@ -432,7 +423,6 @@ fn an_edit_that_changes_the_meaning_is_never_learned() {
         assert!(learn_from_edit(&store, &settings, id, edit, NOW).unwrap().is_empty());
     }
     assert!(store.dictionary().unwrap().is_empty() && store.suggestions().unwrap().is_empty());
-    // The corrected text is still a good example of what the user meant.
     assert_eq!(store.examples(Category::Work, 9).len(), 2);
 }
 

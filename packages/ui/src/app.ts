@@ -1,8 +1,14 @@
-// The main window shell: sidebar navigation, live status line, page host.
-
-import type { Deps, Page } from "./shared/deps";
+import type { PageDependencies, Page } from "./shared/deps";
 import { createSettingsStore } from "./shared/settings";
-import { emptyState, errorText, flashSaved, h, icon, toast, type IconName } from "./shared/ui";
+import {
+  emptyState,
+  errorText,
+  flashSaved,
+  createElement,
+  icon,
+  toast,
+  type IconName,
+} from "./shared/ui";
 import { createHomePage } from "./pages/home";
 import { createInsightsPage } from "./pages/insights";
 import { createDictionaryPage } from "./pages/dictionary";
@@ -24,7 +30,7 @@ type PageId =
   | "learning"
   | "settings";
 
-const PAGES: { id: PageId; label: string; create: (deps: Deps) => Page }[] = [
+const PAGES: { id: PageId; label: string; create: (dependencies: PageDependencies) => Page }[] = [
   { id: "home", label: "Home", create: createHomePage },
   { id: "insights", label: "Insights", create: createInsightsPage },
   { id: "dictionary", label: "Dictionary", create: createDictionaryPage },
@@ -43,33 +49,33 @@ export function applyTheme(theme: string): void {
   else delete document.documentElement.dataset.theme;
 }
 
-export function createApp(root: HTMLElement, base: Pick<Deps, "api" | "events">) {
+export function createApp(root: HTMLElement, base: Pick<PageDependencies, "api" | "events">) {
   const settings = createSettingsStore(base.api, flashSaved, (message) => toast(message, "error"));
-  const deps: Deps = { ...base, settings, navigate };
+  const dependencies: PageDependencies = { ...base, settings, navigate };
   const pages = new Map<PageId, Page>();
 
-  const statusDot = h("span", { className: "status-dot" });
-  const statusText = h("span", { textContent: "Starting" });
+  const statusDot = createElement("span", { className: "status-dot" });
+  const statusText = createElement("span", { textContent: "Starting" });
   // Shown under the status so every screenshot says which build it came from.
-  const versionLine = h("p", { className: "version-line" });
-  const content = h("main", { className: "content", tabIndex: -1 });
+  const versionLine = createElement("p", { className: "version-line" });
+  const content = createElement("main", { className: "content", tabIndex: -1 });
   const links = PAGES.map(({ id, label }) =>
-    h(
+    createElement(
       "button",
       { type: "button", className: "nav-link", "data-page": id, onclick: () => navigate(id) },
-      [icon(id as IconName), h("span", { textContent: label })],
+      [icon(id as IconName), createElement("span", { textContent: label })],
     ),
   );
 
   root.replaceChildren(
-    h("div", { className: "shell" }, [
-      h("aside", { className: "sidebar" }, [
-        h("div", { className: "brand" }, [
-          h("span", { className: "brand-mark", "aria-hidden": "true" }),
+    createElement("div", { className: "shell" }, [
+      createElement("aside", { className: "sidebar" }, [
+        createElement("div", { className: "brand" }, [
+          createElement("span", { className: "brand-mark", "aria-hidden": "true" }),
           "Speechify",
         ]),
-        h("nav", { "aria-label": "Pages" }, links),
-        h("p", { className: "status-line", role: "status" }, [statusDot, statusText]),
+        createElement("nav", { "aria-label": "Pages" }, links),
+        createElement("p", { className: "status-line", role: "status" }, [statusDot, statusText]),
         versionLine,
       ]),
       content,
@@ -80,22 +86,22 @@ export function createApp(root: HTMLElement, base: Pick<Deps, "api" | "events">)
     const entry = PAGES.find((page) => page.id === target) ?? PAGES[0]!;
     let page = pages.get(entry.id);
     if (!page) {
-      page = entry.create(deps);
+      page = entry.create(dependencies);
       pages.set(entry.id, page);
     }
     for (const link of links) {
       if (link.dataset.page === entry.id) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
-    content.replaceChildren(page.el);
+    content.replaceChildren(page.element);
     content.scrollTop = 0;
     const shown = page;
     shown.show().catch((error: unknown) => {
       // Leave a way back in place of a half-drawn page, unless the user has moved on.
-      if (content.firstChild !== shown.el) return;
+      if (content.firstChild !== shown.element) return;
       content.replaceChildren(
         emptyState("This page did not load", errorText(error), [
-          h("button", {
+          createElement("button", {
             type: "button",
             className: "btn",
             textContent: "Try again",

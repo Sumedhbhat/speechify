@@ -1,6 +1,3 @@
-//! Whitespace, punctuation spacing and sentence capitals.
-
-/// Collapses runs of spaces and trims; line breaks survive.
 pub fn collapse(text: &str) -> String {
     let lines: Vec<String> = text
         .lines()
@@ -17,20 +14,18 @@ pub fn capitalize(text: &str) -> String {
     }
 }
 
-/// Repairs what earlier passes leave behind: stray spaces before
-/// punctuation, doubled marks, lowercase sentence starts.
 pub fn tidy(text: &str) -> String {
     let text = collapse(text);
-    let mut out = String::with_capacity(text.len());
+    let mut tidied = String::with_capacity(text.len());
     for ch in text.chars() {
         if matches!(ch, ',' | '.' | ';' | ':' | '!' | '?') {
-            while out.ends_with(' ') {
-                out.pop();
+            while tidied.ends_with(' ') {
+                tidied.pop();
             }
             // "milk,." keeps the stronger mark; "?." keeps the first.
-            match out.chars().last() {
+            match tidied.chars().last() {
                 Some(',') | Some(';') if ch != ',' && ch != ';' => {
-                    out.pop();
+                    tidied.pop();
                 }
                 Some(',') | Some(';') => continue,
                 Some('!') | Some('?') | Some(':') if ch != '!' && ch != '?' => continue,
@@ -38,13 +33,13 @@ pub fn tidy(text: &str) -> String {
                 _ => {}
             }
         }
-        out.push(ch);
+        tidied.push(ch);
     }
     // Dropping a leading mark can leave the space that followed it.
-    let out = collapse(&out);
-    let mut result = String::with_capacity(out.len());
+    let tidied = collapse(&tidied);
+    let mut result = String::with_capacity(tidied.len());
     let mut start = true;
-    let chars: Vec<char> = out.chars().collect();
+    let chars: Vec<char> = tidied.chars().collect();
     for (i, &ch) in chars.iter().enumerate() {
         if start && ch.is_alphabetic() {
             result.extend(ch.to_uppercase());

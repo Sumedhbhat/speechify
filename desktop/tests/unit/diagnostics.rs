@@ -122,7 +122,7 @@ fn last_begin_survives_exit_without_destructors() {
     const CHILD_DIR: &str = "SPEECHIFY_DIAGNOSTICS_TEST_CHILD";
     if let Some(dir) = std::env::var_os(CHILD_DIR) {
         init(Path::new(&dir)).unwrap();
-        scope("typing.paste", || std::process::exit(23));
+        trace_duration("typing.paste", || std::process::exit(23));
         unreachable!();
     }
     let dir = std::env::temp_dir().join(format!("speechify-diagnostics-exit-{}", std::process::id()));
@@ -142,9 +142,12 @@ fn last_begin_survives_exit_without_destructors() {
 fn instrumentation_preserves_values_and_errors() {
     let dir = std::env::temp_dir().join(format!("speechify-diagnostics-events-{}", std::process::id()));
     init(&dir).unwrap();
-    assert_eq!(scope("test", || 7), 7);
-    assert_eq!(attempt("test", || Ok::<_, &str>(42)), Ok(42));
-    assert_eq!(attempt("test", || Err::<(), _>("private error")), Err("private error"));
+    assert_eq!(trace_duration("test", || 7), 7);
+    assert_eq!(trace_result("test", || Ok::<_, &str>(42)), Ok(42));
+    assert_eq!(
+        trace_result("test", || Err::<(), _>("private error")),
+        Err("private error")
+    );
     let contents = std::fs::read_to_string(dir.join("diagnostics.log")).unwrap();
     assert!(contents.contains("stage=test begin"));
     assert!(contents.contains("stage=test ok"));

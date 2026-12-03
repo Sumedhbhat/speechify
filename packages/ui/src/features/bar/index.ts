@@ -1,11 +1,8 @@
-// The floating dictation bar: a small pill at the bottom of the screen that
-// shows what dictation is doing. Pure DOM; the shell drives it through events.
-
 import type { Bar, BarAction } from "../../shared/api";
 import type { Api, Events } from "../../shared/deps";
-import { errorText, h, icon } from "../../shared/ui";
+import { errorText, createElement, icon } from "../../shared/ui";
 
-export interface BarDeps {
+export interface BarDependencies {
   api: Pick<Api, "barAction" | "barHit" | "copyText">;
   events: Pick<Events, "bar" | "level" | "barHover">;
   frame: (callback: (time: number) => void) => number;
@@ -13,119 +10,133 @@ export interface BarDeps {
   reducedMotion: () => boolean;
 }
 
-const BARS = 9;
+const WAVEFORM_BAR_COUNT = 9;
 // Taller in the middle so the waveform reads as a voice, not a meter.
-const SHAPE = [0.45, 0.6, 0.78, 0.92, 1, 0.92, 0.78, 0.6, 0.45];
+const WAVEFORM_BAR_HEIGHTS = [0.45, 0.6, 0.78, 0.92, 1, 0.92, 0.78, 0.6, 0.45];
 const DONE_MS = 1200;
 const COPIED_MS = 1000;
 const NOTICE_MS = 4000;
 const ERROR_MS = 6000;
 
-export function createBar(root: HTMLElement, deps: BarDeps): { show(bar: Bar): void } {
-  const above = h("div", { className: "bar-above" });
-  const pill = h("div", { className: "pill" });
-  const live = h("div", { className: "sr-only", "aria-live": "polite" });
-  root.append(h("div", { className: "bar-stack" }, [above, pill, live]));
+export function createBar(
+  root: HTMLElement,
+  dependencies: BarDependencies,
+): { show(bar: Bar): void } {
+  const above = createElement("div", { className: "bar-above" });
+  const pill = createElement("div", { className: "pill" });
+  const announcement = createElement("div", { className: "sr-only", "aria-live": "polite" });
+  root.append(createElement("div", { className: "bar-stack" }, [above, pill, announcement]));
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let frameId = 0;
   let level = 0;
-  let smooth = 0;
+  let smoothedLevel = 0;
   let generation = 0;
   let hovered = false;
-  let reported = "";
+  let reportedHitRegions = "";
 
-  const reportHit = () => {
-    const box = (rect: DOMRect) => [rect.left, rect.top, rect.width, rect.height].map(Math.round);
+  const reportHitRegions = () => {
+    const roundedBounds = (rect: DOMRect) =>
+      [rect.left, rect.top, rect.width, rect.height].map(Math.round);
     const extra = above.firstElementChild?.getBoundingClientRect();
-    const rects = [box(pill.getBoundingClientRect())];
-    if (extra && extra.width > 0 && extra.height > 0) rects.push(box(extra));
+    const rects = [roundedBounds(pill.getBoundingClientRect())];
+    if (extra && extra.width > 0 && extra.height > 0) rects.push(roundedBounds(extra));
     const key = JSON.stringify(rects);
-    if (key === reported) return;
-    reported = key;
-    void deps.api.barHit(rects).catch(() => {
-      if (reported === key) reported = "";
+    if (key === reportedHitRegions) return;
+    reportedHitRegions = key;
+    void dependencies.api.barHit(rects).catch(() => {
+      if (reportedHitRegions === key) reportedHitRegions = "";
     });
   };
   if (typeof ResizeObserver !== "undefined") {
-    const observer = new ResizeObserver(reportHit);
+    const observer = new ResizeObserver(reportHitRegions);
     observer.observe(pill);
     observer.observe(above);
   }
-  root.addEventListener("animationend", reportHit);
-  root.addEventListener("transitionend", reportHit);
-  root.ownerDocument.defaultView?.addEventListener("resize", reportHit);
+  root.addEventListener("animationend", reportHitRegions);
+  root.addEventListener("transitionend", reportHitRegions);
+  root.ownerDocument.defaultView?.addEventListener("resize", reportHitRegions);
 
-  const act = (action: BarAction) => void deps.api.barAction(action).catch(() => undefined);
+  const sendBarAction = (action: BarAction) =>
+    void dependencies.api.barAction(action).catch(() => undefined);
   // One pending timer at a time: a second Copy must not leave an older
   // dismissal running that would close whatever the bar shows next.
-  const later = (ms: number, then: () => void) => {
+  const scheduleDismissal = (ms: number, then: () => void) => {
     clearTimeout(timer);
     timer = setTimeout(then, ms);
   };
   const idle = () => show({ state: "idle" });
 
-  function wave(): HTMLElement {
-    const bars = Array.from({ length: BARS }, () => h("span", { className: "wave-bar" }));
-    const still = deps.reducedMotion();
+  function createWaveform(): HTMLElement {
+    const bars = Array.from({ length: WAVEFORM_BAR_COUNT }, () =>
+      createElement("span", { className: "wave-bar" }),
+    );
+    const still = dependencies.reducedMotion();
     const tick = (time: number) => {
       // Fast attack, slow release, and a gentle drift so steady speech still moves.
-      const rate = level > smooth ? 0.6 : 0.12;
-      smooth += (level - smooth) * rate;
+      const rate = level > smoothedLevel ? 0.6 : 0.12;
+      smoothedLevel += (level - smoothedLevel) * rate;
       level *= 0.92;
-      const loud = Math.min(1, smooth * 1.8);
+      const loud = Math.min(1, smoothedLevel * 1.8);
       bars.forEach((bar, i) => {
         const drift = still ? 1 : 0.72 + 0.28 * Math.sin(time / 150 + i * 1.7);
-        const scale = 0.14 + 0.86 * loud * SHAPE[i]! * drift;
+        const scale = 0.14 + 0.86 * loud * WAVEFORM_BAR_HEIGHTS[i]! * drift;
         bar.style.transform = `scaleY(${scale.toFixed(3)})`;
       });
-      frameId = deps.frame(tick);
+      frameId = dependencies.frame(tick);
     };
-    frameId = deps.frame(tick);
-    return h("div", { className: "wave", "aria-hidden": "true" }, bars);
+    frameId = dependencies.frame(tick);
+    return createElement("div", { className: "wave", "aria-hidden": "true" }, bars);
   }
 
   function pillButton(name: Parameters<typeof icon>[0], label: string, action: BarAction) {
-    return h(
+    return createElement(
       "button",
       {
         type: "button",
         className: `pill-btn ${action}`,
         "aria-label": label,
         title: label,
-        onclick: () => act(action),
+        onclick: () => sendBarAction(action),
       },
       [icon(name)],
     );
   }
 
   function idlePill(): HTMLElement {
-    return h(
+    return createElement(
       "button",
       {
         type: "button",
         className: "pill-idle",
         "aria-label": "Click to dictate",
-        onclick: () => act("click"),
+        onclick: () => sendBarAction("click"),
       },
-      [icon("mic"), h("span", { className: "pill-hint", textContent: "Click to dictate" })],
+      [
+        icon("mic"),
+        createElement("span", { className: "pill-hint", textContent: "Click to dictate" }),
+      ],
     );
   }
 
   function card(text: string, message: string): HTMLElement {
-    const note = h("p", { className: "card-message", textContent: message, hidden: !message });
-    const gen = generation;
-    const copy = h("button", {
+    const note = createElement("p", {
+      className: "card-message",
+      textContent: message,
+      hidden: !message,
+    });
+    const copyGeneration = generation;
+    const copy = createElement("button", {
       type: "button",
       className: "card-copy",
       textContent: "Copy",
       onclick: () =>
-        deps.api.copyText(text).then(
+        dependencies.api.copyText(text).then(
           () => {
-            if (gen !== generation) return;
+            if (copyGeneration !== generation) return;
             copy.textContent = "Copied";
-            later(COPIED_MS, () => {
-              act("dismiss");
+            scheduleDismissal(COPIED_MS, () => {
+              sendBarAction("dismiss");
               idle();
             });
           },
@@ -136,25 +147,32 @@ export function createBar(root: HTMLElement, deps: BarDeps): { show(bar: Bar): v
           },
         ),
     });
-    return h("div", { className: "card", role: "dialog", "aria-label": "Dictated text" }, [
-      h("div", { className: "card-text", tabIndex: 0, textContent: text }),
-      h("div", { className: "card-actions" }, [copy, pillButton("close", "Dismiss", "dismiss")]),
-      note,
-    ]);
+    return createElement(
+      "div",
+      { className: "card", role: "dialog", "aria-label": "Dictated text" },
+      [
+        createElement("div", { className: "card-text", tabIndex: 0, textContent: text }),
+        createElement("div", { className: "card-actions" }, [
+          copy,
+          pillButton("close", "Dismiss", "dismiss"),
+        ]),
+        note,
+      ],
+    );
   }
 
   function notice(message: string, error: boolean, undo: boolean): HTMLElement {
-    return h(
+    return createElement(
       "div",
       { className: `notice${error ? " error" : ""}`, role: error ? "alert" : "status" },
       [
-        h("span", { textContent: message }),
+        createElement("span", { textContent: message }),
         undo &&
-          h("button", {
+          createElement("button", {
             type: "button",
             className: "notice-undo",
             textContent: "Undo",
-            onclick: () => act("undo"),
+            onclick: () => sendBarAction("undo"),
           }),
       ],
     );
@@ -163,11 +181,11 @@ export function createBar(root: HTMLElement, deps: BarDeps): { show(bar: Bar): v
   function show(bar: Bar): void {
     generation += 1;
     clearTimeout(timer);
-    deps.cancelFrame(frameId);
+    dependencies.cancelFrame(frameId);
     above.replaceChildren();
     pill.className = `pill ${bar.state}`;
     pill.classList.toggle("hover", hovered);
-    live.textContent = "";
+    announcement.textContent = "";
 
     switch (bar.state) {
       case "idle":
@@ -177,24 +195,26 @@ export function createBar(root: HTMLElement, deps: BarDeps): { show(bar: Bar): v
         pill.classList.toggle("command", bar.command);
         pill.replaceChildren(
           pillButton("close", "Cancel dictation", "cancel"),
-          bar.command ? h("span", { className: "pill-label", textContent: "Command" }) : "",
-          wave(),
+          bar.command
+            ? createElement("span", { className: "pill-label", textContent: "Command" })
+            : "",
+          createWaveform(),
           bar.locked ? pillButton("stop", "Finish dictation", "click") : "",
         );
-        live.textContent = bar.command ? "Listening for a command" : "Listening";
+        announcement.textContent = bar.command ? "Listening for a command" : "Listening";
         break;
       case "processing":
-        pill.replaceChildren(h("div", { className: "shimmer", "aria-hidden": "true" }));
-        live.textContent = "Working on it";
+        pill.replaceChildren(createElement("div", { className: "shimmer", "aria-hidden": "true" }));
+        announcement.textContent = "Working on it";
         break;
       case "done": {
         const words = bar.words > 0 ? `${bar.words} ${bar.words === 1 ? "word" : "words"}` : "Done";
         pill.replaceChildren(
           icon("check"),
-          h("span", { className: "pill-label", textContent: words }),
+          createElement("span", { className: "pill-label", textContent: words }),
         );
-        live.textContent = words;
-        later(DONE_MS, idle);
+        announcement.textContent = words;
+        scheduleDismissal(DONE_MS, idle);
         break;
       }
       case "card":
@@ -208,19 +228,19 @@ export function createBar(root: HTMLElement, deps: BarDeps): { show(bar: Bar): v
         pill.classList.toggle("hover", hovered);
         pill.replaceChildren(idlePill());
         above.replaceChildren(notice(bar.message, bar.error, bar.undo));
-        later(bar.error ? ERROR_MS : NOTICE_MS, idle);
+        scheduleDismissal(bar.error ? ERROR_MS : NOTICE_MS, idle);
         break;
     }
-    reportHit();
+    reportHitRegions();
   }
 
-  void deps.events.bar(show);
-  void deps.events.barHover((over) => {
+  void dependencies.events.bar(show);
+  void dependencies.events.barHover((over) => {
     root.classList.add("tracked");
     hovered = over;
     pill.classList.toggle("hover", over);
   });
-  void deps.events.level((value) => (level = Math.max(0, Math.min(1, value))));
+  void dependencies.events.level((value) => (level = Math.max(0, Math.min(1, value))));
   idle();
   return { show };
 }

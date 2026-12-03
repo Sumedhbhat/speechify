@@ -20,7 +20,6 @@ struct Fake {
     save_fails: bool,
     selected: Option<String>,
     selection_reads: u32,
-    /// The app focused from now on, if the user switched.
     switched_to: Option<(&'static str, &'static str)>,
 }
 
@@ -34,7 +33,6 @@ impl Platform for Fake {
         self.audio.clone()
     }
     fn recorded(&mut self, from: usize) -> Vec<f32> {
-        // As if the whole recording had already been made.
         self.audio.get(from..).unwrap_or_default().to_vec()
     }
     fn target(&mut self) -> Target {
@@ -215,20 +213,17 @@ fn speech_is_recognised_while_the_user_is_still_talking() {
     app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 5000;
-    // A tick while recording recognises the speech before the pause.
     app.handle(Event::Tick);
     assert_eq!(app.engines.asr.heard.len(), 1);
     assert_eq!(app.engines.asr.heard[0].0, 4000 * 16 + 4800);
     app.platform.now += 2000;
     app.handle(Event::Up(Bind::PushToTalk));
-    // Only the words after the pause were left to recognise.
     assert_eq!(app.engines.asr.heard.len(), 2);
     assert_eq!(app.engines.asr.heard[1].3, "first part");
     assert_eq!(
         app.platform.log.last().unwrap(),
         "paste:First part and the second part. |Standard|usual delay"
     );
-    // The saved recording is the whole of it.
     assert_eq!(app.platform.saved[0].split(':').nth(1), Some("112000"));
     assert_eq!(app.store.last().unwrap().speech_ms, 6000);
 }
@@ -254,7 +249,6 @@ fn long_dictations_are_cleaned_up_while_the_user_is_still_talking() {
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 5000;
     app.handle(Event::Tick);
-    // The first block was cleaned up during the recording.
     assert_eq!(app.engines.llm.as_ref().unwrap().seen.borrow().len(), 1);
     app.platform.now += 2000;
     app.handle(Event::Up(Bind::PushToTalk));
@@ -262,7 +256,6 @@ fn long_dictations_are_cleaned_up_while_the_user_is_still_talking() {
         app.platform.log.last().unwrap(),
         "paste:The plan is simple. That is all for this week. |Standard|usual delay"
     );
-    // Command Mode recognises early but never cleans up early.
     app.handle(Event::Down(Bind::Command));
     app.platform.now += 5000;
     app.handle(Event::Tick);
@@ -294,8 +287,6 @@ fn a_release_or_a_cancel_never_waits_for_work_in_the_background() {
         }
     };
 
-    // A piece is being recognised when the user cancels: the cancel
-    // does not wait for it.
     let held = gate.lock().unwrap();
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 5000;
@@ -305,8 +296,6 @@ fn a_release_or_a_cancel_never_waits_for_work_in_the_background() {
     assert!(matches!(app.platform.bars.last(), Some(Bar::Notice { message, .. }) if message == "Dictation cancelled"));
     drop(held);
 
-    // A block is with the model when the user lets go: the release
-    // waits for it and uses it.
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 5000;
     let model = llm.0.clone();
@@ -353,9 +342,8 @@ fn the_first_recording_goes_by_the_last_saved_dictation() {
         },
         store,
     );
-    assert_eq!(fresh.piece_cost_ms, 30_000);
-    assert_eq!(std::mem::take(&mut app.piece_cost_ms), 0);
-    // Only a dictation made with the model now in use says anything.
+    assert_eq!(fresh.last_piece_recognition_ms, 30_000);
+    assert_eq!(std::mem::take(&mut app.last_piece_recognition_ms), 0);
     let mut speech = speechify_core::settings::Settings::default().speech;
     assert!(same_recogniser("parakeet-unified-en-0.6b-Q8_0", &speech));
     // Dictations from models older versions offered say nothing.
@@ -371,26 +359,21 @@ fn a_slow_recogniser_makes_the_next_recordings_pieces_longer() {
     let mut app = app(&["slow", "next"]);
     app.engines.asr.detects = true;
     dictate(&mut app);
-    // Pretend the end of that dictation took 30 s to recognise.
-    app.piece_cost_ms = app.piece_cost_ms.max(30_000);
+    app.last_piece_recognition_ms = app.last_piece_recognition_ms.max(30_000);
     app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 5000;
     app.handle(Event::Tick);
-    // A 5 s piece would take longer than it lasts: nothing is recognised early.
     assert_eq!(app.engines.asr.heard.len(), 1);
     app.platform.now += 2000;
     app.handle(Event::Up(Bind::PushToTalk));
     assert_eq!(app.engines.asr.heard.len(), 2);
-    // The last recognition's time is what the next recording goes by,
-    // so a faster recogniser brings it down again.
-    assert!(app.piece_cost_ms < 30_000);
-    // A different device starts unmeasured.
-    app.piece_cost_ms = 30_000;
+    assert!(app.last_piece_recognition_ms < 30_000);
+    app.last_piece_recognition_ms = 30_000;
     set(&mut app, |s| s.speech.device = "cpu".into());
     app.engines.asr.answers = vec![Ok("faster".into())];
     app.handle(Event::Down(Bind::PushToTalk));
-    assert_eq!(app.piece_cost_ms, 0);
+    assert_eq!(app.last_piece_recognition_ms, 0);
 }
 
 #[test]
@@ -398,7 +381,6 @@ fn listening_early_never_gets_in_the_way() {
     let mut app = app(&["cancelled words", "all of it"]);
     app.engines.asr.detects = true;
     app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
-    // A model that will not load is simply not used until the end.
     app.engines.broken = Some("loading".into());
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 5000;
@@ -407,7 +389,6 @@ fn listening_early_never_gets_in_the_way() {
     app.engines.broken = None;
     app.handle(Event::Tick);
     assert_eq!(app.engines.asr.heard.len(), 1);
-    // A cancelled recording's pieces are forgotten with it.
     app.handle(Event::Down(Bind::Cancel));
     app.handle(Event::Released);
     app.platform.audio = tone(3000, 0.3);
@@ -417,10 +398,8 @@ fn listening_early_never_gets_in_the_way() {
     assert_eq!(app.engines.asr.heard.len(), 2);
     assert_eq!(app.engines.asr.heard[1].3, "");
     assert_eq!(app.store.last().unwrap().raw, "all of it");
-    // Ticks while idle do not listen.
     app.handle(Event::Tick);
     assert_eq!(app.engines.asr.heard.len(), 2);
-    // Without a voice detector, listening stops after the first look.
     app.engines.asr.detects = false;
     app.engines.asr.answers = vec![Ok("once".into())];
     app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000]].concat();
@@ -438,9 +417,8 @@ fn listening_early_never_gets_in_the_way() {
 fn a_modifier_only_press_chimes_as_soon_as_it_settles() {
     let mut app = app(&[]);
     set(&mut app, |s| s.mute_while_dictating = true);
-    // Right Shift held alone until it settled: it is dictation at once.
     app.platform.now += 1000;
-    app.handle_ago(Event::Down(Bind::PushToTalk), crate::hotkey::SETTLE_MS);
+    app.handle_with_input_age(Event::Down(Bind::PushToTalk), crate::hotkey::SETTLE_MS);
     assert_eq!(app.platform.log, vec!["start:", "mute:true", "chime:Start"]);
     assert_eq!(
         app.platform.bars,
@@ -456,7 +434,6 @@ fn a_modifier_only_press_chimes_as_soon_as_it_settles() {
 fn a_modifier_only_hands_free_press_chimes_once_it_settles() {
     let mut app = app(&[]);
     set(&mut app, |s| s.hotkeys.hands_free = "Right Ctrl".into());
-    // Let go before it settled: still quiet, as it may be a tap.
     app.handle(Event::Down(Bind::HandsFree));
     app.handle(Event::Up(Bind::HandsFree));
     app.platform.now += crate::hotkey::SETTLE_MS - 1;
@@ -480,9 +457,9 @@ fn a_tap_is_timed_from_its_keys_not_from_when_it_was_handled() {
     let mut app = app(&[]);
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 700;
-    app.handle_ago(Event::Up(Bind::PushToTalk), 600);
+    app.handle_with_input_age(Event::Up(Bind::PushToTalk), 600);
     assert_eq!(app.platform.log, vec!["start:"]);
-    app.handle_ago(Event::Down(Bind::PushToTalk), 450);
+    app.handle_with_input_age(Event::Down(Bind::PushToTalk), 450);
     assert_eq!(app.platform.log, vec!["start:", "chime:Start"]);
 }
 
@@ -567,7 +544,6 @@ fn with_no_text_field_the_bar_offers_the_text_to_copy() {
     assert!(!app.platform.log.iter().any(|entry| entry.starts_with("paste")));
     assert_eq!(app.store.last().unwrap().outcome, store::Outcome::Copied);
 
-    // Later, with a field focused, "paste last" delivers it.
     app.platform.focus = Some(Focus::Unknown);
     app.handle(Event::Down(Bind::PasteLast));
     app.handle(Event::Released);
@@ -577,7 +553,6 @@ fn with_no_text_field_the_bar_offers_the_text_to_copy() {
     );
     assert_eq!(app.store.last().unwrap().outcome, store::Outcome::Pasted);
 
-    // A paste that fails also falls back to the card.
     app.platform.paste_error = Some("The clipboard is busy".into());
     dictate(&mut app);
     assert_eq!(
@@ -605,7 +580,6 @@ fn text_is_not_typed_into_an_app_the_user_switched_to() {
         }
     );
     assert_eq!(app.store.last().unwrap().outcome, store::Outcome::Copied);
-    // Paste-last types into whatever is focused now: that is the point of it.
     app.handle(Event::Down(Bind::PasteLast));
     app.handle(Event::Released);
     assert!(app
@@ -659,7 +633,6 @@ fn retention_applies_without_waiting_for_a_dictation() {
     set(&mut app, |s| s.retention = Retention::Day);
     assert!(app.apply_retention());
     assert!(app.store.all().unwrap().is_empty());
-    // Nothing left to remove: nothing to report.
     assert!(!app.apply_retention());
     assert!(app.platform.log.contains(&"delete:old.wav".to_string()));
 }
@@ -721,7 +694,6 @@ fn cancel_then_undo_transcribes_the_kept_recording() {
         .unwrap()
         .starts_with("paste:This was nearly lost."));
     assert!(app.is_idle());
-    // A stray tap keeps nothing, so Undo afterwards does nothing.
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 100;
     app.handle(Event::Up(Bind::PushToTalk));
@@ -757,7 +729,6 @@ fn silence_noise_and_failures_are_explained() {
         }
     );
 
-    // The speech engine failing keeps the audio for a retry.
     app.engines.broken = Some("The speech model is still downloading".into());
     dictate(&mut app);
     assert_eq!(
@@ -786,7 +757,6 @@ fn silence_noise_and_failures_are_explained() {
     app.handle(Event::Undo);
     assert!(app.platform.log.last().unwrap().starts_with("paste:Now it works fine."));
 
-    // A microphone that will not open resets the session.
     app.platform.mic_error = Some("No microphone found".into());
     app.handle(Event::Down(Bind::PushToTalk));
     assert_eq!(
@@ -824,13 +794,11 @@ fn settings_shape_the_session() {
     );
     assert_eq!(app.store.last().unwrap().audio, "");
 
-    // "Press enter" on its own presses Enter and pastes nothing.
     app.engines.asr = Fixed::new(&["press enter", "quiet one"]);
     dictate(&mut app);
     assert_eq!(app.platform.log.last().unwrap(), "enter");
     assert!(!app.platform.log[6..].iter().any(|entry| entry.starts_with("paste")));
 
-    // "Never store" keeps no history at all.
     set(&mut app, |s| s.retention = Retention::Never);
     dictate(&mut app);
     assert!(app.store.all().unwrap().is_empty());
@@ -971,14 +939,12 @@ fn the_nightly_review_runs_when_due() {
     let mut app = app(&["ask sumit about the launch plan", "tell sumit it shipped on time"]);
     dictate(&mut app);
     dictate(&mut app);
-    // 1.8e9 s is 03:50 in India: past the 2 am default.
     app.engines.teacher_asr = Fixed::new(&["Ask Sumedh about the launch plan.", "Tell Sumedh it shipped on time."]);
     let report = app.review_if_due(false, &|| true).unwrap().unwrap();
     assert_eq!(report.reviewed, 2);
     assert_eq!(report.learned.len(), 1);
     assert_eq!(app.store.dictionary().unwrap()[0].term, "Sumedh");
     assert!(app.store.get("teacher_last_report").unwrap().contains("\"reviewed\":2"));
-    // Not due again today, unless forced; then there is nothing left to review.
     assert!(app.review_if_due(false, &|| true).is_none());
     assert_eq!(
         app.review_if_due(true, &|| true).unwrap().unwrap(),
@@ -1041,11 +1007,11 @@ fn retrying_a_silent_recording_keeps_what_is_known_of_the_recognisers_speed() {
     app.platform.audio = vec![0.0; 32_000];
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 2000;
-    app.piece_cost_ms = 5000;
+    app.last_piece_recognition_ms = 5000;
     app.handle(Event::BarCancel);
     app.handle(Event::Undo);
     assert!(app.engines.asr.heard.is_empty());
-    assert_eq!(app.piece_cost_ms, 5000);
+    assert_eq!(app.last_piece_recognition_ms, 5000);
 }
 
 #[test]

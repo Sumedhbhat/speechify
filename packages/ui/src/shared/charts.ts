@@ -1,8 +1,6 @@
-// Hand-built charts: activity calendar (SVG), share bars and histograms (DOM).
-
 import type { Day, Share } from "./api";
 import { formatNumber, monthName, percent, plural, shortDate } from "./format";
-import { h } from "./ui";
+import { createElement } from "./ui";
 
 const SVG = "http://www.w3.org/2000/svg";
 const CELL = 11;
@@ -11,12 +9,11 @@ const TOP = 16;
 const LEFT = 26;
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>) {
-  const el = document.createElementNS(SVG, tag);
-  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value));
-  return el;
+  const element = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, String(value));
+  return element;
 }
 
-/** GitHub-style grid: one column per week, Monday at the top. */
 export function calendar(days: Day[]): HTMLElement {
   const weeks = Math.ceil(days.length / 7);
   const width = LEFT + weeks * (CELL + GAP);
@@ -59,39 +56,46 @@ export function calendar(days: Day[]): HTMLElement {
     cell.append(title);
     chart.append(cell);
   });
-  const legend = h("div", { className: "legend", "aria-hidden": "true" }, [
+  const legend = createElement("div", { className: "legend", "aria-hidden": "true" }, [
     "Less",
-    ...[0, 1, 2, 3, 4].map((band) => h("span", { className: `swatch band-${band}` })),
+    ...[0, 1, 2, 3, 4].map((band) => createElement("span", { className: `swatch band-${band}` })),
     "More",
   ]);
-  return h("figure", { className: "calendar" }, [
-    h("div", { className: "calendar-scroll" }, [chart]),
+  return createElement("figure", { className: "calendar" }, [
+    createElement("div", { className: "calendar-scroll" }, [chart]),
     legend,
   ]);
 }
 
-/** Ranked list of names with a proportional bar for each share. */
 export function shareList(
   shares: Share[],
   label: (name: string) => string = (name) => name,
 ): HTMLElement {
-  return h(
+  return createElement(
     "ol",
     { className: "shares" },
     shares.map((share) =>
-      h("li", {}, [
-        h("span", { className: "share-name", textContent: label(share.name) }),
-        h("span", { className: "share-words", textContent: `${formatNumber(share.words)} words` }),
-        h("span", { className: "share-track", "aria-hidden": "true" }, [
-          h("span", { className: "share-fill", style: `width: ${percent(share.share)}` }),
+      createElement("li", {}, [
+        createElement("span", { className: "share-name", textContent: label(share.name) }),
+        createElement("span", {
+          className: "share-words",
+          textContent: `${formatNumber(share.words)} words`,
+        }),
+        createElement("span", { className: "share-track", "aria-hidden": "true" }, [
+          createElement("span", {
+            className: "share-fill",
+            style: `width: ${percent(share.share)}`,
+          }),
         ]),
-        h("span", { className: "sr-only", textContent: `${percent(share.share)} of words` }),
+        createElement("span", {
+          className: "sr-only",
+          textContent: `${percent(share.share)} of words`,
+        }),
       ]),
     ),
   );
 }
 
-/** Vertical bars with a label under some of them. */
 export function histogram(
   values: number[],
   labels: string[],
@@ -99,21 +103,24 @@ export function histogram(
   unit: string,
 ): HTMLElement {
   const max = Math.max(1, ...values);
-  return h(
+  return createElement(
     "div",
     { className: "histogram", role: "list" },
     values.map((value, i) =>
-      h(
+      createElement(
         "div",
         { className: "column", role: "listitem", title: `${labels[i]}: ${plural(value, unit)}` },
         [
-          h("span", { className: "bar", style: `height: ${(value / max) * 100}%` }),
-          h("span", {
+          createElement("span", { className: "bar", style: `height: ${(value / max) * 100}%` }),
+          createElement("span", {
             className: "tick",
             "aria-hidden": "true",
             textContent: i % every === 0 ? labels[i] : "",
           }),
-          h("span", { className: "sr-only", textContent: `${labels[i]}: ${plural(value, unit)}` }),
+          createElement("span", {
+            className: "sr-only",
+            textContent: `${labels[i]}: ${plural(value, unit)}`,
+          }),
         ],
       ),
     ),

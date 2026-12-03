@@ -7,7 +7,6 @@ from collections import defaultdict
 
 
 def canonical(value):
-    # Canonical JSON distinguishes boolean, integer and float values.
     return json.dumps(value, sort_keys=True, allow_nan=False)
 
 

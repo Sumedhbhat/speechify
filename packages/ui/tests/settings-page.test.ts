@@ -24,7 +24,7 @@ function press(type: "keydown" | "keyup", code: string) {
 
 async function setup() {
   const page = createSettingsPage(ctx.deps);
-  document.body.append(page.el);
+  document.body.append(page.element);
   await page.show();
 }
 

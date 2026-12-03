@@ -23,7 +23,7 @@ let page: Page;
 
 async function setup() {
   page = createModelsPage(ctx.deps);
-  document.body.append(page.el);
+  document.body.append(page.element);
   await page.show();
 }
 
@@ -52,7 +52,6 @@ describe("models page", () => {
     expect(large.classList.contains("active")).toBe(false);
     expect(large.textContent).toContain("Nightly review");
     expect(button(large, "Download")).toBeTruthy();
-    // There is nothing to choose between.
     expect(document.body.textContent).not.toContain("Use for dictation");
     expect(document.body.textContent).not.toContain("Use as teacher");
     expect(document.body.textContent).not.toContain("Recognise as you speak");
@@ -122,7 +121,7 @@ describe("models page", () => {
     page = createModelsPage(ctx.deps);
     ctx.emit("modelProgress", { id: "large", done: 1, total: 10, finished: false, error: "" });
     ctx.emit("modelProgress", { id: "large", done: 2, total: 10, finished: false, error: "" });
-    document.body.append(page.el);
+    document.body.append(page.element);
     await page.show();
     expect(card("Whisper large").querySelector("progress")!.value).toBe(2);
   });
@@ -221,7 +220,6 @@ describe("models page", () => {
     });
     expect(document.querySelector(".pull")!.textContent).toBe("");
     expect(toasts()).toContain("qwen2.5:1.5b is ready");
-    // The server is asked again at once, so the button goes without waiting for the heartbeat.
     expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(asked + 1);
     await settle();
     expect(button(document, "Download with Ollama").hidden).toBe(true);
@@ -236,7 +234,6 @@ describe("models page", () => {
     });
     expect(toasts()).toContain("Ollama refused: no such model.");
 
-    // A failed re-check stays quiet; the heartbeat tries again.
     const before = toasts().length;
     ctx.api.rewriteStatus.mockRejectedValueOnce("Speechify is not responding.");
     ctx.emit("rewriteProgress", { id: "x", done: 0, total: 0, finished: true, error: "" });
@@ -256,7 +253,6 @@ describe("models page", () => {
     expect(download.hidden).toBe(true);
     expect(note().hidden).toBe(false);
 
-    // The button follows the name while it is typed, before the field saves.
     type(byLabel<HTMLInputElement>(document, "Model"), "gemma3:4b");
     expect(download.hidden).toBe(false);
     type(byLabel<HTMLInputElement>(document, "Model"), "llama3.2:3b");
@@ -268,7 +264,6 @@ describe("models page", () => {
     expect(download.hidden).toBe(false);
     expect(document.querySelector(".row .status-note.ok")!.hasAttribute("hidden")).toBe(true);
 
-    // A rejected save puts the saved name back, and the button follows it.
     ctx.api.saveSettings.mockRejectedValueOnce("Could not save.");
     type(byLabel<HTMLInputElement>(document, "Model"), "llama3.2:3b");
     expect(download.hidden).toBe(true);
@@ -277,14 +272,12 @@ describe("models page", () => {
     expect(byLabel<HTMLInputElement>(document, "Model").value).toBe("gemma3:4b");
     expect(download.hidden).toBe(false);
 
-    // The heartbeat notices the model arriving, e.g. pulled from a terminal.
     ctx.api.rewriteStatus.mockResolvedValue({ reachable: true, models: ["gemma3:4b"] });
     button(document, "Refresh").click();
     await settle();
     expect(download.hidden).toBe(true);
     expect(byText(document, ".status-note.ok", "gemma3:4b is downloaded").hidden).toBe(false);
 
-    // Another server is asked straight away; until it answers, the old list does not count.
     let answer: (status: RewriteStatus) => void = () => undefined;
     ctx.api.rewriteStatus.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const asked = ctx.api.rewriteStatus.mock.calls.length;
@@ -296,23 +289,20 @@ describe("models page", () => {
     await settle();
     expect(download.hidden).toBe(true);
 
-    // A server that stops answering cannot vouch for the model.
     ctx.api.rewriteStatus.mockResolvedValue(DOWN);
     button(document, "Refresh").click();
     await settle();
     expect(download.hidden).toBe(false);
     expect(download.disabled).toBe(true);
 
-    // A failed check of a new server stays quiet; the heartbeat tries again.
     const before = toasts().length;
     ctx.api.rewriteStatus.mockRejectedValueOnce("Speechify is not responding.");
     change(byLabel<HTMLInputElement>(document, "Server"), "http://third:11434");
     await settle();
     expect(toasts().slice(before)).toEqual([]);
 
-    // With the page closed, a server change waits for the page to open again.
     const field = byLabel<HTMLInputElement>(document, "Server");
-    page.el.remove();
+    page.element.remove();
     const calls = ctx.api.rewriteStatus.mock.calls.length;
     change(field, "http://fourth:11434");
     await settle();
@@ -323,7 +313,7 @@ describe("models page", () => {
     page = createModelsPage(ctx.deps);
     await ctx.deps.settings.update((s) => (s.theme = "dark"));
     expect(ctx.api.rewriteStatus).not.toHaveBeenCalled();
-    document.body.append(page.el);
+    document.body.append(page.element);
     await page.show();
     expect(button(document, "Download with Ollama").hidden).toBe(true);
   });
@@ -369,7 +359,6 @@ describe("models page", () => {
     expect(ollamaHas(["gemma3:4b"], "gemma3:1b")).toBe(false);
     expect(ollamaHas(["gemma3:4b"], "")).toBe(false);
     expect(ollamaHas(["gemma3"], "gemma3:latest")).toBe(true);
-    // A colon before the last "/" is a registry port, not a tag.
     expect(
       ollamaHas(["registry.example:5000/team/model:latest"], "registry.example:5000/team/model"),
     ).toBe(true);
@@ -405,7 +394,6 @@ describe("models page", () => {
     ).toEqual(["qwen2.5:1.5b", "llama3.2:3b"]);
     expect(button(document, "Refresh").disabled).toBe(false);
 
-    // Keyboard focus comes back to Refresh, but not away from a field the user moved to.
     refresh.focus();
     refresh.click();
     // A browser drops focus from a button when it is disabled; jsdom does not.
@@ -419,7 +407,6 @@ describe("models page", () => {
     await settle();
     expect(document.activeElement).toBe(byLabel(document, "Server"));
 
-    // Fields keep text typed while the check is still running.
     let answer!: (value: RewriteStatus) => void;
     ctx.api.rewriteStatus.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const field = byLabel<HTMLInputElement>(document, "Model");
@@ -437,7 +424,6 @@ describe("models page", () => {
     expect(document.querySelectorAll("#rewrite-models option")).toHaveLength(0);
     expect(button(document, "Download with Ollama").disabled).toBe(true);
 
-    // A server address typed just before clicking is saved before the server is asked.
     let saved!: () => void;
     ctx.api.saveSettings.mockReturnValueOnce(new Promise<void>((resolve) => (saved = resolve)));
     ctx.api.rewriteStatus.mockResolvedValue(UP);
@@ -449,7 +435,6 @@ describe("models page", () => {
     expect(button(document, "Refresh").disabled).toBe(true);
     saved();
     await settle();
-    // The new address is checked once it saves, and Refresh asks too; the newer answer wins.
     expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(asked + 2);
     expect(document.querySelector(".status-note.ok")!.textContent).toBe("Connected");
     expect(button(document, "Refresh").disabled).toBe(false);
@@ -475,13 +460,11 @@ describe("models page", () => {
       await vi.advanceTimersByTimeAsync(HEARTBEAT_MS - 1);
       expect(ctx.api.rewriteStatus).not.toHaveBeenCalled();
 
-      // Same answer: the page is left exactly as it was.
       const note = document.querySelector(".status-note.error")!.firstChild;
       await tick();
       expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(1);
       expect(document.querySelector(".status-note.error")!.firstChild).toBe(note);
 
-      // Ollama starts: the next beat shows it without a click.
       ctx.api.rewriteStatus.mockResolvedValue(UP);
       await tick();
       expect(document.querySelector(".status-note.ok")!.textContent).toBe("Connected");
@@ -489,14 +472,12 @@ describe("models page", () => {
       expect(document.querySelectorAll("#rewrite-models option")).toHaveLength(2);
       expect(button(document, "Refresh").disabled).toBe(false);
 
-      // A failed beat is quiet and the heartbeat keeps going.
       ctx.api.rewriteStatus.mockRejectedValueOnce("Speechify is not responding.");
       await tick();
       expect(toasts()).not.toContain("Speechify is not responding.");
       await tick();
       expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(4);
 
-      // A slow beat is never doubled up.
       let answer!: (value: RewriteStatus) => void;
       ctx.api.rewriteStatus.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
       await tick();
@@ -504,7 +485,6 @@ describe("models page", () => {
       await tick();
       expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(5);
 
-      // ...and when a Refresh answers first, the older, slower beat cannot undo it.
       ctx.api.rewriteStatus.mockResolvedValueOnce(DOWN);
       button(document, "Refresh").click();
       await settle();
@@ -516,7 +496,6 @@ describe("models page", () => {
       await tick();
       expect(document.querySelector(".status-note.ok")).not.toBeNull();
 
-      // Hidden window: no checks.
       const calls = ctx.api.rewriteStatus.mock.calls.length;
       Object.defineProperty(document, "hidden", { configurable: true, value: true });
       await tick();
@@ -526,30 +505,27 @@ describe("models page", () => {
       await tick();
       expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(calls + 1);
 
-      // Leaving the page stops it; showing the page again starts it once.
-      page.el.remove();
+      page.element.remove();
       await tick();
       await tick();
       expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(calls + 1);
-      document.body.append(page.el);
+      document.body.append(page.element);
       await page.show();
       await page.show();
       await tick();
       expect(ctx.api.rewriteStatus).toHaveBeenCalledTimes(calls + 2);
 
-      // A beat still pending when the page is opened again cannot undo the newer answer.
       let late!: (value: RewriteStatus) => void;
       ctx.api.rewriteStatus.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
       await tick();
-      page.el.remove();
-      document.body.append(page.el);
+      page.element.remove();
+      document.body.append(page.element);
       await page.show();
       expect(document.querySelector(".status-note.error")).not.toBeNull();
       late(UP);
       await settle();
       expect(document.querySelector(".status-note.error")).not.toBeNull();
 
-      // ...and a Refresh that answers while the page is opening wins over the page's own answer.
       let opened!: (value: Status) => void;
       ctx.api.getStatus.mockReturnValueOnce(new Promise((resolve) => (opened = resolve)));
       const showing = page.show();

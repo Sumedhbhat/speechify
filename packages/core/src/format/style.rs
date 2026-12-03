@@ -1,5 +1,3 @@
-//! Tone per destination: formal, casual, very casual, excited.
-
 use crate::settings::Style;
 
 /// Casual drops the closing full stop only on messages this short.
@@ -25,7 +23,7 @@ fn drop_final_stop(text: &str) -> String {
 
 /// Lowercases sentence starts, keeping "I", acronyms and mixed-case names.
 fn lowercase_starts(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+    let mut lowercased = String::with_capacity(text.len());
     let mut start = true;
     for word in text.split_inclusive([' ', '\n']) {
         let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
@@ -35,17 +33,17 @@ fn lowercase_starts(text: &str) -> String {
             && !bare.starts_with("I'");
         if start && plain {
             let at = word.find(char::is_alphabetic).unwrap();
-            out.push_str(&word[..at]);
+            lowercased.push_str(&word[..at]);
             let first = word[at..].chars().next().unwrap();
-            out.extend(first.to_lowercase());
-            out.push_str(&word[at + first.len_utf8()..]);
+            lowercased.extend(first.to_lowercase());
+            lowercased.push_str(&word[at + first.len_utf8()..]);
         } else {
-            out.push_str(word);
+            lowercased.push_str(word);
         }
         let end = word.trim_end();
         start = end.ends_with(['.', '!', '?']) || word.ends_with('\n') || (start && bare.is_empty());
     }
-    out
+    lowercased
 }
 
 pub fn apply_style(text: &str, style: Style) -> String {

@@ -1,10 +1,6 @@
-//! The focused application, and whether its focused control takes text.
-
-/// The window that has keyboard focus.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Window {
     pub app: String,
-    /// Executable file name, e.g. "slack.exe".
     pub process: String,
     pub title: String,
 }
@@ -12,7 +8,6 @@ pub struct Window {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Editable {
     Yes,
-    /// Focus is on something that is clearly not a text field.
     No,
     /// Could not tell. Callers should try to paste.
     Unknown,
@@ -71,7 +66,6 @@ mod imp {
             return Editable::Unknown;
         };
         let class = element.get_classname().unwrap_or_default();
-        // The desktop and the taskbar: nothing to type into.
         if matches!(
             class.as_str(),
             "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"

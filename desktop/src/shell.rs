@@ -1,6 +1,4 @@
-//! Windows and tray: where the bar sits and what the tray menu does.
-
-use crate::worker::{Msg, Shared};
+use crate::worker::{Shared, WorkerMessage};
 use speechify_application::app::Bar;
 use speechify_application::hotkey::Bind;
 use speechify_application::pointer::{self, Seen};
@@ -11,7 +9,6 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager};
 
-/// Gap between the bar and the bottom of the usable screen area.
 const MARGIN: f64 = 14.0;
 
 /// The bar window is only as large as what it shows, so it never blocks
@@ -36,16 +33,11 @@ fn bar_visible(window: &tauri::WebviewWindow, visible: bool) {
         extern "system" {
             fn ShowWindow(window: *mut std::ffi::c_void, command: i32) -> i32;
         }
+        const SW_SHOWNOACTIVATE: i32 = 4;
+        const SW_HIDE: i32 = 0;
         if let Ok(handle) = window.hwnd() {
             unsafe {
-                ShowWindow(
-                    handle.0,
-                    if visible {
-                        4 /* SW_SHOWNOACTIVATE */
-                    } else {
-                        0 /* SW_HIDE */
-                    },
-                );
+                ShowWindow(handle.0, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
             }
         }
     });
@@ -56,7 +48,6 @@ fn bar_visible(window: &tauri::WebviewWindow, visible: bool) {
     let _ = if visible { window.show() } else { window.hide() };
 }
 
-/// Sizes the bar for its state and centres it at the bottom of the screen.
 pub fn place_bar(app: &AppHandle, bar: &Bar) {
     let Some(window) = app.get_webview_window("bar") else {
         return;
@@ -233,7 +224,6 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
     if crate::updates::SUPPORTED {
-        // Just above "Quit Speechify".
         menu.insert(&update, 7)?;
         crate::updates::watch(app, update);
     }
@@ -256,17 +246,15 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         let shared = app.state::<Arc<Shared>>();
         match event.id().as_ref() {
             "open" => show_main(app, "home"),
-            // The Settings page checks for updates and offers to install.
             "settings" | "update" => show_main(app, "settings"),
-            "toggle" => shared.send(Msg::Input(Event::BarClick)),
+            "toggle" => shared.send(WorkerMessage::Input(Event::BarClick)),
             "paste" => {
-                // The menu has closed and no keys are held, so paste right away.
-                shared.send(Msg::Input(Event::Down(Bind::PasteLast)));
-                shared.send(Msg::Input(Event::Released));
+                shared.send(WorkerMessage::Input(Event::Down(Bind::PasteLast)));
+                shared.send(WorkerMessage::Input(Event::Released));
             }
             "copy" => {
-                shared.send(Msg::Input(Event::Down(Bind::CopyLast)));
-                shared.send(Msg::Input(Event::Released));
+                shared.send(WorkerMessage::Input(Event::Down(Bind::CopyLast)));
+                shared.send(WorkerMessage::Input(Event::Released));
             }
             "quit" => shared.quit(app),
             _ => {}

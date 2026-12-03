@@ -1,13 +1,19 @@
-// Notes: a scratchpad to dictate into. Saves itself as you type.
-
 import type { Note } from "../shared/api";
-import type { Deps, Page } from "../shared/deps";
+import type { PageDependencies, Page } from "../shared/deps";
 import { dateTime } from "../shared/format";
-import { confirmButton, debounce, emptyState, errorText, h, iconButton, toast } from "../shared/ui";
+import {
+  confirmButton,
+  debounce,
+  emptyState,
+  errorText,
+  createElement,
+  iconButton,
+  toast,
+} from "../shared/ui";
 
 const SAVE_MS = 600;
 
-export function createNotesPage({ api }: Deps): Page {
+export function createNotesPage({ api }: PageDependencies): Page {
   let notes: Note[] = [];
   let current: Note | null = null;
   let saving: Promise<unknown> = Promise.resolve();
@@ -15,28 +21,28 @@ export function createNotesPage({ api }: Deps): Page {
   // refresh never replaces them with the older stored copy.
   const unsaved = new Map<number, Note>();
 
-  const list = h("ul", { className: "note-list", "aria-label": "Notes" });
-  const title = h("input", {
+  const list = createElement("ul", { className: "note-list", "aria-label": "Notes" });
+  const title = createElement("input", {
     type: "text",
     className: "note-title",
     placeholder: "Untitled",
     "aria-label": "Title",
-    oninput: () => changed(),
+    oninput: () => saveEditorChanges(),
   });
-  const body = h("textarea", {
+  const body = createElement("textarea", {
     className: "note-body",
     placeholder: "Click here and dictate.",
     "aria-label": "Note",
-    oninput: () => changed(),
+    oninput: () => saveEditorChanges(),
   });
-  const state = h("p", { className: "hint note-state", "aria-live": "polite" });
+  const state = createElement("p", { className: "hint note-state", "aria-live": "polite" });
   const remove = confirmButton("Delete", "Delete this note?", () => void removeCurrent());
-  const editor = h("div", { className: "note-editor" }, [
-    h("div", { className: "row note-bar" }, [state, remove]),
+  const editor = createElement("div", { className: "note-editor" }, [
+    createElement("div", { className: "row note-bar" }, [state, remove]),
     title,
     body,
   ]);
-  const pane = h("div", { className: "note-pane" });
+  const pane = createElement("div", { className: "note-pane" });
 
   function persist(note: Note): void {
     saving = saving.then(async () => {
@@ -59,7 +65,7 @@ export function createNotesPage({ api }: Deps): Page {
     persist(note);
   }, SAVE_MS);
 
-  function changed(): void {
+  function saveEditorChanges(): void {
     state.textContent = "Editing";
     save(current!);
   }
@@ -67,8 +73,8 @@ export function createNotesPage({ api }: Deps): Page {
   function renderList(): void {
     list.replaceChildren(
       ...notes.map((note) =>
-        h("li", {}, [
-          h(
+        createElement("li", {}, [
+          createElement(
             "button",
             {
               type: "button",
@@ -77,11 +83,14 @@ export function createNotesPage({ api }: Deps): Page {
               onclick: () => select(note),
             },
             [
-              h("span", {
+              createElement("span", {
                 className: "note-link-title",
                 textContent: note.title.trim() || "Untitled",
               }),
-              h("span", { className: "hint", textContent: note.body.slice(0, 80) || "Empty" }),
+              createElement("span", {
+                className: "hint",
+                textContent: note.body.slice(0, 80) || "Empty",
+              }),
             ],
           ),
         ]),
@@ -137,7 +146,7 @@ export function createNotesPage({ api }: Deps): Page {
   }
 
   function newButton(): HTMLButtonElement {
-    return h("button", {
+    return createElement("button", {
       type: "button",
       className: "btn primary",
       textContent: "New note",
@@ -145,11 +154,11 @@ export function createNotesPage({ api }: Deps): Page {
     });
   }
 
-  const el = h("div", { className: "page notes" }, [
-    h("div", { className: "notes-layout" }, [
-      h("aside", { className: "note-side" }, [
-        h("div", { className: "row note-side-head" }, [
-          h("h1", { textContent: "Notes" }),
+  const element = createElement("div", { className: "page notes" }, [
+    createElement("div", { className: "notes-layout" }, [
+      createElement("aside", { className: "note-side" }, [
+        createElement("div", { className: "row note-side-head" }, [
+          createElement("h1", { textContent: "Notes" }),
           iconButton("plus", "New note", () => void create()),
         ]),
         list,
@@ -159,13 +168,12 @@ export function createNotesPage({ api }: Deps): Page {
   ]);
 
   return {
-    el,
+    element,
     async show() {
       save.flush();
       await saving;
       notes = (await api.notes()).map((note) => unsaved.get(note.id) ?? note);
       select(notes.find((note) => note.id === current?.id) ?? notes[0] ?? null);
-      // Try the refused edits again now that the user is back.
       [...unsaved.values()].forEach(persist);
     },
   };

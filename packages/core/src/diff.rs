@@ -1,6 +1,3 @@
-//! Word alignment between two texts, for accuracy scores and learning.
-
-/// Lowercase, without surrounding punctuation: how words are compared.
 pub fn normalize(word: &str) -> String {
     word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
 }
@@ -12,80 +9,83 @@ pub fn words(text: &str) -> Vec<&str> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Op<'a> {
+pub enum AlignmentOperation<'a> {
     Same(&'a str, &'a str),
-    /// Words in the first text replaced by words in the second.
     Change(Vec<&'a str>, Vec<&'a str>),
 }
 
-/// Aligns two texts word by word and groups neighbouring differences.
-pub fn align<'a>(before: &'a str, after: &'a str) -> Vec<Op<'a>> {
-    let (a, b) = (words(before), words(after));
-    let (na, nb): (Vec<String>, Vec<String>) = (
-        a.iter().map(|w| normalize(w)).collect(),
-        b.iter().map(|w| normalize(w)).collect(),
+pub fn align<'a>(before: &'a str, after: &'a str) -> Vec<AlignmentOperation<'a>> {
+    let (before_words, after_words) = (words(before), words(after));
+    let (normalized_before, normalized_after): (Vec<String>, Vec<String>) = (
+        before_words.iter().map(|w| normalize(w)).collect(),
+        after_words.iter().map(|w| normalize(w)).collect(),
     );
-    let width = b.len() + 1;
-    let mut cost = vec![0u32; (a.len() + 1) * width];
-    for i in 0..=a.len() {
-        for j in 0..=b.len() {
+    let width = after_words.len() + 1;
+    let mut cost = vec![0u32; (before_words.len() + 1) * width];
+    for i in 0..=before_words.len() {
+        for j in 0..=after_words.len() {
             cost[i * width + j] = if i == 0 {
                 j as u32
             } else if j == 0 {
                 i as u32
             } else {
-                let change = cost[(i - 1) * width + j - 1] + u32::from(na[i - 1] != nb[j - 1]);
+                let change =
+                    cost[(i - 1) * width + j - 1] + u32::from(normalized_before[i - 1] != normalized_after[j - 1]);
                 change
                     .min(cost[(i - 1) * width + j] + 1)
                     .min(cost[i * width + j - 1] + 1)
             };
         }
     }
-    let mut ops: Vec<Op> = Vec::new();
-    let push_change = |ops: &mut Vec<Op<'a>>, from: Option<&'a str>, to: Option<&'a str>| {
-        if !matches!(ops.last(), Some(Op::Change(..))) {
-            ops.push(Op::Change(vec![], vec![]));
+    let mut operations: Vec<AlignmentOperation> = Vec::new();
+    let push_change = |operations: &mut Vec<AlignmentOperation<'a>>, from: Option<&'a str>, to: Option<&'a str>| {
+        if !matches!(operations.last(), Some(AlignmentOperation::Change(..))) {
+            operations.push(AlignmentOperation::Change(vec![], vec![]));
         }
-        if let Some(Op::Change(left, right)) = ops.last_mut() {
+        if let Some(AlignmentOperation::Change(left, right)) = operations.last_mut() {
             left.extend(from);
             right.extend(to);
         }
     };
-    let (mut i, mut j) = (a.len(), b.len());
+    let (mut i, mut j) = (before_words.len(), after_words.len());
     while i > 0 || j > 0 {
-        let here = cost[i * width + j];
-        if i > 0 && j > 0 && na[i - 1] == nb[j - 1] && here == cost[(i - 1) * width + j - 1] {
-            ops.push(Op::Same(a[i - 1], b[j - 1]));
+        let current_cost = cost[i * width + j];
+        if i > 0
+            && j > 0
+            && normalized_before[i - 1] == normalized_after[j - 1]
+            && current_cost == cost[(i - 1) * width + j - 1]
+        {
+            operations.push(AlignmentOperation::Same(before_words[i - 1], after_words[j - 1]));
             (i, j) = (i - 1, j - 1);
-        } else if i > 0 && j > 0 && here == cost[(i - 1) * width + j - 1] + 1 {
-            push_change(&mut ops, Some(a[i - 1]), Some(b[j - 1]));
+        } else if i > 0 && j > 0 && current_cost == cost[(i - 1) * width + j - 1] + 1 {
+            push_change(&mut operations, Some(before_words[i - 1]), Some(after_words[j - 1]));
             (i, j) = (i - 1, j - 1);
-        } else if i > 0 && here == cost[(i - 1) * width + j] + 1 {
-            push_change(&mut ops, Some(a[i - 1]), None);
+        } else if i > 0 && current_cost == cost[(i - 1) * width + j] + 1 {
+            push_change(&mut operations, Some(before_words[i - 1]), None);
             i -= 1;
         } else {
-            push_change(&mut ops, None, Some(b[j - 1]));
+            push_change(&mut operations, None, Some(after_words[j - 1]));
             j -= 1;
         }
     }
-    ops.reverse();
-    for op in &mut ops {
-        if let Op::Change(left, right) = op {
+    operations.reverse();
+    for operation in &mut operations {
+        if let AlignmentOperation::Change(left, right) = operation {
             left.reverse();
             right.reverse();
         }
     }
-    ops
+    operations
 }
 
 /// Word error rate of `hypothesis` against `reference`, from 0 upward.
-pub fn wer(reference: &str, hypothesis: &str) -> f64 {
+pub fn word_error_rate(reference: &str, hypothesis: &str) -> f64 {
     let total = words(reference).len();
     let errors: usize = align(reference, hypothesis)
         .iter()
-        .map(|op| match op {
-            Op::Same(..) => 0,
-            Op::Change(left, right) => left.len().max(right.len()),
+        .map(|operation| match operation {
+            AlignmentOperation::Same(..) => 0,
+            AlignmentOperation::Change(left, right) => left.len().max(right.len()),
         })
         .sum();
     if total == 0 {

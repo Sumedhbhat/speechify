@@ -123,7 +123,6 @@ fn downloads_resume_and_cancel() {
         Reply::status(404, "gone"),
         Reply::json("late"),
     ]);
-    // Cancelled part-way: the partial file stays for next time.
     assert_eq!(
         http()
             .download(&server.url("/m"), &dest, &mut |_, _| false)
@@ -142,7 +141,6 @@ fn downloads_resume_and_cancel() {
     assert_eq!(std::fs::read_to_string(&dest).unwrap(), "0123456789");
     assert_eq!(last, (10, 10));
     assert!(server.requests()[1].head.to_lowercase().contains("range: bytes=5-"));
-    // A server without range support restarts from zero.
     std::fs::write(dest.with_extension("part"), "stale").unwrap();
     http().download(&server.url("/m"), &dest, &mut |_, _| true).unwrap();
     assert_eq!(std::fs::read_to_string(&dest).unwrap(), "whole");

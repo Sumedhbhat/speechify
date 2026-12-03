@@ -263,7 +263,6 @@ fn explain(status: i32) -> String {
     }
 }
 
-/// The runtime's abort callback: whether the run's stop flag is set.
 type Stopped = unsafe extern "C" fn(*mut c_void) -> bool;
 
 unsafe extern "C" fn stopped(flag: *mut c_void) -> bool {
@@ -291,7 +290,7 @@ const LIBRARY: &str = "libtranscribe.so";
 
 /// A struct fits when the runtime's version is no larger than the space
 /// reserved here and no smaller than the fields this file reads.
-fn abi_fits(actual: usize, reserved: usize) -> bool {
+fn abi_size_is_supported(actual: usize, reserved: usize) -> bool {
     actual <= reserved && actual + SPARE_BYTES >= reserved
 }
 
@@ -336,7 +335,7 @@ unsafe fn check_abi(api: &Api) -> Result<()> {
     ];
     let fits = sizes
         .iter()
-        .all(|(which, reserved)| abi_fits((api.transcribe_abi_struct_size)(*which), *reserved));
+        .all(|(which, reserved)| abi_size_is_supported((api.transcribe_abi_struct_size)(*which), *reserved));
     fits.then_some(())
         .ok_or_else(|| "The speech runtime does not match this version of Speechify; reinstall it".into())
 }
@@ -448,22 +447,16 @@ fn group(pieces: impl Iterator<Item = (String, f32)>) -> Vec<crate::asr::Heard> 
     }
 }
 
-/// The voice-activity model shipped next to the runtime (Silero VAD 6.2).
 pub const DETECTOR_FILE: &str = "silero-vad-v6.2-F32.gguf";
 
-/// How the voice detector decides what counts as speech.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Detection {
-    /// Speech probability from which a frame starts speech, 0 to 1.
     pub threshold: f64,
     /// Shorter bursts are dropped: clicks, taps, a single cough.
     pub min_speech_ms: i32,
-    /// A pause this long ends a stretch of speech.
     pub min_silence_ms: i32,
 }
 
-/// A neural voice-activity detector. Unlike a loudness threshold, it tells
-/// a whisper from a keyboard, so quiet speech is kept and noise is not.
 pub struct Detector {
     runtime: &'static Runtime,
     model: *mut c_void,
@@ -506,7 +499,6 @@ impl Detector {
         }
     }
 
-    /// The stretches of 16 kHz audio that contain speech, as sample ranges.
     pub fn speech(&mut self, audio: &[f32], how: &Detection) -> Result<Vec<Range<usize>>> {
         let api = &self.runtime.api;
         unsafe {
@@ -544,7 +536,6 @@ impl Drop for Detector {
     }
 }
 
-/// A loaded speech model.
 pub struct Engine {
     runtime: &'static Runtime,
     model: *mut c_void,
@@ -555,9 +546,7 @@ pub struct Engine {
     languages: Vec<String>,
     detector: Option<Detector>,
     heard: Vec<crate::asr::Heard>,
-    /// The model is made to recognise speech as it comes.
     streams: bool,
-    /// A stream was started and not yet ended.
     streaming: bool,
 }
 
@@ -565,8 +554,6 @@ pub struct Engine {
 unsafe impl Send for Engine {}
 
 impl Engine {
-    /// Loads `model` using the runtime in `runtime_dir`. `device` is "auto",
-    /// "cpu", "vulkan", "metal" or "cuda".
     pub fn open(runtime_dir: &Path, model: &Path, device: &str) -> Result<Engine> {
         Self::open_if(runtime_dir, model, device, trusted)
     }
@@ -656,12 +643,10 @@ impl Engine {
         Ok(engine)
     }
 
-    /// Whether this model can use the recogniser's vocabulary hint.
     pub fn supports_vocabulary(&self) -> bool {
         unsafe { (self.runtime.api.transcribe_model_supports)(self.model, FEATURE_VOCABULARY) }
     }
 
-    /// The last run's words, from its tokens and their probabilities.
     unsafe fn words(&self) -> Vec<crate::asr::Heard> {
         let api = &self.runtime.api;
         let pieces = (0..(api.transcribe_n_tokens)(self.session).max(0)).map(|index| {
@@ -673,7 +658,6 @@ impl Engine {
         group(pieces)
     }
 
-    /// Uses `detector` to find speech before recognising it.
     pub fn with_detector(mut self, detector: Detector) -> Engine {
         self.detector = Some(detector);
         self
@@ -726,7 +710,6 @@ impl Engine {
         }
     }
 
-    /// The device the model actually runs on, e.g. "vulkan NVIDIA GeForce RTX 4060".
     pub fn device(&self) -> &str {
         &self.device
     }
@@ -829,7 +812,6 @@ impl Recognizer for Engine {
             run.language = if known { language.as_ptr() } else { run.language };
             let pnc = (api.transcribe_model_supports)(self.model, FEATURE_PNC);
             run.pnc = if pnc { PNC_ON } else { run.pnc };
-            // The family's own defaults: its most accurate setting.
             let mut stream: StreamParams = std::mem::zeroed();
             (api.transcribe_stream_params_init)(&mut stream);
             check((api.transcribe_stream_begin)(self.session, &run, &stream))?;

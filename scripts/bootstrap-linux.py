@@ -31,25 +31,25 @@ PACKAGES = [
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parents[1]
     sysroot = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / ".build" / "sysroot"
-    debs = sysroot.parent / "debs"
+    download_directory = sysroot.parent / "debs"
     # Start clean, so packages from an earlier run (possibly older versions)
     # are never extracted over this run's.
-    shutil.rmtree(debs, ignore_errors=True)
-    debs.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(download_directory, ignore_errors=True)
+    download_directory.mkdir(parents=True, exist_ok=True)
     sysroot.mkdir(parents=True, exist_ok=True)
-    plan = subprocess.check_output(["apt-get", "-s", "install", "--no-install-recommends", *PACKAGES], text=True)
+    install_plan = subprocess.check_output(["apt-get", "-s", "install", "--no-install-recommends", *PACKAGES], text=True)
     # apt lists only what it would install; packages already on this machine
     # are missing from the plan but still needed in the sysroot.
-    planned = [line.split()[1] for line in plan.splitlines() if line.startswith("Inst ")]
-    names = sorted(set(planned) | set(PACKAGES))
+    planned_packages = [line.split()[1] for line in install_plan.splitlines() if line.startswith("Inst ")]
+    names = sorted(set(planned_packages) | set(PACKAGES))
 
     def fetch(name: str) -> None:
-        subprocess.run(["apt-get", "download", name], cwd=debs, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["apt-get", "download", name], cwd=download_directory, check=True, stdout=subprocess.DEVNULL)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(fetch, names))
-    for deb in sorted(debs.glob("*.deb")):
-        subprocess.run(["dpkg-deb", "-x", str(deb), str(sysroot)], check=True)
+    for package_file in sorted(download_directory.glob("*.deb")):
+        subprocess.run(["dpkg-deb", "-x", str(package_file), str(sysroot)], check=True)
     # Development packages link to runtime libraries that are already on the
     # system and so were not downloaded; point those links at the system copy.
     system = pathlib.Path("/usr/lib/x86_64-linux-gnu")

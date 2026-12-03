@@ -1,9 +1,6 @@
-// Form controls bound to one setting. Each saves as soon as it changes, shows
-// the shell's error under itself when a save is rejected, and reverts.
-
 import type { Settings } from "./api";
 import type { SettingsStore } from "./settings";
-import { h, nextId, type Child } from "./ui";
+import { createElement, nextId, type Child } from "./ui";
 
 interface Labelled {
   label: string;
@@ -15,7 +12,6 @@ export interface Binding<T> extends Labelled {
   set: (settings: Settings, value: T) => void;
 }
 
-/** Wires a control's value to the store; returns the commit function. */
 function bind<T>(
   store: SettingsStore,
   settings: Settings,
@@ -43,18 +39,19 @@ function field(
   error: HTMLElement,
   className = "field",
 ): HTMLElement {
-  return h("div", { className }, [
-    h("div", { className: "field-text" }, [
-      h("label", { htmlFor: id, textContent: binding.label }),
-      binding.hint && h("p", { className: "hint", id: `${id}-hint`, textContent: binding.hint }),
+  return createElement("div", { className }, [
+    createElement("div", { className: "field-text" }, [
+      createElement("label", { htmlFor: id, textContent: binding.label }),
+      binding.hint &&
+        createElement("p", { className: "hint", id: `${id}-hint`, textContent: binding.hint }),
     ]),
-    h("div", { className: "field-control" }, [control]),
+    createElement("div", { className: "field-control" }, [control]),
     error,
   ]);
 }
 
 function errorSlot(): HTMLElement {
-  return h("p", { className: "field-error", role: "alert", hidden: true });
+  return createElement("p", { className: "field-error", role: "alert", hidden: true });
 }
 
 function describedBy(id: string, binding: Labelled): string | undefined {
@@ -68,7 +65,7 @@ export function toggle(
 ): HTMLElement {
   const id = nextId("toggle");
   const error = errorSlot();
-  const input = h("input", {
+  const input = createElement("input", {
     type: "checkbox",
     id,
     className: "switch",
@@ -90,10 +87,10 @@ export function select(
   const options = [...binding.options];
   const current = binding.get(settings);
   if (!options.some(([value]) => value === current)) options.push([current, current]);
-  const input = h(
+  const input = createElement(
     "select",
     { id, "aria-describedby": describedBy(id, binding) },
-    options.map(([value, label]) => h("option", { value, textContent: label })),
+    options.map(([value, label]) => createElement("option", { value, textContent: label })),
   );
   const commit = bind(store, settings, binding, (value) => (input.value = value), error);
   input.addEventListener("change", () => void commit(input.value));
@@ -112,7 +109,7 @@ export function text(
 ): HTMLElement {
   const id = nextId("text");
   const error = errorSlot();
-  const input = h("input", {
+  const input = createElement("input", {
     id,
     type: binding.type ?? "text",
     placeholder: binding.placeholder ?? "",
@@ -124,20 +121,19 @@ export function text(
   const write = (value: string) => {
     if (input.value === value) return;
     input.value = value;
-    // A rejected save puts the old value back; tell anyone following the typing.
     input.dispatchEvent(new Event("input"));
   };
   const commit = bind(store, settings, binding, write, error);
   input.addEventListener("change", () => void commit(input.value.trim()));
   const { reset } = binding;
   if (!reset) return field(id, binding, input, error);
-  const button = h("button", {
+  const button = createElement("button", {
     type: "button",
     className: "btn",
     textContent: reset.label,
     onclick: () => void commit(reset.value),
   });
-  return field(id, binding, h("div", { className: "stacked" }, [input, button]), error);
+  return field(id, binding, createElement("div", { className: "stacked" }, [input, button]), error);
 }
 
 export function number(
@@ -147,7 +143,7 @@ export function number(
 ): HTMLElement {
   const id = nextId("number");
   const error = errorSlot();
-  const input = h("input", {
+  const input = createElement("input", {
     id,
     type: "number",
     min: String(binding.min),
@@ -158,17 +154,18 @@ export function number(
   const write = (value: number) => (input.value = String(value));
   const commit = bind(store, settings, binding, write, error);
   input.addEventListener("change", () => {
-    // Empty or invalid input falls back to the minimum; the range is clamped.
     const value = Math.round(Number(input.value) || binding.min);
     void commit(Math.min(binding.max, Math.max(binding.min, value)));
   });
   const control = binding.unit
-    ? h("span", { className: "with-unit" }, [input, h("span", { textContent: binding.unit })])
+    ? createElement("span", { className: "with-unit" }, [
+        input,
+        createElement("span", { textContent: binding.unit }),
+      ])
     : input;
   return field(id, binding, control, error);
 }
 
-// Keyboard codes for modifiers: the plain name, then the name with its side.
 const MODIFIERS: Record<string, [string, string]> = {
   ControlLeft: ["Ctrl", "Left Ctrl"],
   ControlRight: ["Ctrl", "Right Ctrl"],
@@ -215,9 +212,11 @@ function shortcutKeys(value: string): (Node | string)[] {
   if (!value) return ["Off"];
   const twice = value.endsWith(TWICE);
   const keys = twice ? value.slice(0, -TWICE.length) : value;
-  const names = keys.split("+").map((key): Node | string => h("kbd", { textContent: key }));
+  const names = keys
+    .split("+")
+    .map((key): Node | string => createElement("kbd", { textContent: key }));
   return twice
-    ? [...names, h("span", { className: "shortcut-twice", textContent: "twice" })]
+    ? [...names, createElement("span", { className: "shortcut-twice", textContent: "twice" })]
     : names;
 }
 
@@ -240,14 +239,14 @@ export function shortcut(
 ): HTMLElement {
   const id = nextId("shortcut");
   const error = errorSlot();
-  const keys = h("span", { className: "shortcut-keys", "aria-live": "polite" });
-  const record = h("button", {
+  const keys = createElement("span", { className: "shortcut-keys", "aria-live": "polite" });
+  const record = createElement("button", {
     type: "button",
     id,
     className: "btn",
     "aria-describedby": describedBy(id, binding),
   });
-  const clear = h("button", {
+  const clear = createElement("button", {
     type: "button",
     className: "btn danger-quiet",
     textContent: "Clear",
@@ -319,7 +318,10 @@ export function shortcut(
     held = [];
     keys.replaceChildren(
       ...shortcutKeys(value),
-      h("span", { className: "shortcut-twice", textContent: "tap again for a double-tap" }),
+      createElement("span", {
+        className: "shortcut-twice",
+        textContent: "tap again for a double-tap",
+      }),
     );
     again = setTimeout(() => finish(value), TAP_MS);
   };
@@ -343,12 +345,11 @@ export function shortcut(
     window.addEventListener("keyup", release, true);
     pause(true);
   });
-  // Clicking elsewhere or leaving the window gives up.
   record.addEventListener("blur", () => {
     if (held) cancel();
   });
   clear.addEventListener("click", () => void commit(""));
   stop();
-  const control = h("span", { className: "shortcut" }, [keys, record, clear]);
+  const control = createElement("span", { className: "shortcut" }, [keys, record, clear]);
   return field(id, binding, control, error);
 }

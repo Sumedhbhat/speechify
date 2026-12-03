@@ -1,14 +1,10 @@
-//! American to Indian (British) spelling.
-
 use super::Edits;
 use crate::settings::Spelling;
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// Stems whose -ize/-yze family takes an s: organize, organizing, organization.
 const IZE: &str = "organ|real|recogn|apolog|priorit|final|util|optim|custom|summar|emphas|minim|maxim|author|categor|critic|general|special|standard|normal|visual|initial|synchron|memor|modern|central|character|capital|familiar|personal|local|monet|legal|mobil|stabil|neutral|anal|paral|digit|global|social|formal|ital|materi|hospital|civil|subsid";
 
-/// Whole words; `|` separates the American form from the Indian one.
 const WORDS: &[&str] = &[
     "color|colour",
     "colors|colours",
@@ -164,10 +160,10 @@ pub fn apply(text: &str, spelling: Spelling, edits: &mut Edits) -> String {
         return text.to_string();
     }
     let mut count = 0;
-    let out = MATCHER.replace_all(text, |caps: &regex::Captures| {
-        let found = &caps[0];
+    let corrected = MATCHER.replace_all(text, |matches: &regex::Captures| {
+        let found = &matches[0];
         let lower = found.to_lowercase();
-        let fixed = if caps.get(1).is_some() {
+        let fixed = if matches.get(1).is_some() {
             // The last z before the suffix: "organization" → "organisation".
             let at = lower.rfind('z').unwrap();
             format!("{}s{}", &lower[..at], &lower[at + 1..])
@@ -184,7 +180,7 @@ pub fn apply(text: &str, spelling: Spelling, edits: &mut Edits) -> String {
         match_case(found, &fixed)
     });
     edits.spellings += count;
-    out.into_owned()
+    corrected.into_owned()
 }
 
 #[cfg(test)]

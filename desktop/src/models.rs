@@ -1,5 +1,3 @@
-//! `Engines` for a real desktop: loads and keeps the speech and language models.
-
 use crate::diagnostics;
 use speechify_application::app::Engines;
 use speechify_core::asr::{Recognizer, Remote, Shared};
@@ -19,7 +17,7 @@ impl Recognizer for Diagnosed {
         self.0.name()
     }
     fn transcribe(&mut self, audio: &[f32], hint: &speechify_core::asr::Hint) -> Result<String> {
-        diagnostics::attempt("speech.transcribe", || self.0.transcribe(audio, hint))
+        diagnostics::trace_result("speech.transcribe", || self.0.transcribe(audio, hint))
     }
     fn transcribe_until(
         &mut self,
@@ -27,10 +25,10 @@ impl Recognizer for Diagnosed {
         hint: &speechify_core::asr::Hint,
         stop: &std::sync::atomic::AtomicBool,
     ) -> Result<String> {
-        diagnostics::attempt("speech.transcribe", || self.0.transcribe_until(audio, hint, stop))
+        diagnostics::trace_result("speech.transcribe", || self.0.transcribe_until(audio, hint, stop))
     }
     fn detect(&mut self, audio: &[f32], threshold: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-        diagnostics::scope("speech.detect", || {
+        diagnostics::trace_duration("speech.detect", || {
             let result = self.0.detect(audio, threshold);
             diagnostics::event(
                 "speech.detect",
@@ -50,17 +48,17 @@ impl Recognizer for Diagnosed {
         self.0.streams()
     }
     fn stream_start(&mut self, hint: &speechify_core::asr::Hint, stop: &std::sync::atomic::AtomicBool) -> Result<()> {
-        diagnostics::attempt("speech.stream_start", || self.0.stream_start(hint, stop))
+        diagnostics::trace_result("speech.stream_start", || self.0.stream_start(hint, stop))
     }
     fn stream_feed(
         &mut self,
         audio: &[f32],
         stop: &std::sync::atomic::AtomicBool,
     ) -> Result<speechify_core::asr::Streamed> {
-        diagnostics::attempt("speech.stream_feed", || self.0.stream_feed(audio, stop))
+        diagnostics::trace_result("speech.stream_feed", || self.0.stream_feed(audio, stop))
     }
     fn stream_end(&mut self, stop: &std::sync::atomic::AtomicBool) -> Result<speechify_core::asr::Streamed> {
-        diagnostics::attempt("speech.stream_end", || self.0.stream_end(stop))
+        diagnostics::trace_result("speech.stream_end", || self.0.stream_end(stop))
     }
 }
 
@@ -68,10 +66,10 @@ struct DiagnosedChat(Chat);
 
 impl Rewriter for DiagnosedChat {
     fn rewrite(&self, system: &str, user: &str) -> Result<String> {
-        diagnostics::attempt("rewrite", || self.0.rewrite(system, user))
+        diagnostics::trace_result("rewrite", || self.0.rewrite(system, user))
     }
     fn rewrite_timed(&self, system: &str, user: &str) -> Result<(String, speechify_core::trace::ModelTime)> {
-        diagnostics::attempt("rewrite", || self.0.rewrite_timed(system, user))
+        diagnostics::trace_result("rewrite", || self.0.rewrite_timed(system, user))
     }
     fn model(&self) -> &str {
         self.0.model()
@@ -81,7 +79,6 @@ impl Rewriter for DiagnosedChat {
     }
 }
 
-/// What the UI shows about the speech engine.
 #[derive(Debug, Clone, Default)]
 pub struct SpeechStatus {
     pub ready: bool,
@@ -93,8 +90,6 @@ pub struct Models {
     pub runtime_dir: PathBuf,
     pub models_dir: PathBuf,
     pub status: Arc<Mutex<SpeechStatus>>,
-    /// The loaded everyday recogniser and the settings it was loaded for.
-    /// Pieces of a recording are recognised with it on threads of their own.
     everyday: Option<(String, Shared<Diagnosed>)>,
     chat: Option<(String, DiagnosedChat)>,
     teacher: Option<Diagnosed>,
@@ -123,14 +118,14 @@ impl Models {
                 model.name
             ));
         }
-        let mut engine = diagnostics::attempt("model.open", || {
+        let mut engine = diagnostics::trace_result("model.open", || {
             Engine::open(&self.runtime_dir, &catalog::path(&self.models_dir, model), device)
         })?;
         // The voice detector ships with the runtime. Without it, speech is
         // found by loudness, which can miss very quiet speech.
         let detector = self.runtime_dir.join(DETECTOR_FILE);
         if let Ok(found) =
-            diagnostics::attempt("detector.open", || Detector::open(&self.runtime_dir, &detector, device))
+            diagnostics::trace_result("detector.open", || Detector::open(&self.runtime_dir, &detector, device))
         {
             engine = engine.with_detector(found);
         }
@@ -183,12 +178,10 @@ impl Models {
         }
     }
 
-    /// Loads the everyday model ahead of the first dictation.
     pub fn preload(&mut self, settings: &Settings) {
-        let _ = diagnostics::attempt("model.preload", || self.load_everyday(settings));
+        let _ = diagnostics::trace_result("model.preload", || self.load_everyday(settings));
     }
 
-    /// Frees the teacher's models once a review is over.
     pub fn release_teacher(&mut self) {
         self.teacher = None;
         self.teacher_chat = None;
@@ -250,10 +243,8 @@ impl Engines for Models {
 
     fn teacher(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)> {
         if self.teacher.is_none() {
-            // The teacher runs on the same device as live dictation.
             self.teacher = Some(self.open(&catalog::teacher(), &settings.speech.device)?.0);
         }
-        // The larger language model may take a while per dictation; nobody is waiting.
         let teacher_chat = chat(settings, &settings.teacher.rewrite_model, Duration::from_secs(180));
         let available = settings.rewrite.enabled
             && teacher_chat
@@ -279,7 +270,7 @@ impl Engines for Models {
         self.warmed = Some(Instant::now());
         let warmer = chat(settings, &settings.rewrite.model, Duration::from_secs(60));
         std::thread::spawn(move || {
-            let _ = diagnostics::attempt("rewrite.warm", || warmer.0.warm());
+            let _ = diagnostics::trace_result("rewrite.warm", || warmer.0.warm());
         });
     }
 }

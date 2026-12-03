@@ -7,16 +7,15 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python="${1:-python3}"
-url="${TEST_MODEL_URL:-https://huggingface.co/handy-computer/whisper-tiny.en-gguf/resolve/9dd46e00ef0577e354e658c07b3ac5580e9cd211/whisper-tiny.en-Q8_0.gguf}"
-sha="${TEST_MODEL_SHA256:-e8c9b73c06344307d8b346e07fbe93dd88d894627854bcff31523f1ce44394fa}"
+model_url="${TEST_MODEL_URL:-https://huggingface.co/handy-computer/whisper-tiny.en-gguf/resolve/9dd46e00ef0577e354e658c07b3ac5580e9cd211/whisper-tiny.en-Q8_0.gguf}"
+model_sha256="${TEST_MODEL_SHA256:-e8c9b73c06344307d8b346e07fbe93dd88d894627854bcff31523f1ce44394fa}"
 model="$root/.build/models/whisper-tiny.en-Q8_0.gguf"
 # A small transducer model: the only family that reports per-word confidence.
 token_url="${TEST_TOKEN_MODEL_URL:-https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/1c3f0d5378fdd358905cc410a93ed9e64f52d170/parakeet-tdt_ctc-110m-Q4_K_M.gguf}"
-token_sha="${TEST_TOKEN_MODEL_SHA256:-486414fd90185a8c8a4ced7c123cfb133ff4f7958426c6b8bd9049946b56b448}"
+token_model_sha256="${TEST_TOKEN_MODEL_SHA256:-486414fd90185a8c8a4ced7c123cfb133ff4f7958426c6b8bd9049946b56b448}"
 token_model="$root/.build/models/parakeet-tdt_ctc-110m-Q4_K_M.gguf"
-# A small model made to recognise speech as it is spoken.
 stream_url="${TEST_STREAM_MODEL_URL:-https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf/resolve/4125c28c22a76494162094ab3566387cd92fb2f5/moonshine-streaming-tiny-Q8_0.gguf}"
-stream_sha="${TEST_STREAM_MODEL_SHA256:-930e4622ad3a24158b91406c30c977fa6a26b34cb32d6ac3e57cfb23383a869e}"
+stream_model_sha256="${TEST_STREAM_MODEL_SHA256:-930e4622ad3a24158b91406c30c977fa6a26b34cb32d6ac3e57cfb23383a869e}"
 stream_model="$root/.build/models/moonshine-streaming-tiny-Q8_0.gguf"
 
 "$python" "$root/scripts/fetch-native.py"
@@ -42,9 +41,9 @@ fetch() {
   fi
   mv "$1.part" "$1"
 }
-fetch "$model" "$url" "$sha"
-fetch "$token_model" "$token_url" "$token_sha"
-fetch "$stream_model" "$stream_url" "$stream_sha"
+fetch "$model" "$model_url" "$model_sha256"
+fetch "$token_model" "$token_url" "$token_model_sha256"
+fetch "$stream_model" "$stream_url" "$stream_model_sha256"
 
 # Native paths, so the same file works in Git Bash on Windows.
 native="$root/desktop/resources/native"

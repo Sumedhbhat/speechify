@@ -405,27 +405,27 @@ def main():
     parser.add_argument("--out-json", required=True)
     parser.add_argument("--out-md", required=True)
     parser.add_argument("--out-summary")
-    args = parser.parse_args()
-    sides = load_platforms(args.results)
+    arguments = parser.parse_args()
+    sides = load_platforms(arguments.results)
     current = sides["head"]
     missing = [label for key, label in PLATFORMS if key not in current]
-    if args.complete and missing:
+    if arguments.complete and missing:
         sys.exit(f"No results from {', '.join(missing)}")
     baseline = (
-        {"head_sha": args.main_sha, "ref": args.main_ref, "platforms": sides["main"]} if args.main_sha else None
+        {"head_sha": arguments.main_sha, "ref": arguments.main_ref, "platforms": sides["main"]} if arguments.main_sha else None
     )
     record = {
         "schema": SCHEMA,
-        "pr": args.pr,
-        "head_sha": args.head_sha,
+        "pr": arguments.pr,
+        "head_sha": arguments.head_sha,
         "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "run_url": args.run_url,
+        "run_url": arguments.run_url,
         "platforms": current,
     }
-    Path(args.out_json).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    Path(args.out_md).write_text(comment(current, baseline, args.run_url, args.head_sha), encoding="utf-8")
-    if args.out_summary:
-        Path(args.out_summary).write_text(render(current, baseline, args.run_url, head_sha=args.head_sha), encoding="utf-8")
+    Path(arguments.out_json).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    Path(arguments.out_md).write_text(comment(current, baseline, arguments.run_url, arguments.head_sha), encoding="utf-8")
+    if arguments.out_summary:
+        Path(arguments.out_summary).write_text(render(current, baseline, arguments.run_url, head_sha=arguments.head_sha), encoding="utf-8")
 
 
 if __name__ == "__main__":

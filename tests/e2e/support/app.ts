@@ -72,16 +72,20 @@ function freePort(): Promise<number> {
   });
 }
 
-function isolated(dir: string): NodeJS.ProcessEnv {
-  const own = (name: string) => path.join(dir, "home", name);
+function isolatedHomeEnvironment(dir: string): NodeJS.ProcessEnv {
+  const sandboxHomePath = (name: string) => path.join(dir, "home", name);
   return {
-    XDG_CONFIG_HOME: own("config"),
-    XDG_CACHE_HOME: own("cache"),
-    XDG_DATA_HOME: own("data"),
+    XDG_CONFIG_HOME: sandboxHomePath("config"),
+    XDG_CACHE_HOME: sandboxHomePath("cache"),
+    XDG_DATA_HOME: sandboxHomePath("data"),
   };
 }
 
-async function ready(port: number, child: ChildProcess, failure: () => Error | undefined) {
+async function waitForWebDriver(
+  port: number,
+  child: ChildProcess,
+  failure: () => Error | undefined,
+) {
   const deadline = Date.now() + STARTUP_MS;
   while (Date.now() < deadline) {
     const failed = failure();
@@ -108,7 +112,7 @@ async function start(name: string, dir: string, port: number): Promise<Running> 
   const child = spawn(APP, [], {
     env: {
       ...process.env,
-      ...isolated(dir),
+      ...isolatedHomeEnvironment(dir),
       SPEECHIFY_E2E_DATA_DIR: path.join(dir, "data"),
       TAURI_WEBDRIVER_PORT: String(port),
     },
@@ -121,9 +125,9 @@ async function start(name: string, dir: string, port: number): Promise<Running> 
   process.once("exit", orphan);
   child.once("exit", () => process.off("exit", orphan));
   try {
-    await ready(port, child, () => failure);
+    await waitForWebDriver(port, child, () => failure);
   } catch (error) {
-    await exit(child);
+    await stopProcess(child);
     throw error;
   }
   return { name, dir, port, process: child };
@@ -142,23 +146,23 @@ function exited(child: ChildProcess): boolean {
   return child.exitCode !== null || child.signalCode !== null;
 }
 
-async function exit(child: ChildProcess): Promise<void> {
+async function stopProcess(child: ChildProcess): Promise<void> {
   if (exited(child)) return;
-  const done = new Promise((resolve) => child.once("exit", resolve));
+  const exitEvent = new Promise((resolve) => child.once("exit", resolve));
   child.kill();
-  await done;
+  await exitEvent;
 }
 
 export async function stop(): Promise<void> {
   if (!running) return;
-  await exit(running.process);
+  await stopProcess(running.process);
   running = undefined;
 }
 
 export async function restart(): Promise<void> {
   if (!running) throw new Error("Speechify is not running");
   const { name, dir, port } = running;
-  await exit(running.process);
+  await stopProcess(running.process);
   running = undefined;
   running = await start(name, dir, port);
   const quiet = (level: "silent" | "warn") =>

@@ -1,5 +1,3 @@
-//! Turns spoken enumerations into numbered or bulleted lists.
-
 use super::{tidy::capitalize, Edits};
 
 const ORDINALS: &[&[&str]] = &[
@@ -17,7 +15,6 @@ const ORDINALS: &[&[&str]] = &[
 const CARDINALS: &[&str] = &[
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
 ];
-/// Words that introduce a marker and carry nothing: "and second", "number two".
 const LEADS: &[&str] = &["and", "then", "number", "point", "also"];
 
 fn core(word: &str) -> String {
@@ -30,9 +27,7 @@ fn ends_clause(word: &str) -> bool {
 
 #[derive(Clone, Copy)]
 struct Marker {
-    /// First token of the marker including lead words.
     start: usize,
-    /// First token of the item text.
     end: usize,
     value: usize,
     /// Set off by punctuation or an ordinal, so it is not an ordinary number.
@@ -195,7 +190,6 @@ fn assemble(intro: &str, items: Vec<String>, outro: &str) -> String {
     out
 }
 
-/// Evidence of an actual spoken enumeration, shared with model vetting.
 pub(crate) fn enumerated(text: &str) -> bool {
     let words: Vec<&str> = text.split_whitespace().collect();
     let introduced = words

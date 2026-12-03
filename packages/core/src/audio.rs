@@ -1,10 +1,8 @@
-//! Sample conversion, silence trimming, WAV files and the bar's level meter.
-
 use crate::Result;
 
 /// Everything downstream works on 16 kHz mono.
 pub const RATE: u32 = 16_000;
-const FRAME: usize = 320; // 20 ms
+const FRAME: usize = 320;
 /// Speech shorter than this is a cough or a key click.
 pub const MIN_SPEECH_MS: u64 = 160;
 
@@ -31,7 +29,6 @@ pub struct Resampler {
     /// Input not yet fully used; `held[0]` is input sample number `offset`.
     held: Vec<f32>,
     offset: usize,
-    /// Input samples received and output samples produced so far.
     received: usize,
     produced: usize,
 }
@@ -47,7 +44,6 @@ impl Resampler {
         }
     }
 
-    /// The 16 kHz samples that `input` completes.
     pub fn push(&mut self, input: &[f32]) -> Vec<f32> {
         self.held.extend_from_slice(input);
         self.received += input.len();
@@ -55,7 +51,6 @@ impl Resampler {
         self.emit(|index, received| index + 1 < received)
     }
 
-    /// The last samples, once the recording has ended.
     pub fn finish(&mut self) -> Vec<f32> {
         self.emit(|_, _| true)
     }
@@ -74,7 +69,6 @@ impl Resampler {
             out.push(here + (next - here) * (position - index as f64) as f32);
             self.produced += 1;
         }
-        // Keep only the input the next output sample still needs.
         let needed = ((self.produced as f64 * self.step) as usize).min(self.received);
         self.held.drain(..needed - self.offset);
         self.offset = needed;
@@ -114,13 +108,12 @@ pub const FALLBACK_THRESHOLD: f64 = 0.15;
 /// Below this the microphone delivered no usable signal (about -80 dBFS):
 /// it is muted, unplugged or switched off.
 const NO_SIGNAL: f32 = 1e-4;
-/// Quiet recordings are raised until their loud moments reach this level.
 const TARGET_PEAK: f32 = 0.25;
 /// At most 50 dB of gain, so a near-silent microphone is not turned into hiss.
 const MAX_GAIN: f32 = 316.0;
 /// Room kept before and after detected speech so word edges are not cut.
-const LEAD_SAMPLES: usize = 3200; // 200 ms
-const TAIL_SAMPLES: usize = 4800; // 300 ms
+const LEAD_SAMPLES: usize = 3200;
+const TAIL_SAMPLES: usize = 4800;
 
 /// Raises a quiet recording to a normal level. The gain comes from the
 /// 99.5th-percentile sample, so a single loud click does not stop a soft
@@ -157,14 +150,10 @@ pub fn trim_to(samples: &[f32], regions: &[std::ops::Range<usize>], also: Option
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Trimmed {
     pub samples: Vec<f32>,
-    /// Time spent speaking, used for words-per-minute.
     pub speech_ms: u64,
-    /// Where the kept samples sit in the original recording.
     pub span: std::ops::Range<usize>,
 }
 
-/// Cuts leading and trailing silence. Returns no samples when nobody spoke,
-/// which also keeps the recogniser from inventing words out of noise.
 pub fn trim(samples: &[f32]) -> Trimmed {
     let Some((span, speech_ms, peak)) = loudness(samples) else { return Trimmed::default() };
     let (start, end) = (span.start, span.end);
@@ -209,35 +198,32 @@ fn loudness(samples: &[f32]) -> Option<(std::ops::Range<usize>, u64, f32)> {
     if speech_ms < MIN_SPEECH_MS || !sustained {
         return None;
     }
-    // Keep a little room so word edges are not clipped.
     let start = first.saturating_sub(10) * FRAME;
     let end = ((last + 15) * FRAME).min(samples.len());
     Some((start..end, speech_ms, peak))
 }
 
-/// 16-bit mono WAV at 16 kHz.
 pub fn encode_wav(samples: &[f32]) -> Vec<u8> {
-    let data = samples.len() as u32 * 2;
-    let mut out = Vec::with_capacity(44 + data as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data.to_le_bytes());
+    let pcm_byte_count = samples.len() as u32 * 2;
+    let mut wav = Vec::with_capacity(44 + pcm_byte_count as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + pcm_byte_count).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&RATE.to_le_bytes());
+    wav.extend_from_slice(&(RATE * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&pcm_byte_count.to_le_bytes());
     for sample in samples {
-        out.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+        wav.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
     }
-    out
+    wav
 }
 
-/// Reads 16-bit PCM WAV of any rate and channel count into 16 kHz mono.
 pub fn decode_wav(bytes: &[u8]) -> Result<Vec<f32>> {
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err("Not a WAV file".into());
@@ -287,16 +273,16 @@ pub fn chime(kind: Chime, rate: u32) -> Vec<f32> {
         Chime::Error => [311.13, 233.08],
     };
     let per_note = (rate as f32 * 0.07) as usize;
-    let mut out = Vec::with_capacity(per_note * 2);
+    let mut samples = Vec::with_capacity(per_note * 2);
     for frequency in notes {
         for i in 0..per_note {
-            let t = i as f32 / rate as f32;
+            let elapsed_seconds = i as f32 / rate as f32;
             // Fast attack, smooth decay: a soft "tick" rather than a beep.
             let envelope = (i as f32 / 60.0).min(1.0) * (1.0 - i as f32 / per_note as f32).powi(2);
-            out.push((t * frequency * std::f32::consts::TAU).sin() * envelope * 0.25);
+            samples.push((elapsed_seconds * frequency * std::f32::consts::TAU).sin() * envelope * 0.25);
         }
     }
-    out
+    samples
 }
 
 #[cfg(any(test, feature = "fakes"))]
