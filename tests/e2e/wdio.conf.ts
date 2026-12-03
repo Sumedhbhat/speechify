@@ -44,6 +44,9 @@ export const config: Options.Testrunner & { capabilities: WebdriverIO.Capabiliti
     try {
       prepareApp();
     } catch (error) {
+      const name = "preflight";
+      startReplay(name);
+      recordStartFailure(name, error);
       throw new SevereServiceError(error instanceof Error ? error.message : String(error));
     }
   },

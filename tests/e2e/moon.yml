@@ -36,7 +36,7 @@ tasks:
       - "group://rust"
       - "group://workspace"
   run:
-    script: "cargo build -p speechify --features e2e --locked && cargo build -p speechify-e2e --locked && wdio run tests/e2e/wdio.conf.ts"
+    script: "cargo build -p speechify --features e2e --profile e2e --locked && cargo build -p speechify-e2e --locked && wdio run tests/e2e/wdio.conf.ts"
     deps: ["ui:build"]
     inputs:
       - "**/*"

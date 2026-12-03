@@ -22,7 +22,7 @@ const POLL_MS = 2_000;
 
 export const OUTPUT = path.join(ROOT, ".build", "e2e");
 export const FIXTURE = path.join(ROOT, "tests", "e2e", "fixtures", "library.json");
-const BUILT = path.join(TARGET, "debug", `speechify${EXE}`);
+const BUILT = path.join(TARGET, "e2e", `speechify${EXE}`);
 const APP = path.join(OUTPUT, "bin", `speechify${EXE}`);
 const SEED = path.join(TARGET, "debug", `seed${EXE}`);
 

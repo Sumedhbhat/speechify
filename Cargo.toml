@@ -37,6 +37,9 @@ windows = "=0.62.2"
 debug = 0
 incremental = false
 
+[profile.e2e]
+inherits = "dev"
+
 [profile.release]
 debug = 0
 strip = true

@@ -1,6 +1,6 @@
 import { browser } from "@wdio/globals";
 import type { Frameworks, Services } from "@wdio/types";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { OUTPUT, specName } from "./app.ts";
 
@@ -65,6 +65,7 @@ export function startReplay(name: string): void {
 
 export function recordStartFailure(name: string, error: unknown): void {
   const spec = specRecord(name);
+  if (!existsSync(path.resolve(REPLAY, name, spec.log))) spec.log = "";
   const message = error instanceof Error ? error.message : String(error);
   spec.tests.push({ title: "Start Speechify", state: "failed", error: message, ms: 0, frames: [] });
   save(spec);

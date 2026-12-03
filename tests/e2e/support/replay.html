@@ -357,15 +357,17 @@
       );
       let first = null;
       for (const spec of SPECS) {
-        nav.append(
-          el("div", { className: "spec" }, [
-            `${spec.name} · `,
+        const heading = el("div", { className: "spec", textContent: spec.name });
+        if (spec.log) {
+          heading.append(
+            " · ",
             el("a", {
               href: `${encodeURIComponent(spec.name)}/${spec.log}`,
               textContent: "app log",
             }),
-          ]),
-        );
+          );
+        }
+        nav.append(heading);
         for (const test of spec.tests) {
           const button = el("button", { type: "button", className: `test ${test.state}` }, [
             el("span", { className: "dot" }),
