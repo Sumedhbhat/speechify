@@ -1,23 +1,3 @@
-//! Recognising a recording while it is still being made.
-//!
-//! Waiting for the whole recording before recognising any of it makes the
-//! wait after a long dictation grow with its length. Instead, whenever the
-//! speaker pauses, everything up to the pause is recognised straight away,
-//! while they go on talking. When they stop, only the words since the last
-//! pause are left, so the wait stays about the same however long they spoke.
-//!
-//! Pieces end only in pauses the voice detector found, never inside a word.
-//! A recogniser without a detector gets the whole recording at the end, as
-//! before.
-//!
-//! A recogniser that can work on a thread of its own recognises each piece
-//! there, so a key release or a cancel never waits for a piece to finish:
-//! a cancel drops it, and a release waits only for the words it needs.
-//!
-//! A model made to stream (Parakeet Unified, say) needs no pauses: it is
-//! given the audio as it arrives and settles the text as it goes. When the
-//! speaker stops, only the last second or so is left for it.
-
 use crate::asr::{is_phantom, isolate, strip_tags, Heard, Hint, Recognizer, Streamed};
 use crate::audio::{self, Trimmed, RATE};
 use crate::job::Job;
@@ -29,9 +9,7 @@ use std::time::{Duration, Instant};
 const MS: usize = RATE as usize / 1000;
 /// Pieces are at least this long: the recogniser does better with some context.
 pub const MIN_PIECE_MS: usize = 3_000;
-/// A silence at least this long between two stretches of speech can end a piece.
 pub const PAUSE_MS: usize = 400;
-/// Speech counts as finished once this much silence follows it.
 pub const SETTLED_MS: usize = 700;
 pub const LOOK_EVERY_MS: usize = 400;
 /// A piece longer than this ends at its longest silence, however short.
@@ -95,7 +73,6 @@ pub struct Live {
     heard: Vec<Heard>,
     detected_speech: bool,
     recognized_piece_count: usize,
-    /// The recogniser has no voice detector, so nothing ends early.
     no_voice_detector: bool,
     last_recognition_ms: u64,
     /// The piece being recognised elsewhere, if any. Dropping it, as a
@@ -113,7 +90,6 @@ struct Stream {
     /// The model has answered a feed, so how far behind it is means something
     /// (the first feed also warms the model up).
     answered: bool,
-    /// Something went wrong: the whole recording is recognised at the end.
     broken: bool,
     settled: String,
     handed: usize,
@@ -146,8 +122,6 @@ impl Live {
         self.last_recognition_ms
     }
 
-    /// Samples at the start of the recording already recognised. The next
-    /// call to `advance` wants the recording from here on.
     pub fn consumed_samples(&self) -> usize {
         self.consumed_samples
     }
@@ -244,9 +218,6 @@ impl Live {
         Ok(true)
     }
 
-    /// Recognises what is left of `recording`, the whole of it, and returns
-    /// the transcript, or `None` when there was no speech in it at all.
-    /// The recording is left behind, so `last_recognition_ms` can still be read.
     pub fn finish(
         &mut self,
         recording: &[f32],
@@ -257,7 +228,6 @@ impl Live {
             return self.end_stream(recording, recognizer, hint);
         }
         if let Some(PendingRecognition { job, cut, speech_ms }) = self.pending_recognition.take() {
-            // A piece that failed is simply recognised again with the rest.
             let _ = self.record_piece_result(cut, speech_ms, job.wait());
         }
         let rest = &recording[self.consumed_samples.min(recording.len())..];
@@ -322,9 +292,6 @@ impl Live {
         }
     }
 
-    /// Takes in what the model made of `length` more samples, and hands out
-    /// any sentences it has settled. On an error the stream is given up,
-    /// and the whole recording is recognised when it ends.
     fn record_stream_result(&mut self, length: usize, answer: Result<StreamResult>) -> Result<bool> {
         let (streamed, speech_ms, start, took) = match answer {
             Ok(answer) => answer,
@@ -350,9 +317,6 @@ impl Live {
         Ok(true)
     }
 
-    /// Ends the stream with the rest of `recording` and returns all of its
-    /// text. When the stream broke, the whole recording is recognised again
-    /// from the start instead.
     fn end_stream(
         &mut self,
         recording: &[f32],
@@ -434,8 +398,6 @@ impl Live {
         }))
     }
 
-    /// Where the finished part of `pending` ends, if anywhere: the middle
-    /// of the last pause that leaves a long enough piece before it.
     fn find_cut(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer) -> Result<Option<usize>> {
         let Some(loud) = audio::normalize(pending) else { return Ok(None) };
         let Some(found) = recognizer.detect(&loud, audio::DETECTION.threshold) else {
@@ -446,7 +408,6 @@ impl Live {
         let Some(last) = regions.last() else { return Ok(None) };
         let cuts = &self.cuts;
         let mut gaps: Vec<Range<usize>> = regions.windows(2).map(|pair| pair[0].end..pair[1].start).collect();
-        // Speech followed by enough silence has ended, even if nothing came after it yet.
         if pending.len() >= last.end + cuts.settled {
             gaps.push(last.end..pending.len());
         }
@@ -503,8 +464,6 @@ impl Live {
         })
     }
 
-    /// Takes in a piece recognised elsewhere. On an error nothing moves on,
-    /// so the piece is tried again.
     fn record_piece_result(&mut self, cut: usize, speech_ms: u64, answer: Result<Answer>) -> Result<()> {
         let (raw, heard, start, took) = answer?;
         self.record(&raw, heard, speech_ms, start, took);

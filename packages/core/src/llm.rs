@@ -40,7 +40,6 @@ impl Chat {
         }
     }
 
-    /// A base URL ending in /v1 speaks the OpenAI API; anything else is Ollama.
     fn uses_openai_api(&self) -> bool {
         self.url.ends_with("/v1")
     }
@@ -180,8 +179,6 @@ pub struct Brief<'a> {
     pub target: &'a Target,
     pub vocabulary: &'a [String],
     pub examples: &'a [(String, String)],
-    /// The cleaned-up text that comes before RAW in the same dictation,
-    /// when a long one is cleaned up in blocks while it is being spoken.
     pub before: &'a str,
 }
 
@@ -319,9 +316,6 @@ fn unwrap_answer(output: &str) -> String {
     text
 }
 
-/// Vets a cleanup answer against what was heard. `None` means the model
-/// went off the rails (answered the question, invented text) and the
-/// rule-based result should be used instead. `Some("")` means "nothing said".
 pub fn vet_cleanup(raw: &str, output: &str) -> Option<String> {
     vet_cleanup_after(raw, output, "")
 }
@@ -345,7 +339,6 @@ pub fn vet_cleanup_after(raw: &str, output: &str, before: &str) -> Option<String
         return None;
     }
     let (heard, written) = (content_words(raw), content_words(&text));
-    // A cleanup never grows the text much, and almost all its words were spoken.
     if text.split_whitespace().count() > raw.split_whitespace().count() * 3 / 2 + 8 {
         return None;
     }

@@ -131,10 +131,6 @@ export function debounce<A extends unknown[]>(
   return debounced;
 }
 
-/**
- * Makes a destructive button ask once: the first press arms it and changes its
- * label, a second press within a few seconds runs the action.
- */
 export function confirmButton(
   label: string,
   confirmLabel: string,

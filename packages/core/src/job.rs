@@ -11,7 +11,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
-/// Work running on its own thread. Dropping it asks the work to stop.
 pub struct Job<T> {
     result: Receiver<Result<T>>,
     stop: Arc<AtomicBool>,
@@ -20,8 +19,6 @@ pub struct Job<T> {
 const LOST: &str = "The work stopped unexpectedly";
 
 impl<T: Send + 'static> Job<T> {
-    /// Starts `work`, which is told through its flag when nobody wants its
-    /// answer any more, and can stop early then.
     pub fn start(work: impl FnOnce(&AtomicBool) -> Result<T> + Send + 'static) -> Job<T> {
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, result) = sync_channel(1);

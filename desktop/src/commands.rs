@@ -48,8 +48,6 @@ pub struct Status {
     version: String,
     platform: &'static str,
     wayland: bool,
-    /// Global shortcuts can be read: false on Wayland, or on a Mac where
-    /// Speechify has not been allowed Accessibility access.
     shortcuts: bool,
     updates: bool,
     speech_ready: bool,
@@ -100,7 +98,6 @@ pub async fn check_update(app: AppHandle) -> Result<Option<Update>> {
     }))
 }
 
-/// Installs the newest release and restarts; returns only on failure.
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<()> {
     crate::updates::install(&app).await

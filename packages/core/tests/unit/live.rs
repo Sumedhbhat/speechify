@@ -426,14 +426,12 @@ fn a_feed_that_has_finished_counts_before_the_lag_is_judged() {
         live
     };
     let talker = || Talker::new(&["Kept up. To", "Kept up. Too. Then"], "Kept up. Too. Then done.");
-    // Counted, the model is one second behind, not four and a half.
     let mut asr = Shared::new(talker());
     let mut live = start(&mut asr);
     assert!(live.advance(&recording[1000 * MS..5500 * MS], &mut asr, &HINT).unwrap());
     assert!(live.listening());
     let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
     assert_eq!((heard.raw.as_str(), heard.revised), ("Kept up. Too. Then done.", false));
-    // The same holds when the key goes up before it is looked at.
     let mut asr = Shared::new(talker());
     let mut live = start(&mut asr);
     let heard = live.finish(&recording[..5500 * MS], &mut asr, &HINT).unwrap().unwrap();

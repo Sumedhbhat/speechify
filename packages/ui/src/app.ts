@@ -56,7 +56,6 @@ export function createApp(root: HTMLElement, base: Pick<PageDependencies, "api" 
 
   const statusDot = createElement("span", { className: "status-dot" });
   const statusText = createElement("span", { textContent: "Starting" });
-  // Shown under the status so every screenshot says which build it came from.
   const versionLine = createElement("p", { className: "version-line" });
   const content = createElement("main", { className: "content", tabIndex: -1 });
   const links = PAGES.map(({ id, label }) =>

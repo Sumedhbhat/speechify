@@ -142,8 +142,6 @@ fn clipboard_sequence_number() -> Option<u32> {
     None
 }
 
-/// Puts dictated text on the clipboard, asking clipboard managers and
-/// clipboard history not to record it.
 fn set_transient(clipboard: &mut Clipboard, text: &str) -> Result<(), arboard::Error> {
     #[cfg(windows)]
     {

@@ -99,8 +99,6 @@ impl Http {
         Ok(())
     }
 
-    /// Downloads to `dest`, resuming a partial `dest.part` file. `progress`
-    /// receives (bytes so far, total or 0) and returns false to cancel.
     pub fn download(&self, url: &str, destination: &Path, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<()> {
         let partial_path = destination.with_extension("part");
         let existing_bytes = std::fs::metadata(&partial_path)

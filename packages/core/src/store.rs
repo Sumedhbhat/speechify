@@ -361,7 +361,6 @@ impl Store {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
     }
 
-    /// Newest first. `search` matches the text, what was heard and the app.
     pub fn history(&self, search: &str, limit: u32, offset: u32) -> Result<Vec<Dictation>> {
         let like = format!(
             "%{}%",
@@ -420,7 +419,6 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes dictations and returns their audio files for removal.
     pub fn delete_dictations(&self, ids: Option<&[i64]>) -> Result<Vec<String>> {
         let transaction = self.conn.unchecked_transaction().map_err(err)?;
         let rows = match ids {
@@ -449,7 +447,6 @@ impl Store {
             .collect())
     }
 
-    /// Applies the retention setting; returns audio files to remove.
     pub fn prune(&self, retention: Retention, clock: Clock) -> Result<Vec<String>> {
         self.prune_attempts(retention, clock)?;
         self.delete_dictations(Some(&self.expired(retention, clock)?))
@@ -584,7 +581,6 @@ impl Store {
         Ok(added > 0)
     }
 
-    /// Deletes a word and remembers not to learn it again.
     pub fn remove_word(&self, id: i64) -> Result<()> {
         let found: Option<(String, String)> = self
             .conn
@@ -824,7 +820,6 @@ impl Store {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
     }
 
-    /// Accepting adds the correction to the dictionary; rejecting forgets it for good.
     pub fn resolve_suggestion(&self, id: i64, accept: bool, source: &str, clock: Clock) -> Result<()> {
         let found: Option<(String, String)> = self
             .conn
@@ -915,7 +910,6 @@ impl Store {
             .map_err(err)
     }
 
-    /// The newest examples, preferring the same kind of app.
     pub fn examples(&self, category: Category, limit: usize) -> Vec<(String, String)> {
         let query = "SELECT raw, gold FROM examples ORDER BY category = ?1 DESC, id DESC LIMIT ?2";
         let read = || -> rusqlite::Result<Vec<(String, String)>> {

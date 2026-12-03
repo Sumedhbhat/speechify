@@ -1,9 +1,5 @@
 name: Release
 
-# Nightly prereleases come from main and stable releases from release/X.Y
-# branches. Pull requests build every installer and publish nothing.
-# See docs/releases.md.
-
 on:
   push:
     branches: [main, "release/**"]
@@ -34,7 +30,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The workspace Cargo.toml is the only place the version is written.
           manifest="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           case "$GITHUB_REF" in
             refs/heads/release/*)
@@ -135,8 +130,6 @@ jobs:
         env:
           CHANNEL: ${{ needs.version.outputs.channel }}
         run: |
-          # Nightlies update from nightly.json; everything else from the
-          # stable.json named in tauri.conf.json.
           config="{\"version\":\"$VERSION\"}"
           if [ "$CHANNEL" = nightly ]; then
             feed="https://github.com/$GITHUB_REPOSITORY/releases/download/updates/nightly.json"

@@ -33,9 +33,9 @@ fn status_codes_read_like_sentences() {
     assert!(abi_size_is_supported(40, 40 + SPARE_BYTES) && abi_size_is_supported(48 + SPARE_BYTES, 48 + SPARE_BYTES));
     assert!(!abi_size_is_supported(200, 100) && !abi_size_is_supported(8, 16 + SPARE_BYTES));
     assert!(trusted("vulkan NVIDIA GeForce RTX 4060") && !trusted("metal Apple Paravirtual device"));
-    assert_eq!(unsafe { text(ptr::null()) }, "");
-    assert_eq!(unsafe { sized_text(ptr::null(), 4) }, "");
-    assert_eq!(unsafe { sized_text(c"words".as_ptr(), 4) }, "word");
+    assert_eq!(unsafe { read_c_string_lossy(ptr::null()) }, "");
+    assert_eq!(unsafe { read_utf8_lossy(ptr::null(), 4) }, "");
+    assert_eq!(unsafe { read_utf8_lossy(c"words".as_ptr(), 4) }, "word");
 }
 
 #[test]
@@ -103,8 +103,6 @@ fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
     assert_eq!(not_a_detector, "That file is not a voice-detection model");
     assert!(Detector::open(&runtime, &runtime.join("missing.gguf"), "cpu").is_err());
 
-    // End to end: 50 dB quieter than recorded, under microphone hiss,
-    // the speech is still found and understood; the hiss alone is not speech.
     let engine = Engine::open(&runtime, &model, "cpu").unwrap();
     let mut plain = Engine::open(&runtime, &model, "cpu").unwrap();
     assert!(plain.detect(&speech, 0.35).is_none());
@@ -156,7 +154,6 @@ fn tokens_join_into_words_with_the_least_certain_piece() {
     let words = group(pieces.iter().map(|(text, p)| (text.to_string(), *p)));
     let shown: Vec<(&str, f32)> = words.iter().map(|w| (w.word.as_str(), w.p)).collect();
     assert_eq!(shown, [("Sumedh", 0.4), ("Bhat,", 0.8)]);
-    // A first token without a leading space still starts a word.
     assert_eq!(group([("Hi".to_string(), 0.7)].into_iter())[0].word, "Hi");
     assert!(group([(" Hi".to_string(), f32::NAN)].into_iter()).is_empty());
     assert!(group(std::iter::empty()).is_empty());

@@ -1,7 +1,3 @@
-// The contract between the UI and the Rust shell. Every type here mirrors a
-// serde type in `core/`, `application/` or `desktop/`; every function is one
-// Tauri command.
-
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -157,7 +153,7 @@ export interface Rule {
 export interface Day {
   date: string;
   words: number;
-  band: number; // 0..4
+  band: number;
 }
 export interface Share {
   name: string;
@@ -177,11 +173,11 @@ export interface Insights {
   streak: number;
   longest_streak: number;
   active_days: number;
-  days: Day[]; // oldest first, starts on a Monday
+  days: Day[];
   apps: Share[];
   categories: Share[];
   hours: number[];
-  weekdays: number[]; // 7 entries, Monday first
+  weekdays: number[];
   median_ms: number;
   p95_ms: number;
   rewritten_share: number;
@@ -206,7 +202,7 @@ export interface Status {
   version: string;
   platform: "windows" | "macos" | "linux";
   wayland: boolean;
-  shortcuts: boolean; // global shortcuts work; false on Wayland, or on a Mac without Accessibility
+  shortcuts: boolean;
   updates: boolean;
   speech_ready: boolean;
   speech_device: string;
@@ -266,7 +262,6 @@ export const api = {
   pauseShortcuts: (paused: boolean) => invoke<void>("pause_shortcuts", { paused }),
   getStatus: () => invoke<Status>("get_status"),
   checkUpdate: () => invoke<Update | null>("check_update"),
-  /** Replaces the app with the newest release and restarts; resolves only on failure. */
   installUpdate: () => invoke<void>("install_update"),
 
   history: (search: string, limit: number, offset: number) =>
@@ -302,7 +297,6 @@ export const api = {
   saveRules: (rules: Rule[]) => invoke<void>("save_rules", { rules }),
 
   models: () => invoke<SpeechModel[]>("models"),
-  /** Progress arrives on the "model-progress" event. */
   downloadModel: (id: string) => invoke<void>("download_model", { id }),
   cancelDownload: (id: string) => invoke<void>("cancel_download", { id }),
   deleteModel: (id: string) => invoke<void>("delete_model", { id }),
@@ -310,7 +304,6 @@ export const api = {
   rewriteStatus: () => invoke<RewriteStatus>("rewrite_status"),
 
   teacherStatus: () => invoke<TeacherStatus>("teacher_status"),
-  /** Starts a review now; "teacher-finished" fires when it ends. */
   runTeacher: () => invoke<void>("run_teacher"),
   exportTraining: () => invoke<string>("export_training"),
   exportDiagnostics: () => invoke<string>("export_diagnostics"),

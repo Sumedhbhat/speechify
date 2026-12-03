@@ -11,8 +11,6 @@ use std::{collections::HashSet, fs, io::Write, path::Path, time::Instant};
 
 const THRESHOLDS: &[f64] = &[0.15, 0.25, 0.35, 0.5, 0.65];
 
-/// The voice detector alone, so the app's own `asr::isolate` can be used
-/// to decide what is kept; it never transcribes.
 struct DetectOnly(Detector);
 
 impl Recognizer for DetectOnly {
@@ -128,7 +126,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
         if done.contains(&clip.id) {
             continue;
         }
-        // Clip paths may be relative to the manifest's own folder.
         let path = manifest.parent().unwrap_or(Path::new(".")).join(&clip.path);
         let raw = audio::decode_wav(&fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)?;
         let started = Instant::now();
@@ -169,7 +166,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
         });
         if let (Some(engine), "speech", false) = (engine.as_mut(), clip.label.as_str(), clip.reference.is_empty()) {
             for (key, trimmed) in [("old", &old), ("new", &chosen)] {
-                // A dropped recording types nothing: every reference word is missed.
                 let (text, took) = if trimmed.samples.is_empty() {
                     (String::new(), 0.0)
                 } else {

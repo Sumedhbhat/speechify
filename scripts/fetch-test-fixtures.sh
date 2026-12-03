@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Fetches what the speech-engine tests need: the pinned native runtime and a
-# tiny Whisper model. Writes .build/test-env.sh, which points the tests at them.
-#
-#   bash scripts/fetch-test-fixtures.sh [python-command]
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,8 +22,6 @@ fetch() {
   if [ -f "$1" ] && check "$1" "$3"; then
     return 0
   fi
-  # Nothing invalid stays in the cache: drop a bad copy first, download beside
-  # the target, and move it in only once it checks out.
   rm -f "$1" "$1.part"
   if ! curl --fail --location --silent --show-error --retry 3 -o "$1.part" "$2"; then
     rm -f "$1.part"

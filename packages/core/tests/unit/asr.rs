@@ -1,8 +1,6 @@
 use super::*;
 use crate::testing::{Reply, Server};
 
-/// A model made to stream: each feed settles the next text in `settles`
-/// (the last one stays once they run out), and ending gives `ending`.
 pub(crate) struct Talker {
     pub settles: Vec<Result<String>>,
     pub ending: Result<String>,

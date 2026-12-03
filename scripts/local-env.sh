@@ -9,7 +9,6 @@ export LD_LIBRARY_PATH="$_library_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 _include_dirs="$SPEECHIFY_SYSROOT/usr/include:$SPEECHIFY_SYSROOT/usr/include/x86_64-linux-gnu"
 export C_INCLUDE_PATH="$_include_dirs${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}"
 export CPLUS_INCLUDE_PATH="$_include_dirs${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}"
-# Add the link flags once, however many times this file is sourced.
 _native_link_flags="-L native=$_library_dir -C link-arg=-Wl,-rpath-link,$_library_dir"
 case " ${RUSTFLAGS:-} " in
   *" $_native_link_flags "*) ;;

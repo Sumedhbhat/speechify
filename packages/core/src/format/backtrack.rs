@@ -1,8 +1,5 @@
 use super::{numbers, Edits};
 
-/// A marker and whether it is unambiguous. Weak markers ("actually",
-/// "I mean") are everyday words, so they only count when what follows
-/// clearly restates what came before.
 const MARKERS: &[(&[&str], Kind)] = &[
     (&["scratch", "that"], Kind::Erase),
     (&["strike", "that"], Kind::Erase),
@@ -28,7 +25,6 @@ enum Kind {
 }
 
 const REACH: usize = 15;
-/// A weak marker followed by more than this is a new thought, not a fix.
 const WEAK_TAIL: usize = 4;
 
 /// Whether a correction in `text` could reach back into what was said
@@ -134,7 +130,6 @@ fn find(words: &[String], from: usize) -> Option<(usize, usize, Kind)> {
         MARKERS.iter().find_map(|(marker, kind)| {
             let fits = at + marker.len() <= words.len()
                 && marker.iter().enumerate().all(|(i, part)| core(&words[at + i]) == *part)
-                // Punctuation inside a marker means it is two separate thoughts.
                 && (0..marker.len() - 1).all(|i| !ends_sentence(&words[at + i]));
             fits.then_some((at, marker.len(), *kind))
         })
@@ -186,7 +181,6 @@ fn correct(words: &[String], at: usize, len: usize, kind: Kind) -> Option<Vec<St
             contextual_class(&before[i], i > 0 && !ends_sentence(&before[i - 1])) == Some(wanted)
                 && (!single || multiplier(&before[i]) == multiplier(first))
         })?;
-        // A restated phrase replaces the whole number it follows.
         let run_start = (floor..found)
             .rev()
             .take_while(|&i| class(&before[i]) == Some(0))

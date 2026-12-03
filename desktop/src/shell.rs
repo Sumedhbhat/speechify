@@ -11,8 +11,6 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager};
 
 const MARGIN: f64 = 14.0;
 
-/// The bar window is only as large as what it shows, so it never blocks
-/// clicks on the apps underneath.
 fn bar_size(bar: &Bar) -> (f64, f64) {
     match bar {
         Bar::Idle => (220.0, 48.0),

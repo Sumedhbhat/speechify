@@ -34,8 +34,6 @@ pub async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
     result.map_err(|error| format!("Could not check for updates: {error}"))
 }
 
-/// Set while an update downloads, so a second request cannot replace the app
-/// at the same time (Settings reopened mid-install, the tray, `--update`).
 static INSTALLING: AtomicBool = AtomicBool::new(false);
 
 pub async fn install(app: &AppHandle) -> Result<(), String> {
