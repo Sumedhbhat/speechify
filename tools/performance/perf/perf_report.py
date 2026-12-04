@@ -21,7 +21,7 @@ TEMPLATE = Path(__file__).with_name("perf_comment.md")
 UNCHANGED = Path(__file__).with_name("perf_comment_unchanged.md")
 
 
-def load_platforms(directory, skip=()):
+def load_platforms(directory, skip=(), keep=None):
     rounds = {}
     files = Path(directory).rglob("*.json") if Path(directory).is_dir() else []
     excluded = {f"perf-result-{key}" for key in skip}
@@ -29,7 +29,8 @@ def load_platforms(directory, skip=()):
         if excluded & set(path.relative_to(directory).parts):
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and data.get("schema") == SCHEMA and data.get("platform") not in (None, *skip):
+        platform = data.get("platform") if isinstance(data, dict) else None
+        if platform and data.get("schema") == SCHEMA and platform not in skip and (keep is None or platform in keep):
             side = "main" if path.parent.name == "main" else "head"
             group = "confirm" if path.parent.parent.name == "confirm" else "first"
             rounds.setdefault((group, side), {}).setdefault(data["platform"], []).append(data)
@@ -587,7 +588,7 @@ def main():
     not_measured = arguments.not_measured.split()
     kept = None if arguments.measured is None else set(arguments.measured.split())
     skip = set(not_measured) | ({key for key, _ in PLATFORMS} - kept if kept is not None else set())
-    sides = load_platforms(arguments.results, skip)
+    sides = load_platforms(arguments.results, skip, None if kept is None else kept - set(not_measured))
     current = sides["head"]
     missing = [label for key, label in PLATFORMS if key not in current]
     if arguments.complete and missing:

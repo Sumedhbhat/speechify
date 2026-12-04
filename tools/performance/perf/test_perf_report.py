@@ -612,6 +612,25 @@ class Command(unittest.TestCase):
         self.assertNotIn("llm_median_ms", combined["round_values"])
 
 
+    def test_a_round_without_calls_does_not_make_a_rejection_regression(self):
+        def rejecting(calls, rejected):
+            p = platform("linux")
+            p["cleanup"]["llm"].update(calls=calls, rejected=rejected)
+            return p
+
+        main = {"linux": [rejecting(20, 2) for _ in range(5)]}
+        head = {"linux": [rejecting(0, 0)] + [rejecting(20, 3) for _ in range(4)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertNotIn("⚠️)", body)
+
+    def test_only_listed_platforms_are_reported(self):
+        head = {"linux": [platform("linux")], "extra": [platform("extra")]}
+        process_result, record, _ = self.run_report(head, "--measured", "linux")
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertEqual(sorted(record["platforms"]), ["linux"])
+
+
 class Confirmation(unittest.TestCase):
     def check(self, head, main):
         with tempfile.TemporaryDirectory() as temporary_dir:
