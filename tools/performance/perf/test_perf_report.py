@@ -521,6 +521,27 @@ class Command(unittest.TestCase):
         self.assertIn("No results from macOS: that job failed or was cancelled.", body)
 
 
+    def test_a_change_within_the_runners_own_spread_is_not_shown(self):
+        main = {"macos": [platform("macos", time_ms=t) for t in (1000.0, 1150.0, 1160.0, 2000.0, 2100.0)]}
+        head = {"macos": [platform("macos", time_ms=t) for t in (1300.0, 1310.0, 1320.0, 1330.0, 1340.0)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertIn("| Time to text | 1310 ms |", body)
+        self.assertNotIn("⚠️)", body)
+
+    def test_loading_the_model_must_separate_in_every_round(self):
+        def loading(ms):
+            p = platform("macos")
+            p["transcription"]["load_ms"] = ms
+            return p
+
+        main = {"macos": [loading(t) for t in (200.0, 210.0, 205.0, 1500.0, 1590.0)]}
+        head = {"macos": [loading(t) for t in (300.0, 305.0, 310.0, 315.0, 320.0)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertIn("| Load the speech model | 305 ms |", body)
+
+
 class Confirmation(unittest.TestCase):
     def check(self, head, main):
         with tempfile.TemporaryDirectory() as temporary_dir:
