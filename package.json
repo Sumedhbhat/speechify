@@ -20,7 +20,7 @@
   "devDependencies": {
     "@moonrepo/cli": "2.6.5",
     "@tauri-apps/cli": "2.12.4",
-    "@types/node": "24.19.2",
+    "@types/node": "26.6.6",
     "@vitest/coverage-v8": "5.1.0",
     "@wdio/cli": "10.1.0",
     "@wdio/globals": "10.1.0",
