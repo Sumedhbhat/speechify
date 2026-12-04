@@ -534,10 +534,15 @@ class Confirmation(unittest.TestCase):
     def test_noise_needs_no_confirmation(self):
         main = [platform("linux", time_ms=t) for t in (1000.0, 1010.0, 990.0)]
         head = [platform("linux", time_ms=t) for t in (1005.0, 1300.0, 995.0)]
-        self.assertEqual(self.check(head, main), 1)
+        self.assertEqual(self.check(head, main), 3)
 
     def test_without_main_nothing_needs_confirmation(self):
-        self.assertEqual(self.check([platform("linux")], []), 1)
+        self.assertEqual(self.check([platform("linux")], []), 3)
+
+    def test_a_broken_result_is_not_read_as_no_confirmation(self):
+        broken = platform("linux")
+        del broken["transcription"]
+        self.assertNotIn(self.check([broken], [platform("linux")]), (0, 3))
 
 
 if __name__ == "__main__":

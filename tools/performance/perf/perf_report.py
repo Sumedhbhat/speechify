@@ -544,7 +544,7 @@ def comment(current, baseline_doc, run_url, head_sha="", same_build=(), not_meas
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--needs-confirmation":
-        sys.exit(0 if needs_confirmation(sys.argv[2]) else 1)
+        sys.exit(0 if needs_confirmation(sys.argv[2]) else 3)
     parser = argparse.ArgumentParser()
     parser.add_argument("results")
     parser.add_argument("--main-sha", default="")

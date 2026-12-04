@@ -114,7 +114,14 @@ measure() {
 echo "Warming up" >&2
 PERF_LLM_URL="$url" "$head_perf" "$scenarios" "$llm_dir/warmup.json" > /dev/null
 measure "$output" ""
-if [ -n "$main_perf" ] && "$python" "$(dirname "$0")/perf_report.py" --needs-confirmation "$output"; then
-  echo "A difference beyond the noise margin: measuring $rounds more rounds to confirm it" >&2
-  measure "$output/confirm" "Confirming, "
+if [ -n "$main_perf" ]; then
+  verdict=0
+  "$python" "$(dirname "$0")/perf_report.py" --needs-confirmation "$output" || verdict=$?
+  if [ "$verdict" -eq 0 ]; then
+    echo "A difference beyond the noise margin: measuring $rounds more rounds to confirm it" >&2
+    measure "$output/confirm" "Confirming, "
+  elif [ "$verdict" -ne 3 ]; then
+    echo "Could not tell whether the rounds need confirming" >&2
+    exit "$verdict"
+  fi
 fi
