@@ -157,7 +157,7 @@ class Render(unittest.TestCase):
         self.assertIn("On Linux, Windows this branch's `perf` build is the same as `main`'s, so `main` was not run again", body)
         self.assertIn("\n\nOn Linux, Windows", body)
         self.assertIn("Both would run with this branch's speech runtime, models, language model server and scenarios", body)
-        self.assertIn("| Time to text | 1300 ms | 1300 ms (+30% ⚠️) | 1300 ms |", body)
+        self.assertIn("| Time to text | 1300 ms | 1300 ms (main: 1000 ms, +30% ⚠️) | 1300 ms |", body)
         self.assertIn("Worse than main: Time to text on macOS; Speed on macOS.", body)
 
     def test_a_same_build_still_names_a_platform_main_could_not_run_on(self):
@@ -190,17 +190,17 @@ class Render(unittest.TestCase):
 
     def test_slower_beyond_noise_is_flagged(self):
         body = perf_report.render(confirmed(everywhere(time_ms=1300.0)), doc(confirmed(everywhere())), "")
-        self.assertIn("1300 ms (+30% ⚠️)", body)
+        self.assertIn("1300 ms (main: 1000 ms, +30% ⚠️)", body)
         self.assertIn("Worse than main: Time to text on Linux", body)
 
     def test_small_changes_are_noise(self):
         body = perf_report.render(confirmed(everywhere(time_ms=1050.0)), doc(confirmed(everywhere())), "")
-        self.assertIn("| Time to text | 1050 ms | 1050 ms | 1050 ms |", body)
+        self.assertIn("| Time to text | 1050 ms (main: 1000 ms) | 1050 ms (main: 1000 ms) | 1050 ms (main: 1000 ms) |", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_a_change_that_is_not_confirmed_is_not_shown(self):
         body = perf_report.render(everywhere(time_ms=1300.0), doc(everywhere()), "")
-        self.assertIn("| Time to text | 1300 ms | 1300 ms | 1300 ms |", body)
+        self.assertIn("| Time to text | 1300 ms (main: 1000 ms) | 1300 ms (main: 1000 ms) | 1300 ms (main: 1000 ms) |", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_a_change_the_confirming_rounds_do_not_repeat_is_not_shown(self):
@@ -208,7 +208,7 @@ class Render(unittest.TestCase):
         for p in current.values():
             p["confirm"] = platform(p["platform"], time_ms=1000.0)
         body = perf_report.render(current, doc(confirmed(everywhere())), "")
-        self.assertIn("| Time to text | 1300 ms | 1300 ms | 1300 ms |", body)
+        self.assertIn("| Time to text | 1300 ms (main: 1000 ms) | 1300 ms (main: 1000 ms) | 1300 ms (main: 1000 ms) |", body)
         self.assertNotIn("Worse than", body)
 
     def test_rows_compare_by_key_not_label(self):
@@ -223,7 +223,7 @@ class Render(unittest.TestCase):
             body = perf_report.render(confirmed(everywhere()), doc(confirmed(baseline["platforms"])), "")
         finally:
             perf_report.transcription = original
-        self.assertIn("1000 ms (+100% ⚠️)", body)
+        self.assertIn("1000 ms (main: 500 ms, +100% ⚠️)", body)
 
     def test_scenario_that_stops_passing(self):
         body = perf_report.render(everywhere(passed=False, text="Okay!"), doc(everywhere()), "")
@@ -398,7 +398,7 @@ class Command(unittest.TestCase):
         )
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("Compared with `main` at `feedfac`", body)
-        self.assertIn("1290 ms (+30% ⚠️)", body)
+        self.assertIn("1290 ms (main: 990 ms, +30% ⚠️)", body)
         self.assertEqual(record["platforms"]["linux"]["transcription"]["time_ms"], 1290.0)
 
     def test_main_in_another_format_is_not_compared(self):
@@ -414,7 +414,7 @@ class Command(unittest.TestCase):
         process_result, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertEqual(record["platforms"]["macos"]["round_values"]["time_ms"], [3750.0, 3200.0, 1010.0])
-        self.assertIn("| Time to text | 1010 ms |", body)
+        self.assertIn("| Time to text | 1010 ms (main: 1760 ms) |", body)
         self.assertIn("No regressions beyond the noise margin.", body)
         self.assertNotIn("Too noisy", body)
 
@@ -423,7 +423,7 @@ class Command(unittest.TestCase):
         head = {"linux": [platform("linux", time_ms=t) for t in (1100.0, 1105.0, 1110.0, 1115.0, 1120.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("| Time to text | 1105 ms |", body)
+        self.assertIn("| Time to text | 1105 ms (main: 1050 ms) |", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_mostly_slower_rounds_are_not_hidden_by_one_quick_round(self):
@@ -431,7 +431,7 @@ class Command(unittest.TestCase):
         head = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1390.0, 1400.0, 1410.0, 1420.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("| Time to text | 1390 ms |", body)
+        self.assertIn("| Time to text | 1390 ms (main: 1005 ms) |", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_counts_whose_rounds_overlap_are_not_marked(self):
@@ -444,7 +444,7 @@ class Command(unittest.TestCase):
         head = {"linux": [rejecting(n) for n in (1, 2, 3)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("| Answers rejected, rules used instead | 2/10 |", body)
+        self.assertIn("| Answers rejected, rules used instead | 2/10 (main: 1/10) |", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_rounds_that_separate_are_marked(self):
@@ -452,7 +452,7 @@ class Command(unittest.TestCase):
         head = {"linux": [platform("linux", time_ms=t) for t in (1150.0, 1140.0, 1160.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("1140 ms (+15% ⚠️)", body)
+        self.assertIn("1140 ms (main: 990 ms, +15% ⚠️)", body)
         self.assertNotIn("Too noisy", body)
 
     def test_a_slowdown_in_only_some_rounds_is_the_runner(self):
@@ -460,7 +460,7 @@ class Command(unittest.TestCase):
         head = {"linux": [platform("linux", time_ms=t) for t in (1050.0, 1060.0, 1400.0, 1410.0, 1420.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("| Time to text | 1060 ms |", body)
+        self.assertIn("| Time to text | 1060 ms (main: 1000 ms) |", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_runner_spikes_do_not_make_a_regression(self):
@@ -468,7 +468,7 @@ class Command(unittest.TestCase):
         head = {"linux": [platform("linux", time_ms=t) for t in (1007.0, 1008.0, 1500.0, 1510.0, 1490.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("| Time to text | 1008 ms |", body)
+        self.assertIn("| Time to text | 1008 ms (main: 1000 ms) |", body)
         self.assertNotIn("⚠️)", body)
 
     def test_a_median_change_whose_rounds_overlap_is_not_shown(self):
@@ -476,7 +476,7 @@ class Command(unittest.TestCase):
         head = {"linux": [platform("linux", time_ms=t) for t in (950.0, 1060.0, 1400.0, 1410.0, 1420.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("| Time to text | 1060 ms |", body)
+        self.assertIn("| Time to text | 1060 ms (main: 1000 ms) |", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
 
@@ -485,10 +485,10 @@ class Command(unittest.TestCase):
         head = {"linux": [platform("linux", time_ms=t) for t in (1300.0, 1290.0, 1310.0, 1295.0, 1305.0)]}
         noise = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1300.0, 990.0, 1295.0, 995.0)]}
         _, _, unconfirmed = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=noise, confirm_main=main)
-        self.assertIn("| Time to text | 1295 ms |", unconfirmed)
+        self.assertIn("| Time to text | 1295 ms (main: 995 ms) |", unconfirmed)
         self.assertNotIn("Worse than", unconfirmed)
         _, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
-        self.assertIn("1295 ms (+30% ⚠️)", body)
+        self.assertIn("1295 ms (main: 995 ms, +30% ⚠️)", body)
         self.assertIn("Worse than main: Time to text on Linux", body)
 
     def test_a_scenario_flips_only_when_every_round_agrees(self):
@@ -511,7 +511,7 @@ class Command(unittest.TestCase):
         head = {"linux": [platform("linux", time_ms=1500.0) for _ in range(5)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("1500 ms (+50% ⚠️)", body)
+        self.assertIn("1500 ms (main: 1000 ms, +50% ⚠️)", body)
         self.assertIn("Worse than main: Time to text on Linux", body)
 
     def test_a_failed_platform_does_not_report_an_earlier_attempt(self):
@@ -527,7 +527,7 @@ class Command(unittest.TestCase):
         head = {"macos": [platform("macos", time_ms=t) for t in (1300.0, 1310.0, 1320.0, 1330.0, 1340.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("| Time to text | 1310 ms |", body)
+        self.assertIn("| Time to text | 1310 ms (main: 1150 ms) |", body)
         self.assertNotIn("⚠️)", body)
 
     def test_loading_the_model_must_separate_in_every_round(self):
@@ -540,7 +540,7 @@ class Command(unittest.TestCase):
         head = {"macos": [loading(t) for t in (300.0, 305.0, 310.0, 315.0, 320.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("| Load the speech model | 305 ms |", body)
+        self.assertIn("| Load the speech model | 305 ms (main: 205 ms) |", body)
 
 
     def test_time_and_speed_agree_on_a_large_slowdown_on_a_noisy_runner(self):
@@ -560,7 +560,7 @@ class Command(unittest.TestCase):
         head = {"windows": [loading(t) for t in (436.0, 438.0, 440.0, 441.0, 443.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("| Load the speech model | 438 ms (+31% ⚠️) |", body)
+        self.assertIn("| Load the speech model | 438 ms (main: 334 ms, +31% ⚠️) |", body)
 
 
     def test_a_build_that_made_no_language_model_calls_is_not_faster(self):

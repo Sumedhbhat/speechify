@@ -260,7 +260,11 @@ def metric_table(section, current, baseline, flags, ref="main"):
             text, flag = confirmed(section, current[key], baseline.get(key), metric)
             if flag == "worse":
                 flags.append(f"{name} on {label}")
-            cells.append(show(value) + text)
+            if old and baseline.get(key) is not current[key]:
+                change_text = f", {text.strip()[1:-1]}" if text else ""
+                cells.append(f"{show(value)} ({ref}: {old[3](old[2])}{change_text})")
+            else:
+                cells.append(show(value) + text)
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
 
