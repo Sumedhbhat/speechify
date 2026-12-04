@@ -20,6 +20,9 @@ inputs:
   not-measured:
     description: Platforms, separated by spaces, left unmeasured because the pull request changes only code built into perf and the builds are the same
     default: ''
+  failed:
+    description: Platforms, separated by spaces, whose Measure job failed or was cancelled, so an earlier attempt's results are not used
+    default: ''
   token:
     description: Token for reading releases and commenting
     default: ${{ github.token }}
@@ -50,6 +53,7 @@ runs:
         MAIN_SHA: ${{ inputs.main-sha }}
         SAME_BUILD: ${{ inputs.same-build }}
         NOT_MEASURED: ${{ inputs.not-measured }}
+        FAILED: ${{ inputs.failed }}
         MAIN_REF: ${{ github.event.pull_request.base.ref || 'main' }}
         PR: ${{ github.event.pull_request.number }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -63,7 +67,7 @@ runs:
           if [ -n "$MAIN_SHA" ]; then
             args+=(--main-sha "$MAIN_SHA" --main-ref "$MAIN_REF")
           fi
-          args+=(--same-build "$SAME_BUILD" --not-measured "$NOT_MEASURED")
+          args+=(--same-build "$SAME_BUILD" --not-measured "$NOT_MEASURED" --failed "$FAILED")
         else
           args+=(--complete)
         fi

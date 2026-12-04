@@ -10,6 +10,7 @@ SCHEMA = 2
 PLATFORMS = [("linux", "Linux"), ("macos", "macOS"), ("windows", "Windows")]
 KINDS = ["corrections", "repetition", "lists", "paragraphs", "fillers", "formatting", "keep as said"]
 NOISE = 0.10
+FASTEST = 3
 COMMENT_LIMIT = 60_000
 FAILURE_ROWS = 40
 CELL_CHARS = 300
@@ -139,9 +140,11 @@ def cleanup(platform):
     return rows
 
 
-def separate(now, before):
+def separate(now, before, kind="count"):
     if not now or not before or len(now) < 2 or len(before) < 2:
         return True
+    if kind in ("time", "rate"):
+        now, before = (sorted(values, reverse=kind == "rate")[:FASTEST] for values in (now, before))
     return min(now) > max(before) or max(now) < min(before)
 
 
@@ -189,7 +192,7 @@ def judge(section, now_platform, before_platform, metric):
     typical = (
         (statistics.median(rounds_now), statistics.median(rounds_before)) if rounds_now and rounds_before else None
     )
-    return change(value, old[2], kind, floor, separate(rounds_now, rounds_before), typical)
+    return change(value, old[2], kind, floor, separate(rounds_now, rounds_before, kind), typical)
 
 
 def confirmed(section, now_platform, before_platform, metric):
@@ -414,12 +417,6 @@ def render(
             f"Compared with `{ref}` at `{sha}`, measured in the same job on the same runner as this branch, "
             f"taking turns over {rounds} round{'' if rounds == 1 else 's'} each. A faster or slower runner slows both alike, so the difference is the code."
         )
-        uncompared = [label for key, label in PLATFORMS if key in current and key not in baseline]
-        if uncompared:
-            comparison += (
-                f" Not compared on {', '.join(uncompared)}: `{ref}` could not be built or measured there, "
-                "or wrote results in another format."
-            )
     elif alike:
         comparison = f"Compared with `{ref}` at `{sha}`."
     elif sha:
@@ -429,6 +426,12 @@ def render(
         )
     else:
         comparison = "Not compared: no build of `main` was measured in this run."
+    uncompared = [label for key, label in PLATFORMS if key in current and key not in baseline]
+    if baseline and uncompared:
+        comparison += (
+            f" Not compared on {', '.join(uncompared)}: `{ref}` could not be built or measured there, "
+            "or wrote results in another format."
+        )
     missing = [label for key, label in PLATFORMS if key not in current and key not in not_measured]
     notes = []
     if not_measured:
@@ -465,7 +468,8 @@ def render(
         f"language model `{used.get('cleanup')}`."
     )
     unsteady = []
-    for build, platforms in (("this branch", current), (f"`{ref}`", baseline)):
+    ran = {key: value for key, value in baseline.items() if key not in alike}
+    for build, platforms in (("this branch", current), (f"`{ref}`", ran)):
         counts = [
             f"{len(platforms[key]['unsteady'])} on {label}"
             for key, label in PLATFORMS
@@ -554,11 +558,13 @@ def main():
     parser.add_argument("--out-summary")
     parser.add_argument("--same-build", default="")
     parser.add_argument("--not-measured", default="")
+    parser.add_argument("--failed", default="")
     arguments = parser.parse_args()
     same_build = arguments.same_build.split()
     not_measured = arguments.not_measured.split()
+    dropped = set(not_measured) | set(arguments.failed.split())
     sides = {
-        side: {key: value for key, value in found.items() if key not in not_measured}
+        side: {key: value for key, value in found.items() if key not in dropped}
         for side, found in load_platforms(arguments.results).items()
     }
     current = sides["head"]

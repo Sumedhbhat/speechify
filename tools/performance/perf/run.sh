@@ -103,6 +103,9 @@ measure() {
         echo "::warning::The build of main could not be measured, so this run is not compared with main"
         rm -rf "$output/main" "$output/confirm"
         main_perf=""
+        if [ "$folder" != "$output" ]; then
+          return 0
+        fi
       fi
     done
   done

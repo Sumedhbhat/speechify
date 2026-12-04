@@ -158,6 +158,14 @@ class Render(unittest.TestCase):
         self.assertIn("| Time to text | 1300 ms | 1300 ms (+30% ⚠️) | 1300 ms |", body)
         self.assertIn("Worse than main: Time to text on macOS; Speed on macOS.", body)
 
+    def test_a_same_build_still_names_a_platform_main_could_not_run_on(self):
+        current = everywhere()
+        current["linux"]["unsteady"] = ["filler-short"]
+        body = perf_report.render(current, doc({}), "", same_build=["linux"])
+        self.assertIn("Not compared on macOS, Windows: `main` could not be built or measured there", body)
+        self.assertIn("(this branch: 1 on Linux)", body)
+        self.assertNotIn("`main`: 1 on Linux", body)
+
     def test_every_build_the_same_shows_no_difference(self):
         current = everywhere(time_ms=1300.0)
         current["linux"]["scenarios"][0]["llm"]["passed"] = False
@@ -487,6 +495,23 @@ class Command(unittest.TestCase):
         _, _, body = self.run_report(steady, "--main-sha", "feedface99", main=main)
         self.assertIn("`filler-short` now fails with the language model on Linux", body)
         self.assertIn("| Fillers | 1/1 / 0/1 (-1) |", body)
+
+
+    def test_one_slow_round_of_main_does_not_hide_a_real_slowdown(self):
+        main = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1000.0, 1000.0, 1000.0, 1700.0)]}
+        head = {"linux": [platform("linux", time_ms=1500.0) for _ in range(5)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertIn("1500 ms (+50% ⚠️)", body)
+        self.assertIn("Worse than main: Time to text on Linux", body)
+
+    def test_a_failed_platform_does_not_report_an_earlier_attempt(self):
+        main = {key: [platform(key)] for key, _ in perf_report.PLATFORMS}
+        head = {key: [platform(key)] for key, _ in perf_report.PLATFORMS}
+        process_result, record, body = self.run_report(head, "--main-sha", "feedface99", "--failed", "macos", main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertNotIn("macos", record["platforms"])
+        self.assertIn("No results from macOS: that job failed or was cancelled.", body)
 
 
 class Confirmation(unittest.TestCase):

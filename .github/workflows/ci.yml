@@ -368,3 +368,7 @@ jobs:
             ${{ needs.test-linux.outputs.skip_measure == 'true' && 'linux' || '' }}
             ${{ needs.test-macos.outputs.skip_measure == 'true' && 'macos' || '' }}
             ${{ needs.test-windows.outputs.skip_measure == 'true' && 'windows' || '' }}
+          failed: >-
+            ${{ contains(fromJSON('["failure", "cancelled"]'), needs.measure-linux.result) && 'linux' || '' }}
+            ${{ contains(fromJSON('["failure", "cancelled"]'), needs.measure-macos.result) && 'macos' || '' }}
+            ${{ contains(fromJSON('["failure", "cancelled"]'), needs.measure-windows.result) && 'windows' || '' }}
