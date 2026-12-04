@@ -596,6 +596,22 @@ class Command(unittest.TestCase):
         self.assertEqual(sorted(sides["head"]), ["linux", "windows"])
 
 
+    def test_time_and_speed_agree_at_the_noise_margin(self):
+        main = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1001.0, 999.0, 1000.0, 1002.0)]}
+        head = {"linux": [platform("linux", time_ms=t) for t in (1105.0, 1106.0, 1104.0, 1105.0, 1107.0)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertIn("Worse than main: Time to text on Linux; Speed on Linux.", body)
+
+    def test_rounds_are_matched_by_metric_when_one_made_no_calls(self):
+        silent = platform("linux")
+        silent["cleanup"]["llm"].update(calls=0, rejected=0, median_ms=0.0, p90_ms=0.0)
+        combined = perf_report.combine([silent] + [platform("linux") for _ in range(4)])
+        self.assertEqual(combined["round_values"]["llm_rejected"], [0, 0, 0, 0, 0])
+        self.assertEqual(len(combined["round_values"]["time_ms"]), 5)
+        self.assertNotIn("llm_median_ms", combined["round_values"])
+
+
 class Confirmation(unittest.TestCase):
     def check(self, head, main):
         with tempfile.TemporaryDirectory() as temporary_dir:

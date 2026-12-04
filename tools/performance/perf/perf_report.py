@@ -83,10 +83,11 @@ def combine(runs):
     take_timings(runs, combined)
     first = answers(runs[0])
     combined["rounds"] = len(runs)
+    per_run = [{row[0]: row[2] for row in transcription(run) + cleanup(run)} for run in runs]
     combined["round_values"] = {
-        row[0]: [r[2] for r in rows]
-        for row, *rows in zip(*[transcription(run) + cleanup(run) for run in [combined, *runs]])
-        if all(r[0] == row[0] for r in rows)
+        row[0]: [values[row[0]] for values in per_run]
+        for row in transcription(combined) + cleanup(combined)
+        if all(row[0] in values for values in per_run)
     }
     combined["unsteady"] = sorted(id for id in first if any(answers(r).get(id) != first[id] for r in runs[1:]))
     outcomes = {}
@@ -158,7 +159,7 @@ def separate(now, before, kind="count"):
 
 
 def beyond_noise(now, before, floor):
-    return bool(before) and abs(now / before - 1) > NOISE and abs(now - before) > floor
+    return bool(before) and fold(now, before) > NOISE and abs(now - before) > floor
 
 
 def fold(now, before):
