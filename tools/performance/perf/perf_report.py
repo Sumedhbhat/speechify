@@ -151,6 +151,8 @@ def metric_table(section, current, baseline, flags, unsure, ref="main"):
                 baseline.get(key, {}).get("round_values", {}).get(metric),
             )
             text, flag = change(value, old[2] if old else None, kind, floor, apart)
+            if text:
+                text = f" ({ref}: {old[3](old[2])}, {text[2:]}"
             if flag == "worse":
                 flags.append(f"{name} on {label}")
             elif flag == "unsure":
