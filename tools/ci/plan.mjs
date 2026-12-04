@@ -147,6 +147,10 @@ function gateAffectedBy(files) {
   return GATE.some((id) => id in tasks);
 }
 
+function projectSources() {
+  return moon(["query", "projects"]).projects.map((project) => project.source);
+}
+
 function gatePinsOnly(base, tasks) {
   if (!GATE.some((id) => id in tasks)) return null;
   const files = changedFiles(base);
@@ -244,7 +248,7 @@ for (const [step, names] of Object.entries(STEPS)) {
 outputs.fixtures = "core:test" in tasks;
 outputs.native = ids.some((id) => id.startsWith("desktop:") || id === "e2e:run");
 outputs.measure = measure;
-outputs.compiled_only = Boolean(prBase && measure && compiledOnly(changedFiles(prBase), gateAffectedBy));
+outputs.compiled_only = Boolean(prBase && measure && compiledOnly(changedFiles(prBase), gateAffectedBy, projectSources()));
 for (const [key, value] of Object.entries(outputs)) {
   appendFileSync(env.GITHUB_OUTPUT ?? "/dev/stdout", `${key}=${value}\n`);
 }

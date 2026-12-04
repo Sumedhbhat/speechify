@@ -15,9 +15,15 @@ export function isCompiled(file) {
   return COMPILED.some((entry) => (entry.endsWith("/") ? file.startsWith(entry) : file === entry));
 }
 
-export function compiledOnly(files, gateAffectedBy) {
+export function judgedByMoon(file, projectSources) {
+  return file.endsWith(".md") || projectSources.some((source) => file.startsWith(`${source}/`));
+}
+
+export function compiledOnly(files, gateAffectedBy, projectSources) {
   if (!files?.length) return false;
   const others = files.filter((file) => !isCompiled(file));
   if (others.length === files.length) return false;
-  return !others.length || !gateAffectedBy(others);
+  if (!others.length) return true;
+  if (!others.every((file) => judgedByMoon(file, projectSources))) return false;
+  return !gateAffectedBy(others);
 }
