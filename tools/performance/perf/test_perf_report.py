@@ -253,10 +253,17 @@ class Comment(unittest.TestCase):
         self.assertEqual(lines[2], "| | Linux | macOS | Windows |")
         self.assertEqual(lines[-1], "[Full report](https://run)")
         self.assertTrue(all(line.startswith("|") for line in lines[2:-2]))
-        self.assertIn("| Time to text | 1300 ms (+30%), spread 20% |", body)
+        self.assertIn("| Time to text | 1300 ms (main: 1000 ms, +30%), spread 20% |", body)
         self.assertIn("| Scenarios: Fillers, rules / model | 1/1 / 0/1 (-1) |", body)
         self.assertNotIn("Verdict", body)
         self.assertNotIn("<details>", body)
+
+    def test_changed_counts_name_the_compared_branch(self):
+        current = everywhere()
+        current["linux"]["cleanup"]["llm"]["rejected"] = 1
+        baseline = dict(doc(everywhere()), ref="feature-parent")
+        body = perf_report.comment(current, baseline, "")
+        self.assertIn("| Answers rejected, rules used instead | 1/2 (feature-parent: 0/2, +1) |", body)
 
     def test_a_same_build_is_named_in_its_column(self):
         body = perf_report.comment(everywhere(), doc(everywhere()), "", same_build=["linux", "windows"])
@@ -273,7 +280,7 @@ class Comment(unittest.TestCase):
         for p in current.values():
             p["transcription"]["wer"] = 0.014
         body = perf_report.comment(current, doc(everywhere()), "")
-        self.assertIn("| Words wrong | 1.4% (+1.4 pts) |", body)
+        self.assertIn("| Words wrong | 1.4% (main: 0.0%, +1.4 pts) |", body)
 
     def test_the_comment_shows_mains_spread_when_this_branch_has_none(self):
         current = everywhere()
