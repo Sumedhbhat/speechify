@@ -43,6 +43,8 @@ jobs:
       coverage: ${{ steps.plan.outputs.coverage }}
       coverage_tasks: ${{ steps.plan.outputs.coverage_tasks }}
       main_sha: ${{ steps.main.outputs.sha }}
+      same_build: ${{ steps.same.outputs.same }}
+      skip_measure: ${{ steps.same.outputs.skip }}
     steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,6 +122,8 @@ jobs:
           retention-days: 14
       - name: Build the performance binary
         if: steps.plan.outputs.measure == 'true'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C link-arg=/Brepro
         run: |
           npx moon run perf:release
           mkdir -p .build/perf-bin/head
@@ -133,12 +137,13 @@ jobs:
         if: steps.main.outputs.sha
         with:
           path: .build/perf-bin/main
-          key: perf-main-${{ matrix.platform }}-${{ steps.main.outputs.sha }}
+          key: perf-main-reproducible-${{ matrix.platform }}-${{ steps.main.outputs.sha }}
       - name: Build the performance binary from main
         if: steps.main.outputs.sha && steps.main-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         env:
           MAIN_SHA: ${{ steps.main.outputs.sha }}
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C link-arg=/Brepro
         run: |
           git worktree add --detach .build/main-src "$MAIN_SHA"
           if [ -f .build/main-src/tools/ci/cargo-manifests.mjs ]; then node .build/main-src/tools/ci/cargo-manifests.mjs; fi
@@ -146,6 +151,22 @@ jobs:
           mkdir -p .build/perf-bin/main
           cp "target/release/perf${{ matrix.exe }}" .build/perf-bin/main/
           git worktree remove --force .build/main-src
+      - name: Compare the two performance builds
+        id: same
+        if: steps.main.outputs.sha
+        env:
+          COMPILED_ONLY: ${{ steps.plan.outputs.compiled_only }}
+        run: |
+          if "${{ matrix.python }}" tools/ci/same-build.py ".build/perf-bin/head/perf${{ matrix.exe }}" ".build/perf-bin/main/perf${{ matrix.exe }}"; then
+            echo "same=true" >> "$GITHUB_OUTPUT"
+            touch .build/perf-bin/same
+            if [ "$COMPILED_ONLY" = true ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "Performance gate: **not measured on ${{ matrix.platform }}**. This branch changes only code built into \`perf\`, and its build is the same as main's." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "The \`perf\` build is the same as main's on ${{ matrix.platform }}; it is measured because files it reads at run time changed." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.plan.outputs.measure == 'true'
         with:
@@ -189,7 +210,7 @@ jobs:
   measure-linux:
     name: &measure-name Measure (${{ matrix.platform }})
     needs: test-linux
-    if: ${{ !cancelled() && needs.test-linux.outputs.measure == 'true' }}
+    if: ${{ !cancelled() && needs.test-linux.result == 'success' && needs.test-linux.outputs.measure == 'true' && needs.test-linux.outputs.skip_measure != 'true' }}
     continue-on-error: &measure-optional ${{ github.event_name != 'pull_request' }}
     runs-on: *runner
     timeout-minutes: 60
@@ -224,6 +245,9 @@ jobs:
           key: ollama-${{ runner.os }}-${{ hashFiles('tools/performance/perf/fetch-ollama.py') }}
       - name: Fetch Ollama
         run: '"${{ matrix.python }}" tools/performance/perf/fetch-ollama.py .build/llm'
+      - name: Stop Spotlight indexing
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off
       - name: Measure speed and run the scenarios
         env:
           PERF_PLATFORM: ${{ matrix.platform }}
@@ -232,7 +256,7 @@ jobs:
         run: |
           chmod +x .build/perf-bin/*/perf${{ matrix.exe }}
           main=""
-          if [ -f ".build/perf-bin/main/perf${{ matrix.exe }}" ]; then
+          if [ -f ".build/perf-bin/main/perf${{ matrix.exe }}" ] && [ ! -f .build/perf-bin/same ]; then
             main=".build/perf-bin/main/perf${{ matrix.exe }}"
           fi
           source .build/test-env.sh
@@ -253,7 +277,7 @@ jobs:
   measure-macos:
     name: *measure-name
     needs: test-macos
-    if: ${{ !cancelled() && needs.test-macos.outputs.measure == 'true' }}
+    if: ${{ !cancelled() && needs.test-macos.result == 'success' && needs.test-macos.outputs.measure == 'true' && needs.test-macos.outputs.skip_measure != 'true' }}
     continue-on-error: *measure-optional
     runs-on: *runner
     timeout-minutes: 60
@@ -266,7 +290,7 @@ jobs:
   measure-windows:
     name: *measure-name
     needs: test-windows
-    if: ${{ !cancelled() && needs.test-windows.outputs.measure == 'true' }}
+    if: ${{ !cancelled() && needs.test-windows.result == 'success' && needs.test-windows.outputs.measure == 'true' && needs.test-windows.outputs.skip_measure != 'true' }}
     continue-on-error: *measure-optional
     runs-on: *runner
     timeout-minutes: 60
@@ -320,7 +344,7 @@ jobs:
 
   performance:
     name: Performance report
-    needs: [test-linux, measure-linux, measure-macos, measure-windows]
+    needs: [test-linux, test-macos, test-windows, measure-linux, measure-macos, measure-windows]
     if: ${{ !cancelled() && needs.test-linux.outputs.measure == 'true' && (github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && needs.measure-linux.result == 'success' && needs.measure-macos.result == 'success' && needs.measure-windows.result == 'success')) }}
     continue-on-error: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
@@ -335,4 +359,16 @@ jobs:
       - uses: ./.github/actions/performance-report
         with:
           target: ${{ github.event_name == 'pull_request' && 'branch' || 'main' }}
-          main-sha: ${{ needs.test-linux.outputs.main_sha }}
+          main-sha: ${{ needs.test-linux.outputs.main_sha || needs.test-macos.outputs.main_sha || needs.test-windows.outputs.main_sha }}
+          same-build: >-
+            ${{ needs.test-linux.outputs.same_build == 'true' && 'linux' || '' }}
+            ${{ needs.test-macos.outputs.same_build == 'true' && 'macos' || '' }}
+            ${{ needs.test-windows.outputs.same_build == 'true' && 'windows' || '' }}
+          not-measured: >-
+            ${{ needs.test-linux.outputs.skip_measure == 'true' && 'linux' || '' }}
+            ${{ needs.test-macos.outputs.skip_measure == 'true' && 'macos' || '' }}
+            ${{ needs.test-windows.outputs.skip_measure == 'true' && 'windows' || '' }}
+          measured: >-
+            ${{ needs.measure-linux.result == 'success' && 'linux' || '' }}
+            ${{ needs.measure-macos.result == 'success' && 'macos' || '' }}
+            ${{ needs.measure-windows.result == 'success' && 'windows' || '' }}

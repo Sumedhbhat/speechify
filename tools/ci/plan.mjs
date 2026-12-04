@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { compiledOnly } from "./compiled.mjs";
 
 const STEPS = {
   lint: ["lint", "test-report"],
@@ -140,16 +141,22 @@ function changedFiles(base) {
   return [...files];
 }
 
+function gateAffectedBy(files) {
+  const query = ["query", "affected", "--downstream", "deep"];
+  const { tasks = {} } = moon(query, JSON.stringify({ files }));
+  return GATE.some((id) => id in tasks);
+}
+
+function projectSources() {
+  return moon(["query", "projects"]).projects.map((project) => project.source);
+}
+
 function gatePinsOnly(base, tasks) {
   if (!GATE.some((id) => id in tasks)) return null;
   const files = changedFiles(base);
   if (!files?.includes("Cargo.toml")) return null;
   const others = files.filter((file) => file !== "Cargo.toml");
-  if (others.length) {
-    const query = ["query", "affected", "--downstream", "deep"];
-    const { tasks: without = {} } = moon(query, JSON.stringify({ files: others }));
-    if (GATE.some((id) => id in without)) return null;
-  }
+  if (others.length && gateAffectedBy(others)) return null;
   try {
     const used = gateDependencies();
     if (!used) return null;
@@ -241,6 +248,7 @@ for (const [step, names] of Object.entries(STEPS)) {
 outputs.fixtures = "core:test" in tasks;
 outputs.native = ids.some((id) => id.startsWith("desktop:") || id === "e2e:run");
 outputs.measure = measure;
+outputs.compiled_only = Boolean(prBase && measure && compiledOnly(changedFiles(prBase), gateAffectedBy, projectSources()));
 for (const [key, value] of Object.entries(outputs)) {
   appendFileSync(env.GITHUB_OUTPUT ?? "/dev/stdout", `${key}=${value}\n`);
 }
@@ -256,6 +264,12 @@ const summary = [
       : `Every task: this is not a pull request.`,
   ``,
   `Performance gate: **${measure ? "runs" : "skipped"}** (${measureWhy}).`,
+  ...(outputs.compiled_only
+    ? [
+        ``,
+        `Every change that reaches the gate is in code built into \`perf\`, so a platform whose \`perf\` build is the same as the base's is not measured.`,
+      ]
+    : []),
   ``,
   ...(rows.length ? [`| Task | Why |`, `| --- | --- |`, ...rows] : [`Nothing to run.`]),
   ``,
