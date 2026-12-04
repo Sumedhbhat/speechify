@@ -156,7 +156,7 @@ def is_worse(now, before, kind):
     return {"time": now > before, "rate": now < before, "error": now > before, "count": now > before}[kind]
 
 
-def change(now, before, kind, floor, apart=True, typical=None):
+def change(now, before, kind, floor, apart=True):
     if before is None:
         return "", None
     worse = is_worse(now, before, kind)
@@ -168,10 +168,6 @@ def change(now, before, kind, floor, apart=True, typical=None):
         ratio = now / before - 1 if before else 0
         text = f" ({ratio:+.0%})"
         flagged = beyond_noise(now, before, floor)
-        if not flagged and typical and beyond_noise(*typical, floor):
-            flagged = True
-            worse = is_worse(*typical, kind)
-            text = f" ({ratio:+.0%}, median {typical[0] / typical[1] - 1:+.0%})"
     if not flagged or not apart:
         return "", None
     return text.replace(")", " ⚠️)" if worse else " 🟢)"), "worse" if worse else "better"
@@ -189,10 +185,7 @@ def judge(section, now_platform, before_platform, metric):
     _, _, value, _, kind, floor, *_ = now
     rounds_now = now_platform.get("round_values", {}).get(metric)
     rounds_before = before_platform.get("round_values", {}).get(metric)
-    typical = (
-        (statistics.median(rounds_now), statistics.median(rounds_before)) if rounds_now and rounds_before else None
-    )
-    return change(value, old[2], kind, floor, separate(rounds_now, rounds_before, kind), typical)
+    return change(value, old[2], kind, floor, separate(rounds_now, rounds_before, kind))
 
 
 def confirmed(section, now_platform, before_platform, metric):
@@ -558,13 +551,17 @@ def main():
     parser.add_argument("--out-summary")
     parser.add_argument("--same-build", default="")
     parser.add_argument("--not-measured", default="")
-    parser.add_argument("--failed", default="")
+    parser.add_argument("--measured")
     arguments = parser.parse_args()
     same_build = arguments.same_build.split()
     not_measured = arguments.not_measured.split()
-    dropped = set(not_measured) | set(arguments.failed.split())
+    kept = None if arguments.measured is None else set(arguments.measured.split())
     sides = {
-        side: {key: value for key, value in found.items() if key not in dropped}
+        side: {
+            key: value
+            for key, value in found.items()
+            if key not in not_measured and (kept is None or key in kept)
+        }
         for side, found in load_platforms(arguments.results).items()
     }
     current = sides["head"]

@@ -453,14 +453,21 @@ class Command(unittest.TestCase):
         self.assertIn("1140 ms (+15% ⚠️)", body)
         self.assertNotIn("Too noisy", body)
 
-    def test_a_slowdown_in_most_rounds_is_flagged_by_the_median(self):
+    def test_a_slowdown_in_only_some_rounds_is_the_runner(self):
         main = {"linux": [platform("linux", time_ms=t) for t in (900.0, 1000.0, 1002.0, 1003.0, 1004.0)]}
         head = {"linux": [platform("linux", time_ms=t) for t in (1050.0, 1060.0, 1400.0, 1410.0, 1420.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("1060 ms (+6%, median +40% ⚠️)", body)
-        self.assertIn("Worse than main: Time to text on Linux", body)
-        self.assertNotIn("No regressions beyond the noise margin.", body)
+        self.assertIn("| Time to text | 1060 ms |", body)
+        self.assertIn("No regressions beyond the noise margin.", body)
+
+    def test_runner_spikes_do_not_make_a_regression(self):
+        main = {"linux": [platform("linux", time_ms=t) for t in (1000.0, 1001.0, 999.0, 1000.0, 1002.0)]}
+        head = {"linux": [platform("linux", time_ms=t) for t in (1007.0, 1008.0, 1500.0, 1510.0, 1490.0)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertIn("| Time to text | 1008 ms |", body)
+        self.assertNotIn("⚠️)", body)
 
     def test_a_median_change_whose_rounds_overlap_is_not_shown(self):
         main = {"linux": [platform("linux", time_ms=t) for t in (900.0, 1000.0, 1002.0, 1003.0, 1004.0)]}
@@ -508,7 +515,7 @@ class Command(unittest.TestCase):
     def test_a_failed_platform_does_not_report_an_earlier_attempt(self):
         main = {key: [platform(key)] for key, _ in perf_report.PLATFORMS}
         head = {key: [platform(key)] for key, _ in perf_report.PLATFORMS}
-        process_result, record, body = self.run_report(head, "--main-sha", "feedface99", "--failed", "macos", main=main)
+        process_result, record, body = self.run_report(head, "--main-sha", "feedface99", "--measured", "linux windows", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertNotIn("macos", record["platforms"])
         self.assertIn("No results from macOS: that job failed or was cancelled.", body)

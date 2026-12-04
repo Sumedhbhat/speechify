@@ -82,7 +82,7 @@ scenarios="$(dirname "$0")/scenarios.json"
 rm -rf "$output"
 
 measure() {
-  local folder="$1" label="$2"
+  local folder="$1" label="$2" first="$3" second="$4"
   mkdir -p "$folder/head"
   if [ -n "$main_perf" ]; then
     mkdir -p "$folder/main"
@@ -91,9 +91,9 @@ measure() {
     if [ -z "$main_perf" ]; then
       order=(head)
     elif [ $((round % 2)) -eq 1 ]; then
-      order=(main head)
+      order=("$first" "$second")
     else
-      order=(head main)
+      order=("$second" "$first")
     fi
     for side in "${order[@]}"; do
       echo "${label}round $round of $rounds: $side" >&2
@@ -113,13 +113,13 @@ measure() {
 
 echo "Warming up" >&2
 PERF_LLM_URL="$url" "$head_perf" "$scenarios" "$llm_dir/warmup.json" > /dev/null
-measure "$output" ""
+measure "$output" "" main head
 if [ -n "$main_perf" ]; then
   verdict=0
   "$python" "$(dirname "$0")/perf_report.py" --needs-confirmation "$output" || verdict=$?
   if [ "$verdict" -eq 0 ]; then
     echo "A difference beyond the noise margin: measuring $rounds more rounds to confirm it" >&2
-    measure "$output/confirm" "Confirming, "
+    measure "$output/confirm" "Confirming, " head main
   elif [ "$verdict" -ne 3 ]; then
     echo "Could not tell whether the rounds need confirming" >&2
     exit "$verdict"
