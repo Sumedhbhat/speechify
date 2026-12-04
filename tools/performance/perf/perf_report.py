@@ -11,7 +11,7 @@ PLATFORMS = [("linux", "Linux"), ("macos", "macOS"), ("windows", "Windows")]
 KINDS = ["corrections", "repetition", "lists", "paragraphs", "fillers", "formatting", "keep as said"]
 NOISE = 0.10
 FASTEST = 3
-EVERY_ROUND = {"load_ms"}
+EVERY_ROUND = {"macos": {"load_ms"}}
 SPREADS = 2
 COMMENT_LIMIT = 60_000
 FAILURE_ROWS = 40
@@ -150,15 +150,20 @@ def separate(now, before, kind="count"):
     return min(now) > max(before) or max(now) < min(before)
 
 
-def beyond_noise(now, before, floor, margin=NOISE):
-    return bool(before) and abs(now / before - 1) > margin and abs(now - before) > floor
+def beyond_noise(now, before, floor):
+    return bool(before) and abs(now / before - 1) > NOISE and abs(now - before) > floor
+
+
+def fold(now, before):
+    low, high = sorted((now, before))
+    return high / low - 1 if low > 0 else 0
 
 
 def is_worse(now, before, kind):
     return {"time": now > before, "rate": now < before, "error": now > before, "count": now > before}[kind]
 
 
-def change(now, before, kind, floor, apart=True, margin=NOISE):
+def change(now, before, kind, floor, apart=True, width=0.0):
     if before is None:
         return "", None
     worse = is_worse(now, before, kind)
@@ -169,7 +174,7 @@ def change(now, before, kind, floor, apart=True, margin=NOISE):
     else:
         ratio = now / before - 1 if before else 0
         text = f" ({ratio:+.0%})"
-        flagged = beyond_noise(now, before, floor, margin)
+        flagged = beyond_noise(now, before, floor) and fold(now, before) > SPREADS * width
     if not flagged or not apart:
         return "", None
     return text.replace(")", " ⚠️)" if worse else " 🟢)"), "worse" if worse else "better"
@@ -187,8 +192,9 @@ def judge(section, now_platform, before_platform, metric):
     _, _, value, _, kind, floor, *_ = now
     rounds_now = now_platform.get("round_values", {}).get(metric)
     rounds_before = before_platform.get("round_values", {}).get(metric)
-    apart = separate(rounds_now, rounds_before, "count" if metric in EVERY_ROUND else kind)
-    return change(value, old[2], kind, floor, apart, max(NOISE, SPREADS * spread(rounds_now, rounds_before, kind)))
+    every_round = metric in EVERY_ROUND.get(now_platform.get("platform"), ())
+    apart = separate(rounds_now, rounds_before, "count" if every_round else kind)
+    return change(value, old[2], kind, floor, apart, spread(rounds_now, rounds_before, kind))
 
 
 def spread(now, before, kind):

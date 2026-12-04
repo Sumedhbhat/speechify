@@ -520,7 +520,6 @@ class Command(unittest.TestCase):
         self.assertNotIn("macos", record["platforms"])
         self.assertIn("No results from macOS: that job failed or was cancelled.", body)
 
-
     def test_a_change_within_the_runners_own_spread_is_not_shown(self):
         main = {"macos": [platform("macos", time_ms=t) for t in (1000.0, 1150.0, 1160.0, 2000.0, 2100.0)]}
         head = {"macos": [platform("macos", time_ms=t) for t in (1300.0, 1310.0, 1320.0, 1330.0, 1340.0)]}
@@ -540,6 +539,26 @@ class Command(unittest.TestCase):
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("| Load the speech model | 305 ms |", body)
+
+
+    def test_time_and_speed_agree_on_a_large_slowdown_on_a_noisy_runner(self):
+        main = {"macos": [platform("macos", time_ms=t) for t in (1000.0, 1300.0, 1673.0, 2500.0, 2600.0)]}
+        head = {"macos": [platform("macos", time_ms=t) for t in (3900.0, 3950.0, 4000.0, 4100.0, 4200.0)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertIn("Worse than main: Time to text on macOS; Speed on macOS.", body)
+
+    def test_loading_the_model_separates_on_the_fastest_rounds_off_macos(self):
+        def loading(ms):
+            p = platform("windows")
+            p["transcription"]["load_ms"] = ms
+            return p
+
+        main = {"windows": [loading(t) for t in (334.0, 334.0, 339.0, 349.0, 482.0)]}
+        head = {"windows": [loading(t) for t in (436.0, 438.0, 440.0, 441.0, 443.0)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertIn("| Load the speech model | 438 ms (+31% ⚠️) |", body)
 
 
 class Confirmation(unittest.TestCase):
