@@ -113,7 +113,7 @@ impl Chat {
                 .map(|text| (text.to_string(), time))
                 .ok_or_else(|| "The language model sent an empty answer".to_string());
         }
-        let mut body = json!({"model": self.model, "messages": messages, "stream": false, "keep_alive": "30m", "options": {"temperature": 0}});
+        let mut body = json!({"model": self.model, "messages": messages, "stream": false, "keep_alive": "30m", "options": {"temperature": 0, "num_thread": 1}});
         if think_off {
             body["think"] = json!(false);
         }

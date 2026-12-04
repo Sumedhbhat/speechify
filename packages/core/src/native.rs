@@ -715,6 +715,7 @@ impl Recognizer for Engine {
         if !self.knows(hint.language) {
             return Err(explain(10));
         }
+        std::thread::sleep(std::time::Duration::from_millis(500));
         self.abandon();
         let api = &self.runtime.api;
         let supports = |feature| unsafe { (api.transcribe_model_supports)(self.model, feature) };
