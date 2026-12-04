@@ -38,8 +38,10 @@ def everywhere(**kwargs):
 
 
 def confirmed(platforms):
-    for p in platforms.values():
-        p["confirm"] = copy.deepcopy(p)
+    for key, p in list(platforms.items()):
+        rounded = perf_report.combine([copy.deepcopy(p) for _ in range(3)])
+        rounded["confirm"] = copy.deepcopy(rounded)
+        platforms[key] = rounded
     return platforms
 
 
@@ -559,6 +561,39 @@ class Command(unittest.TestCase):
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("| Load the speech model | 438 ms (+31% ⚠️) |", body)
+
+
+    def test_a_build_that_made_no_language_model_calls_is_not_faster(self):
+        def silent():
+            p = platform("linux")
+            p["cleanup"]["llm"].update(calls=0, rejected=0, median_ms=0.0, p90_ms=0.0)
+            return p
+
+        main = {"linux": [platform("linux") for _ in range(5)]}
+        head = {"linux": [silent() for _ in range(5)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertNotIn("🟢)", body)
+        self.assertNotIn("Language model, typical call", body)
+
+    def test_timings_need_three_rounds_on_each_side(self):
+        main = {"linux": [platform("linux", time_ms=1000.0)]}
+        head = {"linux": [platform("linux", time_ms=1500.0)]}
+        process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main, confirm=head, confirm_main=main)
+        self.assertEqual(process_result.returncode, 0, process_result.stderr)
+        self.assertNotIn("⚠️)", body)
+
+    def test_an_excluded_platforms_broken_artifact_is_not_read(self):
+        head = {key: [platform(key)] for key in ("linux", "windows")}
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            folder = Path(temporary_dir)
+            for key in ("linux", "windows"):
+                (folder / f"perf-result-{key}" / "head").mkdir(parents=True)
+                (folder / f"perf-result-{key}" / "head" / "1.json").write_text(json.dumps(platform(key)))
+            (folder / "perf-result-macos" / "head").mkdir(parents=True)
+            (folder / "perf-result-macos" / "head" / "1.json").write_text("{not json")
+            sides = perf_report.load_platforms(folder, skip={"macos"})
+        self.assertEqual(sorted(sides["head"]), ["linux", "windows"])
 
 
 class Confirmation(unittest.TestCase):

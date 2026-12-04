@@ -1,7 +1,7 @@
 ## Performance for `$commit`
 
 $comparison
-A change is shown (⚠️ worse, 🟢 better) only when it is beyond ±$noise and beyond twice the spread of each build's own fastest rounds, the rounds of one build all beat the other's (for timings, the 3 fastest, except loading the model on macOS), and all of that holds again in as many more rounds measured to confirm it. Anything else is the runner's noise, not the code, so only the value is shown.
+A timing is marked (⚠️ worse, 🟢 better) only when it changed by more than ±$noise and by more than twice the spread of each build's own fastest rounds, the 3 fastest rounds of one build all beat the other's (every round, for loading the model on macOS), and all of that held again in as many more rounds measured to confirm it. Counts and error rates are marked when every round of one build beat every round of the other by more than a small floor, in both sets of rounds, and scenarios when the result held in every round of both builds. A value shown without a change did not clear its rule, so the difference is the runner's noise, not the code.
 $missing
 
 ### 1. Transcription

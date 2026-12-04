@@ -11,6 +11,7 @@ PLATFORMS = [("linux", "Linux"), ("macos", "macOS"), ("windows", "Windows")]
 KINDS = ["corrections", "repetition", "lists", "paragraphs", "fillers", "formatting", "keep as said"]
 NOISE = 0.10
 FASTEST = 3
+MIN_ROUNDS = 3
 EVERY_ROUND = {"macos": {"load_ms"}}
 SPREADS = 2
 COMMENT_LIMIT = 60_000
@@ -20,12 +21,15 @@ TEMPLATE = Path(__file__).with_name("perf_comment.md")
 UNCHANGED = Path(__file__).with_name("perf_comment_unchanged.md")
 
 
-def load_platforms(directory):
+def load_platforms(directory, skip=()):
     rounds = {}
     files = Path(directory).rglob("*.json") if Path(directory).is_dir() else []
+    excluded = {f"perf-result-{key}" for key in skip}
     for path in sorted(files, key=lambda p: (str(p.parent), len(p.name), p.name)):
+        if excluded & set(path.relative_to(directory).parts):
+            continue
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and data.get("schema") == SCHEMA and "platform" in data:
+        if isinstance(data, dict) and data.get("schema") == SCHEMA and data.get("platform") not in (None, *skip):
             side = "main" if path.parent.name == "main" else "head"
             group = "confirm" if path.parent.parent.name == "confirm" else "first"
             rounds.setdefault((group, side), {}).setdefault(data["platform"], []).append(data)
@@ -126,9 +130,12 @@ def cleanup(platform):
     rows = [("rules_ms", "Rules, every scenario once", c["rules_ms"], ms, "time", 0.2)]
     llm = c.get("llm")
     if llm:
+        if llm.get("calls"):
+            rows += [
+                ("llm_median_ms", "Language model, typical call", llm["median_ms"], ms, "time", 200.0),
+                ("llm_p90_ms", "Language model, slowest 10% of calls", llm["p90_ms"], ms, "time", 200.0),
+            ]
         rows += [
-            ("llm_median_ms", "Language model, typical call", llm["median_ms"], ms, "time", 200.0),
-            ("llm_p90_ms", "Language model, slowest 10% of calls", llm["p90_ms"], ms, "time", 200.0),
             (
                 "llm_rejected",
                 "Answers rejected, rules used instead",
@@ -192,6 +199,8 @@ def judge(section, now_platform, before_platform, metric):
     _, _, value, _, kind, floor, *_ = now
     rounds_now = now_platform.get("round_values", {}).get(metric)
     rounds_before = before_platform.get("round_values", {}).get(metric)
+    if kind in ("time", "rate") and min(len(rounds_now or []), len(rounds_before or [])) < MIN_ROUNDS:
+        return "", None
     every_round = metric in EVERY_ROUND.get(now_platform.get("platform"), ())
     apart = separate(rounds_now, rounds_before, "count" if every_round else kind)
     return change(value, old[2], kind, floor, apart, spread(rounds_now, rounds_before, kind))
@@ -576,14 +585,8 @@ def main():
     same_build = arguments.same_build.split()
     not_measured = arguments.not_measured.split()
     kept = None if arguments.measured is None else set(arguments.measured.split())
-    sides = {
-        side: {
-            key: value
-            for key, value in found.items()
-            if key not in not_measured and (kept is None or key in kept)
-        }
-        for side, found in load_platforms(arguments.results).items()
-    }
+    skip = set(not_measured) | ({key for key, _ in PLATFORMS} - kept if kept is not None else set())
+    sides = load_platforms(arguments.results, skip)
     current = sides["head"]
     missing = [label for key, label in PLATFORMS if key not in current]
     if arguments.complete and missing:
