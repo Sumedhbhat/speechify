@@ -1,7 +1,7 @@
 ## Performance for `$commit`
 
 $comparison
-Changes within ±$noise are treated as noise, so only larger ones are marked (⚠️ worse, 🟢 better), and only when every round of one build beat every round of the other. A larger change whose rounds overlap is shown as ~, without a figure: the runner was too noisy to tell it apart from noise.
+A change is shown (⚠️ worse, 🟢 better) only when it is beyond ±$noise and every round of one build beat every round of the other, and then again in as many more rounds measured to confirm it. Anything else is the runner's noise, not the code, so only the value is shown.
 $missing
 
 ### 1. Transcription

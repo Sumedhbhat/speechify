@@ -80,28 +80,38 @@ echo "Measuring $PERF_LLM_MODEL ($PERF_LLM_DIGEST)" >&2
 
 scenarios="$(dirname "$0")/scenarios.json"
 rm -rf "$output"
-mkdir -p "$output/head"
-if [ -n "$main_perf" ]; then
-  mkdir -p "$output/main"
-fi
+
+measure() {
+  local folder="$1" label="$2"
+  mkdir -p "$folder/head"
+  if [ -n "$main_perf" ]; then
+    mkdir -p "$folder/main"
+  fi
+  for round in $(seq 1 "$rounds"); do
+    if [ -z "$main_perf" ]; then
+      order=(head)
+    elif [ $((round % 2)) -eq 1 ]; then
+      order=(main head)
+    else
+      order=(head main)
+    fi
+    for side in "${order[@]}"; do
+      echo "${label}round $round of $rounds: $side" >&2
+      if [ "$side" = head ]; then
+        PERF_LLM_URL="$url" "$head_perf" "$scenarios" "$folder/head/$round.json"
+      elif ! PERF_LLM_URL="$url" "$main_perf" "$scenarios" "$folder/main/$round.json"; then
+        echo "::warning::The build of main could not be measured, so this run is not compared with main"
+        rm -rf "$output/main" "$output/confirm"
+        main_perf=""
+      fi
+    done
+  done
+}
+
 echo "Warming up" >&2
 PERF_LLM_URL="$url" "$head_perf" "$scenarios" "$llm_dir/warmup.json" > /dev/null
-for round in $(seq 1 "$rounds"); do
-  if [ -z "$main_perf" ]; then
-    order=(head)
-  elif [ $((round % 2)) -eq 1 ]; then
-    order=(main head)
-  else
-    order=(head main)
-  fi
-  for side in "${order[@]}"; do
-    echo "Round $round of $rounds: $side" >&2
-    if [ "$side" = head ]; then
-      PERF_LLM_URL="$url" "$head_perf" "$scenarios" "$output/head/$round.json"
-    elif ! PERF_LLM_URL="$url" "$main_perf" "$scenarios" "$output/main/$round.json"; then
-      echo "::warning::The build of main could not be measured, so this run is not compared with main"
-      rm -rf "$output/main"
-      main_perf=""
-    fi
-  done
-done
+measure "$output" ""
+if [ -n "$main_perf" ] && "$python" "$(dirname "$0")/perf_report.py" --needs-confirmation "$output"; then
+  echo "A difference beyond the noise margin: measuring $rounds more rounds to confirm it" >&2
+  measure "$output/confirm" "Confirming, "
+fi

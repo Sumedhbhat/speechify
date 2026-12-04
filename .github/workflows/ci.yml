@@ -159,6 +159,7 @@ jobs:
         run: |
           if "${{ matrix.python }}" tools/ci/same-build.py ".build/perf-bin/head/perf${{ matrix.exe }}" ".build/perf-bin/main/perf${{ matrix.exe }}"; then
             echo "same=true" >> "$GITHUB_OUTPUT"
+            touch .build/perf-bin/same
             if [ "$COMPILED_ONLY" = true ]; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
               echo "Performance gate: **not measured on ${{ matrix.platform }}**. This branch changes only code built into \`perf\`, and its build is the same as main's." >> "$GITHUB_STEP_SUMMARY"
@@ -255,7 +256,7 @@ jobs:
         run: |
           chmod +x .build/perf-bin/*/perf${{ matrix.exe }}
           main=""
-          if [ -f ".build/perf-bin/main/perf${{ matrix.exe }}" ]; then
+          if [ -f ".build/perf-bin/main/perf${{ matrix.exe }}" ] && [ ! -f .build/perf-bin/same ]; then
             main=".build/perf-bin/main/perf${{ matrix.exe }}"
           fi
           source .build/test-env.sh

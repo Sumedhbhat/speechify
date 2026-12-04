@@ -18,14 +18,22 @@ UNCHANGED = Path(__file__).with_name("perf_comment_unchanged.md")
 
 
 def load_platforms(directory):
-    rounds = {"head": {}, "main": {}}
+    rounds = {}
     files = Path(directory).rglob("*.json") if Path(directory).is_dir() else []
     for path in sorted(files, key=lambda p: (str(p.parent), len(p.name), p.name)):
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("schema") == SCHEMA and "platform" in data:
             side = "main" if path.parent.name == "main" else "head"
-            rounds[side].setdefault(data["platform"], []).append(data)
-    return {side: {key: combine(runs) for key, runs in found.items()} for side, found in rounds.items()}
+            group = "confirm" if path.parent.parent.name == "confirm" else "first"
+            rounds.setdefault((group, side), {}).setdefault(data["platform"], []).append(data)
+    sides = {}
+    for side in ("head", "main"):
+        found = {key: combine(runs) for key, runs in rounds.get(("first", side), {}).items()}
+        for key, runs in rounds.get(("confirm", side), {}).items():
+            if key in found:
+                found[key]["confirm"] = combine(runs)
+        sides[side] = found
+    return sides
 
 
 def median(values):
@@ -74,6 +82,13 @@ def combine(runs):
         if all(r[0] == row[0] for r in rows)
     }
     combined["unsteady"] = sorted(id for id in first if any(answers(r).get(id) != first[id] for r in runs[1:]))
+    outcomes = {}
+    for run in runs:
+        for s in run.get("scenarios", []):
+            for path in ("rules", "llm"):
+                if s.get(path):
+                    outcomes.setdefault(s["id"], {}).setdefault(path, []).append(bool(s[path]["passed"]))
+    combined["scenario_rounds"] = outcomes
     return combined
 
 
@@ -154,14 +169,49 @@ def change(now, before, kind, floor, apart=True, typical=None):
             flagged = True
             worse = is_worse(*typical, kind)
             text = f" ({ratio:+.0%}, median {typical[0] / typical[1] - 1:+.0%})"
-    if not flagged:
-        return (text if now != before else ""), None
-    if not apart:
-        return " (~)", "unsure"
+    if not flagged or not apart:
+        return "", None
     return text.replace(")", " ⚠️)" if worse else " 🟢)"), "worse" if worse else "better"
 
 
-def metric_table(section, current, baseline, flags, unsure, ref="main"):
+def by_metric(section, platform):
+    return {row[0]: row for row in section(platform)} if platform else {}
+
+
+def judge(section, now_platform, before_platform, metric):
+    now = by_metric(section, now_platform).get(metric)
+    old = by_metric(section, before_platform).get(metric)
+    if now is None or old is None or list(old[6:]) != list(now[6:]):
+        return "", None
+    _, _, value, _, kind, floor, *_ = now
+    rounds_now = now_platform.get("round_values", {}).get(metric)
+    rounds_before = before_platform.get("round_values", {}).get(metric)
+    typical = (
+        (statistics.median(rounds_now), statistics.median(rounds_before)) if rounds_now and rounds_before else None
+    )
+    return change(value, old[2], kind, floor, separate(rounds_now, rounds_before), typical)
+
+
+def confirmed(section, now_platform, before_platform, metric):
+    text, flag = judge(section, now_platform, before_platform, metric)
+    if not flag:
+        return "", None
+    again = judge(section, now_platform.get("confirm"), (before_platform or {}).get("confirm"), metric)[1]
+    return (text, flag) if again == flag else ("", None)
+
+
+def needs_confirmation(directory):
+    sides = load_platforms(directory)
+    return any(
+        judge(section, now_platform, sides["main"][key], metric)[1]
+        for key, now_platform in sides["head"].items()
+        if key in sides["main"]
+        for section in (transcription, cleanup)
+        for metric in by_metric(section, now_platform)
+    )
+
+
+def metric_table(section, current, baseline, flags, ref="main"):
     columns = [(key, label) for key, label in PLATFORMS if key in current]
     order = {}
     for key, _ in columns:
@@ -171,8 +221,8 @@ def metric_table(section, current, baseline, flags, unsure, ref="main"):
     for metric, name in order.items():
         cells = []
         for key, label in columns:
-            now = {row[0]: row for row in section(current[key])}.get(metric)
-            old = {row[0]: row for row in section(baseline[key])}.get(metric) if key in baseline else None
+            now = by_metric(section, current[key]).get(metric)
+            old = by_metric(section, baseline.get(key)).get(metric)
             if now is None:
                 cells.append("—")
                 continue
@@ -180,19 +230,9 @@ def metric_table(section, current, baseline, flags, unsure, ref="main"):
             if old and list(old[6:]) != basis:
                 cells.append(f"{show(value)} ({ref}: {old[3](old[2])})")
                 continue
-            rounds_now = current[key].get("round_values", {}).get(metric)
-            rounds_before = baseline.get(key, {}).get("round_values", {}).get(metric)
-            apart = separate(rounds_now, rounds_before)
-            typical = (
-                (statistics.median(rounds_now), statistics.median(rounds_before))
-                if rounds_now and rounds_before
-                else None
-            )
-            text, flag = change(value, old[2] if old else None, kind, floor, apart, typical)
+            text, flag = confirmed(section, current[key], baseline.get(key), metric)
             if flag == "worse":
                 flags.append(f"{name} on {label}")
-            elif flag == "unsure":
-                unsure.append(f"{name} on {label}")
             cells.append(show(value) + text)
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
@@ -220,6 +260,7 @@ def scenario_table(current, baseline):
         "| | " + " | ".join(f"{label}: rules / with model" for _, label in columns) + " |",
         "| --- |" + " ---: |" * len(columns),
     ]
+    scenario_kinds = {s["id"]: s["kind"] for p in current.values() for s in p.get("scenarios", [])}
     for kind in kinds(*current.values()):
         cells = []
         for key, _ in columns:
@@ -231,10 +272,15 @@ def scenario_table(current, baseline):
                     continue
                 text = f"{passed}/{total}"
                 before = tally(baseline[key], path).get(kind) if key in baseline else None
+                moved = sum(
+                    1 if passes else -1
+                    for scenario, where, passes in platform_flips(current[key], baseline.get(key))
+                    if where == path and scenario_kinds.get(scenario) == kind
+                )
                 if before and before[1] != total:
                     text += f" (was {before[0]}/{before[1]})"
-                elif before and before[0] != passed:
-                    text += f" ({passed - before[0]:+d})"
+                elif before and moved:
+                    text += f" ({moved:+d})"
                 parts.append(text)
             cells.append(" / ".join(parts))
         lines.append(f"| {kind.capitalize()} | " + " | ".join(cells) + " |")
@@ -245,16 +291,35 @@ def results(platform, path):
     return {s["id"]: s[path]["passed"] for s in platform.get("scenarios", []) if s.get(path)}
 
 
+def steady(platform, path):
+    if "scenario_rounds" not in platform:
+        return results(platform, path)
+    seen = {}
+    for part in (platform, platform.get("confirm") or {}):
+        for scenario, by_path in part.get("scenario_rounds", {}).items():
+            seen.setdefault(scenario, []).extend(by_path.get(path, []))
+    return {scenario: outcomes[0] for scenario, outcomes in seen.items() if outcomes and len(set(outcomes)) == 1}
+
+
+def platform_flips(now_platform, before_platform):
+    if not before_platform or now_platform is before_platform:
+        return []
+    found = []
+    for path in ("rules", "llm"):
+        now, before = steady(now_platform, path), steady(before_platform, path)
+        for scenario in sorted(now.keys() & before.keys()):
+            if now[scenario] != before[scenario]:
+                found.append((scenario, path, now[scenario]))
+    return found
+
+
 def flips(current, baseline):
+    names = {"rules": "rules only", "llm": "with the language model"}
     changes = {}
     for key, label in PLATFORMS:
-        if key not in current or key not in baseline:
-            continue
-        for path, name in [("rules", "rules only"), ("llm", "with the language model")]:
-            now, before = results(current[key], path), results(baseline[key], path)
-            for scenario in sorted(now.keys() & before.keys()):
-                if now[scenario] != before[scenario]:
-                    changes.setdefault((scenario, name, now[scenario]), []).append(label)
+        if key in current:
+            for scenario, path, passes in platform_flips(current[key], baseline.get(key)):
+                changes.setdefault((scenario, names[path], passes), []).append(label)
     return [(scenario, name, passes, labels) for (scenario, name, passes), labels in sorted(changes.items())]
 
 
@@ -336,11 +401,15 @@ def render(
 ):
     if not current and {key for key, _ in PLATFORMS} <= set(not_measured):
         return unchanged(baseline_doc, run_url, head_sha, not_measured)
-    baseline = (baseline_doc or {}).get("platforms", {})
+    baseline = dict((baseline_doc or {}).get("platforms", {}))
+    alike = [key for key in same_build if key in current] if baseline_doc else []
+    for key in alike:
+        baseline[key] = current[key]
     sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
     ref = (baseline_doc or {}).get("ref") or "main"
     rounds = max((p.get("rounds", 1) for p in current.values()), default=1)
-    if baseline:
+    measured = [key for key in baseline if key in current and key not in alike]
+    if measured:
         comparison = (
             f"Compared with `{ref}` at `{sha}`, measured in the same job on the same runner as this branch, "
             f"taking turns over {rounds} round{'' if rounds == 1 else 's'} each. A faster or slower runner slows both alike, so the difference is the code."
@@ -351,6 +420,8 @@ def render(
                 f" Not compared on {', '.join(uncompared)}: `{ref}` could not be built or measured there, "
                 "or wrote results in another format."
             )
+    elif alike:
+        comparison = f"Compared with `{ref}` at `{sha}`."
     elif sha:
         comparison = (
             f"Not compared: `{ref}` at `{sha}` could not be built or measured on any platform, "
@@ -365,18 +436,16 @@ def render(
             f"Not measured on {labels(not_measured)}: this branch changes only code built into `perf`, "
             f"and its build there is the same as `{ref}`'s, so it performs the same."
         )
-    alike = [key for key in same_build if key in current and key in baseline]
     if alike:
         notes.append(
-            f"On {labels(alike)} this branch's `perf` build is the same as `{ref}`'s, and both builds ran with "
-            "this branch's speech runtime, models, language model server and scenarios, so any difference shown "
-            "there comes from the runner. A change to one of those shared inputs affects both builds alike "
-            "and cannot show here."
+            f"On {labels(alike)} this branch's `perf` build is the same as `{ref}`'s, so `{ref}` was not run again there: "
+            "the same program on the same inputs performs the same, so every difference is zero by construction. "
+            "Both would run with this branch's speech runtime, models, language model server and scenarios, "
+            "so a change to one of those shared inputs cannot show as a difference."
         )
     flags = []
-    unsure = []
-    transcription_rows = metric_table(transcription, current, baseline, flags, unsure, ref)
-    cleanup_rows = metric_table(cleanup, current, baseline, flags, unsure, ref)
+    transcription_rows = metric_table(transcription, current, baseline, flags, ref)
+    cleanup_rows = metric_table(cleanup, current, baseline, flags, ref)
     changed = flips(current, baseline)
     worse = [flip for flip in changed if not flip[2]]
     if not baseline:
@@ -389,8 +458,6 @@ def render(
             verdict.append(f"Worse than {ref}: {'; '.join(flags)}.")
         if worse:
             verdict.append(f"{len(worse)} scenario result(s) got worse; see Changes from {ref}.")
-    if baseline and unsure:
-        verdict.append(f"Too noisy to tell from {ref}, because the rounds overlap: {'; '.join(unsure)}.")
     failing = failures(current, limit)
     used = models(current)
     footer = (
@@ -472,6 +539,8 @@ def comment(current, baseline_doc, run_url, head_sha="", same_build=(), not_meas
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--needs-confirmation":
+        sys.exit(0 if needs_confirmation(sys.argv[2]) else 1)
     parser = argparse.ArgumentParser()
     parser.add_argument("results")
     parser.add_argument("--main-sha", default="")
