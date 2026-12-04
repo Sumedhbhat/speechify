@@ -137,12 +137,12 @@ class Render(unittest.TestCase):
 
     def test_slower_beyond_noise_is_flagged(self):
         body = perf_report.render(everywhere(time_ms=1300.0), doc(everywhere()), "")
-        self.assertIn("1300 ms (+30% ⚠️)", body)
+        self.assertIn("1300 ms (main: 1000 ms, +30% ⚠️)", body)
         self.assertIn("Worse than main: Time to text on Linux", body)
 
     def test_small_changes_are_noise(self):
         body = perf_report.render(everywhere(time_ms=1050.0), doc(everywhere()), "")
-        self.assertIn("1050 ms (+5%)", body)
+        self.assertIn("1050 ms (main: 1000 ms, +5%)", body)
         self.assertIn("No regressions beyond the noise margin.", body)
 
     def test_rows_compare_by_key_not_label(self):
@@ -157,7 +157,7 @@ class Render(unittest.TestCase):
             body = perf_report.render(everywhere(), baseline, "")
         finally:
             perf_report.transcription = original
-        self.assertIn("1000 ms (+100% ⚠️)", body)
+        self.assertIn("1000 ms (main: 500 ms, +100% ⚠️)", body)
 
     def test_scenario_that_stops_passing(self):
         body = perf_report.render(everywhere(passed=False, text="Okay!"), doc(everywhere()), "")
@@ -276,7 +276,7 @@ class Command(unittest.TestCase):
         process_result, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertIn("Compared with `main` at `feedfac`", body)
-        self.assertIn("1300 ms (+30% ⚠️)", body)
+        self.assertIn("1300 ms (main: 1000 ms, +30% ⚠️)", body)
         self.assertEqual(record["platforms"]["linux"]["transcription"]["time_ms"], 1300.0)
 
     def test_main_in_another_format_is_not_compared(self):
@@ -292,7 +292,7 @@ class Command(unittest.TestCase):
         process_result, record, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertEqual(record["platforms"]["macos"]["round_values"]["time_ms"], [3750.0, 3200.0, 1010.0])
-        self.assertIn("3200 ms (+78% ~)", body)
+        self.assertIn("3200 ms (main: 1800 ms, +78% ~)", body)
         self.assertIn("No regressions beyond the noise margin.", body)
         self.assertIn("Too noisy to tell from main, because the rounds overlap: Time to text on macOS", body)
 
@@ -306,7 +306,7 @@ class Command(unittest.TestCase):
         head = {"linux": [rejecting(n) for n in (1, 2, 3)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("2/10 (+1 ~)", body)
+        self.assertIn("2/10 (main: 1/10, +1 ~)", body)
         self.assertIn("Too noisy to tell from main, because the rounds overlap: Answers rejected", body)
 
     def test_rounds_that_separate_are_marked(self):
@@ -314,7 +314,7 @@ class Command(unittest.TestCase):
         head = {"linux": [platform("linux", time_ms=t) for t in (1150.0, 1140.0, 1160.0)]}
         process_result, _, body = self.run_report(head, "--main-sha", "feedface99", main=main)
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertIn("1150 ms (+15% ⚠️)", body)
+        self.assertIn("1150 ms (main: 1000 ms, +15% ⚠️)", body)
         self.assertNotIn("Too noisy", body)
 
 
