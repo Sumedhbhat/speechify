@@ -15,6 +15,23 @@ mod linux {
 
     type Scenario = (&'static str, fn(&World));
 
+    pub static QUIT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    extern "C" fn quit_was_requested() {
+        if !QUIT_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
+            eprintln!("Speechify exited before the scenarios asked it to quit");
+            std::process::abort();
+        }
+    }
+
+    extern "C" {
+        fn atexit(callback: extern "C" fn()) -> std::ffi::c_int;
+    }
+
+    pub fn require_requested_quit() {
+        assert_eq!(unsafe { atexit(quit_was_requested) }, 0);
+    }
+
     pub struct World {
         pub app: AppHandle,
         pub server: Server,
@@ -44,7 +61,7 @@ mod linux {
             "notes": "Faster dictation",
             "pub_date": "2026-12-01T00:00:00Z",
             "platforms": {
-                "linux-x86_64": {"url": "http://127.0.0.1:9/update.AppImage", "signature": "dW50cnVzdGVk"},
+                format!("linux-{}", std::env::consts::ARCH): {"url": "http://127.0.0.1:9/update.AppImage", "signature": "dW50cnVzdGVk"},
             },
         })
     }
@@ -503,9 +520,10 @@ mod linux {
         launch(&["--cancel"]);
         world.events.wait("bar", |bar| bar["message"] == "Dictation cancelled");
         launch(&["--background"]);
+        let checks = diagnostics().matches("stage=update.check current").count();
         launch(&["--update"]);
         eventually("the update check", || {
-            diagnostics().contains("stage=update.check current")
+            diagnostics().matches("stage=update.check current").count() > checks
         });
         launch(&[]);
         world.events.wait("navigate", |page| page == "home");
@@ -769,6 +787,7 @@ mod linux {
         fresh(world);
         hold(world, &["Shift_R"], &desk::tone(0.5, 0.5));
         world.events.bar("processing");
+        QUIT_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
         world.panel.click("Quit Speechify");
         world
             .events
@@ -879,6 +898,7 @@ fn main() {
         std::process::exit(3);
     }
     let (server, panel, context) = linux::prepare();
+    linux::require_requested_quit();
     let app = speechify_desktop::launch(vec!["speechify".into(), "--background".into()], context).unwrap();
     let handle = app.handle().clone();
     let events = support::Events::record(

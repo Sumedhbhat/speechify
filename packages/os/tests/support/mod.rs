@@ -30,7 +30,7 @@ pub fn serial() -> MutexGuard<'static, ()> {
 pub fn guarded(program: &str, args: &[String], envs: &[(&str, String)]) -> ChildStdout {
     let mut child = Command::new("sh")
         .arg("-c")
-        .arg(r#""$0" "$@" & child=$!; read _; kill $child; wait $child"#)
+        .arg(r#""$0" "$@" & child=$!; exec 1>&-; read _; kill $child; wait $child"#)
         .arg(program)
         .args(args)
         .envs(envs.iter().map(|(name, value)| (*name, value.as_str())))
@@ -121,6 +121,8 @@ fn start_sound(default: &str) {
             "module-null-sink sink_name=speaker rate=48000",
             "-L",
             "module-null-sink sink_name=room rate=48000",
+            "-L",
+            "module-null-sink sink_name=booth rate=48000",
         ]
         .map(String::from);
         let envs = [
@@ -130,14 +132,23 @@ fn start_sound(default: &str) {
             ("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", root.join("no-bus").display())),
         ];
         guarded("pulseaudio", &args, &envs);
-        wait_for("PulseAudio", || socket.exists());
         let server = format!("unix:{}", socket.display());
+        wait_for("PulseAudio", || {
+            Command::new("pactl")
+                .arg("info")
+                .env("PULSE_SERVER", &server)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+        });
         std::env::set_var("PULSE_SERVER", &server);
         let config = root.join("alsa.conf");
         std::fs::write(
             &config,
             format!(
                 "ctl.hw {{ @args [ CARD ] @args.CARD {{ type string }} type hw card $CARD }}\n\
+                 pcm.booth {{ type pulse server \"{server}\" device \"booth.monitor\" hint {{ show on description \"Booth microphone\" }} }}\n\
                  pcm.mic {{ type pulse server \"{server}\" device \"room.monitor\" hint {{ show on description \"Test microphone\" }} }}\n\
                  pcm.speaker {{ type pulse server \"{server}\" device \"speaker\" hint {{ show on description \"Test speaker\" }} }}\n\
                  pcm.unplugged {{ type pulse server \"{server}\" device \"missing\" hint {{ show on description \"Unplugged microphone\" }} }}\n\
@@ -189,15 +200,13 @@ fn raw(samples: &[i16]) -> PathBuf {
 }
 
 pub fn say(samples: &[i16]) -> std::process::Child {
+    say_into("room", samples)
+}
+
+pub fn say_into(sink: &str, samples: &[i16]) -> std::process::Child {
     Command::new("pacat")
-        .args([
-            "--playback",
-            "--device=room",
-            "--format=s16le",
-            "--rate=16000",
-            "--channels=1",
-            "--raw",
-        ])
+        .args(["--playback", "--format=s16le", "--rate=16000", "--channels=1", "--raw"])
+        .arg(format!("--device={sink}"))
         .arg(raw(samples))
         .stdout(Stdio::null())
         .stderr(Stdio::null())

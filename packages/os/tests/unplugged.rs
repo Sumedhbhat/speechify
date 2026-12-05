@@ -20,5 +20,8 @@ fn an_unplugged_speaker_plays_nothing() {
         let _ = asked.send(rate);
         vec![0.5; 100]
     });
-    assert!(called.recv_timeout(Duration::from_millis(500)).is_err());
+    assert_eq!(
+        called.recv_timeout(Duration::from_secs(10)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
 }

@@ -55,14 +55,20 @@ fn pulse_muted() -> bool {
         .env("LC_ALL", "C")
         .output()
         .unwrap();
-    String::from_utf8_lossy(&output.stdout).trim() == "Mute: yes"
+    assert!(output.status.success(), "pactl could not read the sink");
+    match String::from_utf8_lossy(&output.stdout).trim() {
+        "Mute: yes" => true,
+        "Mute: no" => false,
+        other => panic!("pactl answered {other:?}"),
+    }
 }
 
 fn set_pulse_muted(muted: bool) {
-    Command::new("pactl")
+    let status = Command::new("pactl")
         .args(["set-sink-mute", "@DEFAULT_SINK@", if muted { "1" } else { "0" }])
         .status()
         .unwrap();
+    assert!(status.success(), "pactl could not set the sink");
 }
 
 fn on_own_thread(steps: impl FnOnce() + Send + 'static) {

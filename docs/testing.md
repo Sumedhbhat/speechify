@@ -81,7 +81,7 @@ The 53 lines `desktop` may leave uncovered:
 - `desktop/src/lib.rs`, 1 line: no log folder can be found, which the path resolver always finds from `HOME`.
 - `desktop/src/updates.rs`, 1 line: restarting after an update installed, which needs a release signed with the real key.
 
-If a change covers one of these, lower the number in `desktop/moon.yml`; if it adds a line no test can reach, add it here with the reason.
+If a change covers one of these, remove it from this list and lower `--fail-uncovered-lines` in `desktop/moon.yml` to match. If it adds a line no test can reach, add it here with the reason and raise that number by one.
 
 The Rust HTML line totals can differ from the gate. The HTML reports show LLVM's mapped line coverage. The gate uses `cargo llvm-cov`'s uncovered-line check, which counts a line as covered if any function region spanning it executed.
 

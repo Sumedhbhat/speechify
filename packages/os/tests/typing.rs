@@ -127,7 +127,9 @@ fn a_clipboard_change_before_the_keys_are_sent_stops_the_paste() {
     });
     let releaser = App::open("Releaser", "Keys");
     let releasing = std::thread::spawn(move || {
-        let (shift, copier) = held.recv().unwrap();
+        let (shift, copier) = held
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the paste never took the clipboard");
         std::thread::sleep(Duration::from_millis(100));
         releaser.release_code(shift);
         copier

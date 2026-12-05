@@ -28,7 +28,7 @@ fn the_named_microphone_records_what_is_said() {
     let chunks = Arc::new(AtomicUsize::new(0));
     let counted = chunks.clone();
     let recorder = Recorder::start(
-        "Test microphone",
+        "Booth microphone",
         Box::new(move |chunk| {
             counted.fetch_add(chunk.len(), Ordering::SeqCst);
         }),
@@ -39,7 +39,11 @@ fn the_named_microphone_records_what_is_said() {
     std::thread::sleep(Duration::from_millis(300));
     let silence = recorder.take();
     assert!(peak(&silence) < 0.01, "{}", peak(&silence));
-    let mut speaking = support::say(&support::tone(0.6, 0.5));
+    let mut elsewhere = support::say(&support::tone(0.6, 0.5));
+    elsewhere.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(peak(&recorder.take()) < 0.01);
+    let mut speaking = support::say_into("booth", &support::tone(0.6, 0.5));
     let mut heard = Vec::new();
     eventually("the tone", || {
         heard.extend(recorder.take());
