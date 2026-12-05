@@ -9,6 +9,10 @@ This page describes what Speechify does to your words between the microphone and
 
 The default model is `qwen3:1.7b`, chosen for speed. Thinking is switched off on every request: Ollama gets `think: false`, and an OpenAI-compatible server gets `chat_template_kwargs: {"enable_thinking": false}`, which the server passes to the model's chat template. A model or server that rejects the switch is asked again without it.
 
+**Let the model think first** (`rewrite.thinking`, off by default) lets the model reason before it answers, which is slower but lays out lists better. **Thinking budget** (`rewrite.thinking_budget`, 64 tokens by default, 0 for no limit) bounds the reasoning. Ollama cannot cap the reasoning alone (`num_predict` caps the reasoning and the answer together), so the request goes out with `think: true` and `num_predict` set to the budget. If the model stops within it, its answer is used. If it runs out, a second, raw `/api/generate` call hands the model its unfinished reasoning, closes it, and takes the answer; the two calls' times are added. That raw prompt is written in Qwen's chat template, so a limited budget applies only to Qwen models on Ollama. Other models with a limited budget, OpenAI-compatible servers, and models that reject `think: true` answer with thinking off, as above. Each call has its own timeout, so a thinking answer can take up to twice the timeout.
+
+Qwen models sometimes repeat a `/think` or `/no_think` switch at the end of their answer; it is removed before the answer is checked.
+
 The model's answer is checked before it is used. It is thrown away, and the rule-based result is pasted, when:
 
 - the request fails or takes longer than the timeout (6 seconds by default);

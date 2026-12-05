@@ -142,6 +142,114 @@ fn ollama_models_warm_up_and_pull() {
     assert!(chat.pull(&mut |_, _| {}).unwrap_err().starts_with("Could not reach"));
 }
 
+fn thinking(server: &Server, model: &str, suffix: &str, budget: u32) -> Chat {
+    Chat::new(&format!("{}{suffix}", server.base()), "", model, Duration::from_secs(5)).thinking(Some(budget))
+}
+
+#[test]
+fn a_thinking_model_that_finishes_within_its_budget_answers_in_one_call() {
+    let server = Server::start(vec![Reply::json(
+        r#"{"message":{"content":"Buy:\n- milk\n- eggs","thinking":"Two items, so a list."},"done_reason":"stop","prompt_eval_count":300,"eval_count":40}"#,
+    )]);
+    let chat = thinking(&server, "qwen3:0.6b", "", 64);
+    let (text, time) = chat.rewrite_timed("sys", "buy milk and eggs").unwrap();
+    assert_eq!(text, "Buy:\n- milk\n- eggs");
+    assert_eq!((time.prompt_tokens, time.answer_tokens), (Some(300), Some(40)));
+    assert_eq!(server.requests().len(), 1);
+    let sent = body(&server, 0);
+    assert!(server.requests()[0].head.starts_with("POST /api/chat "));
+    assert_eq!(sent["think"], json!(true));
+    assert_eq!(sent["options"]["num_predict"], 64);
+}
+
+#[test]
+fn a_thinking_model_that_runs_out_of_budget_is_handed_its_thoughts_and_asked_to_answer() {
+    let server = Server::start(vec![
+        Reply::json(
+            r#"{"message":{"content":"","thinking":"  The speaker lists three steps, so number them  "},"done_reason":"length","prompt_eval_duration":100000000,"prompt_eval_count":300,"eval_duration":200000000,"eval_count":64}"#,
+        ),
+        Reply::json(
+            r#"{"response":"1. Build\n2. Test\n3. Ship /think","prompt_eval_duration":50000000,"prompt_eval_count":370,"eval_duration":150000000,"eval_count":12}"#,
+        ),
+    ]);
+    let chat = thinking(&server, "qwen3:0.6b", "", 64);
+    let (text, time) = chat.rewrite_timed("Tidy this.", "build test ship").unwrap();
+    assert_eq!(text, "1. Build\n2. Test\n3. Ship");
+    assert_eq!(
+        time,
+        ModelTime {
+            load_ms: None,
+            prompt_ms: Some(150),
+            answer_ms: Some(350),
+            prompt_tokens: Some(670),
+            answer_tokens: Some(76),
+        }
+    );
+    assert!(server.requests()[1].head.starts_with("POST /api/generate "));
+    let sent = body(&server, 1);
+    assert_eq!(sent["raw"], json!(true));
+    assert_eq!(
+        sent["prompt"],
+        "<|im_start|>system\nTidy this.<|im_end|>\n<|im_start|>user\nbuild test ship<|im_end|>\n<|im_start|>assistant\n<think>\nThe speaker lists three steps, so number them\n\nFinish the edit now.\n</think>\n\n"
+    );
+    assert!(sent["options"]["num_predict"].as_u64().unwrap() >= 512);
+}
+
+#[test]
+fn a_model_that_cannot_think_answers_without_thinking() {
+    let server = Server::start(vec![
+        Reply::status(400, r#"{"error":"\"qwen2.5:1.5b\" does not support thinking"}"#),
+        Reply::json(r#"{"message":{"content":"Hello."}}"#),
+        Reply::status(500, r#"{"error":"out of memory"}"#),
+    ]);
+    let chat = thinking(&server, "qwen2.5:1.5b", "", 64);
+    assert_eq!(chat.rewrite("s", "u").unwrap(), "Hello.");
+    assert_eq!(body(&server, 0)["think"], json!(true));
+    assert_eq!(body(&server, 1)["think"], json!(false));
+    assert!(chat.rewrite("s", "u").unwrap_err().contains("out of memory"));
+    assert_eq!(server.requests().len(), 3);
+}
+
+#[test]
+fn only_qwen_models_on_ollama_get_a_limited_budget() {
+    let server = Server::start(vec![
+        Reply::json(r#"{"message":{"content":"Hi."}}"#),
+        Reply::json(r#"{"choices":[{"message":{"content":"Hi."}}]}"#),
+        Reply::json(r#"{"message":{"content":"Hi."},"done_reason":"length"}"#),
+    ]);
+    // The second call closes Qwen's template by hand, which other models do not share.
+    assert_eq!(thinking(&server, "gemma3:4b", "", 64).rewrite("s", "u").unwrap(), "Hi.");
+    assert_eq!(body(&server, 0)["think"], json!(false));
+    // OpenAI-compatible servers have no way to bound the thinking.
+    assert_eq!(
+        thinking(&server, "qwen3:0.6b", "/v1", 64).rewrite("s", "u").unwrap(),
+        "Hi."
+    );
+    assert_eq!(
+        body(&server, 1)["chat_template_kwargs"],
+        json!({"enable_thinking": false})
+    );
+    // Without a limit, any thinking model can think until it is done.
+    assert_eq!(thinking(&server, "gemma3:4b", "", 0).rewrite("s", "u").unwrap(), "Hi.");
+    let sent = body(&server, 2);
+    assert_eq!(sent["think"], json!(true));
+    assert!(sent["options"].get("num_predict").is_none());
+    assert_eq!(server.requests().len(), 3);
+}
+
+#[test]
+fn a_repeated_thinking_switch_is_dropped_from_the_answer() {
+    let server = Server::start(vec![
+        Reply::json(r#"{"message":{"content":"See you at 5. /no_think"}}"#),
+        Reply::json(r#"{"message":{"content":"Done.\n/think /no_think "}}"#),
+        Reply::json(r#"{"message":{"content":"Open src/think"}}"#),
+    ]);
+    let chat = chat(&server, "");
+    assert_eq!(chat.rewrite("s", "u").unwrap(), "See you at 5.");
+    assert_eq!(chat.rewrite("s", "u").unwrap(), "Done.");
+    assert_eq!(chat.rewrite("s", "u").unwrap(), "Open src/think");
+}
+
 fn brief<'a>(target: &'a Target, vocabulary: &'a [String], examples: &'a [(String, String)]) -> Brief<'a> {
     Brief {
         level: Cleanup::Light,
