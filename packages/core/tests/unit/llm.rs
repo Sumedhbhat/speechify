@@ -211,30 +211,37 @@ fn a_model_that_cannot_think_answers_without_thinking() {
 }
 
 #[test]
-fn only_qwen_models_on_ollama_get_a_limited_budget() {
-    let server = Server::start(vec![
-        Reply::json(r#"{"message":{"content":"Hi."}}"#),
-        Reply::json(r#"{"choices":[{"message":{"content":"Hi."}}]}"#),
-        Reply::json(r#"{"message":{"content":"Hi."},"done_reason":"length"}"#),
-    ]);
-    // The second call closes Qwen's template by hand, which other models do not share.
+fn models_other_than_qwen_answer_without_thinking_when_the_budget_is_limited() {
+    let server = Server::start(vec![Reply::json(r#"{"message":{"content":"Hi."}}"#)]);
     assert_eq!(thinking(&server, "gemma3:4b", "", 64).rewrite("s", "u").unwrap(), "Hi.");
     assert_eq!(body(&server, 0)["think"], json!(false));
-    // OpenAI-compatible servers have no way to bound the thinking.
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
+fn openai_compatible_servers_answer_without_thinking_even_when_it_is_on() {
+    let server = Server::start(vec![Reply::json(r#"{"choices":[{"message":{"content":"Hi."}}]}"#)]);
     assert_eq!(
         thinking(&server, "qwen3:0.6b", "/v1", 64).rewrite("s", "u").unwrap(),
         "Hi."
     );
     assert_eq!(
-        body(&server, 1)["chat_template_kwargs"],
+        body(&server, 0)["chat_template_kwargs"],
         json!({"enable_thinking": false})
     );
-    // Without a limit, any thinking model can think until it is done.
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
+fn without_a_limit_any_model_thinks_until_it_is_done_in_one_call() {
+    let server = Server::start(vec![Reply::json(
+        r#"{"message":{"content":"Hi."},"done_reason":"length"}"#,
+    )]);
     assert_eq!(thinking(&server, "gemma3:4b", "", 0).rewrite("s", "u").unwrap(), "Hi.");
-    let sent = body(&server, 2);
+    let sent = body(&server, 0);
     assert_eq!(sent["think"], json!(true));
     assert!(sent["options"].get("num_predict").is_none());
-    assert_eq!(server.requests().len(), 3);
+    assert_eq!(server.requests().len(), 1);
 }
 
 #[test]
