@@ -44,6 +44,21 @@ pub fn guarded(program: &str, args: &[String], envs: &[(&str, String)]) -> Child
     stdout
 }
 
+pub fn first_line(program: &str, args: &[String]) -> String {
+    let stdout = guarded(program, args, &[]);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(stdout).read_line(&mut line);
+        let _ = sender.send(line);
+    });
+    let line = receiver
+        .recv_timeout(Duration::from_secs(20))
+        .unwrap_or_else(|_| panic!("{program} started but printed nothing for 20 seconds"));
+    assert!(!line.trim().is_empty(), "{program} is needed for these tests");
+    line.trim().to_string()
+}
+
 pub fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !ready() {
@@ -85,12 +100,8 @@ fn start_display(extra: &[&str]) {
         .map(String::from)
         .to_vec();
         args.extend(extra.iter().map(|arg| arg.to_string()));
-        let mut number = String::new();
-        BufReader::new(guarded("Xvfb", &args, &[]))
-            .read_line(&mut number)
-            .unwrap();
-        assert!(!number.trim().is_empty(), "Xvfb is needed for these tests");
-        std::env::set_var("DISPLAY", format!(":{}", number.trim()));
+        let number = first_line("Xvfb", &args);
+        std::env::set_var("DISPLAY", format!(":{number}"));
         std::env::remove_var("WAYLAND_DISPLAY");
         std::env::set_var("XDG_SESSION_TYPE", "x11");
     });

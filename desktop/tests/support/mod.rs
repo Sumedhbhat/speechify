@@ -72,20 +72,15 @@ pub fn private_session() {
         ),
     )
     .unwrap();
-    let mut address = String::new();
-    BufReader::new(desk::guarded(
+    let address = desk::first_line(
         "dbus-daemon",
         &[
             format!("--config-file={}", root.join("bus.conf").display()),
             "--nofork".into(),
             "--print-address=1".into(),
         ],
-        &[],
-    ))
-    .read_line(&mut address)
-    .unwrap();
-    assert!(!address.trim().is_empty(), "dbus-daemon is needed for these tests");
-    std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address.trim());
+    );
+    std::env::set_var("DBUS_SESSION_BUS_ADDRESS", &address);
     std::env::set_var("GDK_BACKEND", "x11");
     std::env::set_var("NO_AT_BRIDGE", "1");
     std::env::set_var("HTTPS_PROXY", "http://127.0.0.1:9");
