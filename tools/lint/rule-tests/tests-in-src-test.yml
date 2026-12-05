@@ -20,6 +20,9 @@ valid:
   - |
     #[derive(Debug)]
     struct Latest;
+  - |
+    #[cfg(all(unix, not(test)))]
+    fn production() {}
 invalid:
   - |
     #[test]
@@ -42,3 +45,10 @@ invalid:
     struct Shown;
   - |
     #![cfg(test)]
+  - |
+    #[cfg_attr(unix, tokio::test)]
+    async fn works() {}
+  - |
+    #[cfg(test)]
+    #[path = "../tests/unit/../../src/inline.rs"]
+    mod tests;

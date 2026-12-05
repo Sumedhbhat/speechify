@@ -17,16 +17,19 @@ rule:
   all:
     - any:
         - regex: '^#!?\[\s*(\w+::)*test\s*[(\]]'
+        - regex: '^#!?\[\s*cfg_attr\s*\([\s\S]*,\s*(\w+::)*test\s*[(),\]]'
         - all:
             - regex: '^#!?\[\s*cfg(_attr)?\s*\(([\s\S]*[(,\s])?test\s*[),]'
             - not:
                 regex: '^#!?\[\s*cfg\s*\(\s*(any|not)\s*\('
+            - not:
+                regex: 'not\s*\(\s*test\s*\)'
     - not:
         all:
           - regex: '^#\[cfg\(test\)\]$'
           - precedes:
               kind: attribute_item
-              regex: '^#\[path\s*=\s*"[^"]*tests/unit/[^"]*\.rs"\]$'
+              regex: '^#\[path\s*=\s*"(\.\./)+tests/unit/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.rs"\]$'
               precedes:
                 kind: mod_item
                 regex: '^(pub\(crate\)\s+)?mod\s+tests;$'
