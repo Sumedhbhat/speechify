@@ -14,10 +14,9 @@ FASTEST = 3
 MIN_ROUNDS = 3
 EVERY_ROUND = {"macos": {"load_ms"}}
 SPREADS = 2
-COMMENT_LIMIT = 60_000
-FAILURE_ROWS = 40
 CELL_CHARS = 300
-TEMPLATE = Path(__file__).with_name("perf_comment.md")
+TEMPLATE = Path(__file__).with_name("perf_summary.md")
+COMMENT = Path(__file__).with_name("perf_comment.md")
 UNCHANGED = Path(__file__).with_name("perf_comment_unchanged.md")
 
 
@@ -376,7 +375,7 @@ def cell(text):
     return text if len(text) <= CELL_CHARS else text[: CELL_CHARS - 1] + "…"
 
 
-def failures(current, limit=None):
+def failures(current):
     rows = {}
     for key, label in PLATFORMS:
         for s in current.get(key, {}).get("scenarios", []):
@@ -391,11 +390,9 @@ def failures(current, limit=None):
     lines = ["| Kind | Scenario | Path | Platforms | Said | Got | Why |", "| --- | --- | --- | --- | --- | --- | --- |"]
     order = {k: i for i, k in enumerate(KINDS)}
     ranked = sorted(rows.items(), key=lambda item: (order.get(item[0][0], 99), item[0][1:]))
-    for (kind, scenario, name, text, why), (raw, labels) in ranked[:limit]:
+    for (kind, scenario, name, text, why), (raw, labels) in ranked:
         got = cell(text) or "(nothing)"
         lines.append(f"| {kind} | `{scenario}` | {name} | {', '.join(labels)} | {cell(raw)} | {got} | {why} |")
-    if limit is not None and len(ranked) > limit:
-        lines += ["", f"…and {len(ranked) - limit} more in the run's job summary."]
     return lines
 
 
@@ -434,20 +431,23 @@ def unchanged(baseline_doc, run_url, head_sha, not_measured):
         "ref": (baseline_doc or {}).get("ref") or "main",
         "sha": ((baseline_doc or {}).get("head_sha") or "")[:7],
         "platforms": labels(not_measured),
-        "run": f"[Run]({run_url})" if run_url else "",
+        "run": f"[Full report]({run_url})" if run_url else "",
     }
     return Template(UNCHANGED.read_text(encoding="utf-8")).substitute(values).strip("\n") + "\n"
 
 
-def render(
-    current, baseline_doc, run_url, limit=None, with_json=True, head_sha="", same_build=(), not_measured=()
-):
-    if not current and {key for key, _ in PLATFORMS} <= set(not_measured):
-        return unchanged(baseline_doc, run_url, head_sha, not_measured)
+def compared(baseline_doc, current, same_build):
     baseline = dict((baseline_doc or {}).get("platforms", {}))
     alike = [key for key in same_build if key in current] if baseline_doc else []
     for key in alike:
         baseline[key] = current[key]
+    return baseline, alike
+
+
+def render(current, baseline_doc, run_url, head_sha="", same_build=(), not_measured=()):
+    if not current and {key for key, _ in PLATFORMS} <= set(not_measured):
+        return unchanged(baseline_doc, run_url, head_sha, not_measured)
+    baseline, alike = compared(baseline_doc, current, same_build)
     sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
     ref = (baseline_doc or {}).get("ref") or "main"
     rounds = max((p.get("rounds", 1) for p in current.values()), default=1)
@@ -501,7 +501,7 @@ def render(
             verdict.append(f"Worse than {ref}: {'; '.join(flags)}.")
         if worse:
             verdict.append(f"{len(worse)} scenario result(s) got worse; see Changes from {ref}.")
-    failing = failures(current, limit)
+    failing = failures(current)
     used = models(current)
     footer = (
         f"Models are the defaults in `packages/core/defaults.json`: speech `{used.get('speech')}`, "
@@ -560,9 +560,7 @@ def render(
             "```",
             "",
             "</details>",
-        )
-        if with_json
-        else "",
+        ),
         "models": footer,
         "run": f"[Run]({run_url})" if run_url else "",
     }
@@ -575,11 +573,24 @@ def render(
 
 
 def comment(current, baseline_doc, run_url, head_sha="", same_build=(), not_measured=()):
-    for limit, with_json in ((FAILURE_ROWS, True), (FAILURE_ROWS, False), (0, False)):
-        body = render(current, baseline_doc, run_url, limit, with_json, head_sha, same_build, not_measured)
-        if len(body) <= COMMENT_LIMIT:
-            break
-    return body
+    if not current and {key for key, _ in PLATFORMS} <= set(not_measured):
+        return unchanged(baseline_doc, run_url, head_sha, not_measured)
+    baseline, _ = compared(baseline_doc, current, same_build)
+    sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
+    ref = (baseline_doc or {}).get("ref") or "main"
+    rows = metric_table(transcription, current, baseline, [], ref)
+    rows += metric_table(cleanup, current, baseline, [], ref)[2:]
+    rows += [
+        line.replace("| ", f"| Scenarios: ", 1).replace(" |", ", rules / model |", 1)
+        for line in scenario_table(current, baseline)[2:]
+    ]
+    values = {
+        "commit": head_sha[:7] or "this branch",
+        "against": f" vs `{ref}` at `{sha}`" if baseline and sha else "",
+        "table": "\n".join(rows),
+        "run": f"[Full report]({run_url})" if run_url else "",
+    }
+    return Template(COMMENT.read_text(encoding="utf-8")).substitute(values).strip("\n") + "\n"
 
 
 def main():

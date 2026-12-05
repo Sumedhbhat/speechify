@@ -252,17 +252,23 @@ class Comment(unittest.TestCase):
                 p["scenarios"].append(s)
         return current
 
-    def test_long_failure_tables_are_cut(self):
-        body = perf_report.comment(self.failing(30, "x"), None, "")
-        self.assertIn(f"…and {90 - perf_report.FAILURE_ROWS} more in the run's job summary.", body)
-        self.assertLessEqual(len(body), perf_report.COMMENT_LIMIT)
-
-    def test_comment_stays_under_the_limit(self):
+    def test_the_comment_is_one_table(self):
         current = self.failing(200, "y" * 5000)
-        self.assertGreater(len(perf_report.render(current, None, "")), perf_report.COMMENT_LIMIT)
-        body = perf_report.comment(current, None, "")
-        self.assertLessEqual(len(body), perf_report.COMMENT_LIMIT)
-        self.assertIn("### Verdict", body)
+        body = perf_report.comment(current, doc(everywhere()), "https://run", head_sha="0123456789")
+        lines = body.splitlines()
+        self.assertEqual(lines[0], "## Performance for `0123456` vs `main` at `abcdef1`")
+        self.assertEqual(lines[2], "| | Linux | macOS | Windows |")
+        self.assertEqual(lines[-1], "[Full report](https://run)")
+        self.assertTrue(all(line.startswith("|") for line in lines[2:-2]))
+        self.assertIn("| Time to text | 1000 ms (main: 1000 ms) |", body)
+        self.assertIn("| Scenarios: Fillers, rules / model | 200/200 (was 1/1) / 0/200 (was 1/1) |", body)
+        self.assertNotIn("Verdict", body)
+        self.assertNotIn("<details>", body)
+
+    def test_a_comment_without_main_names_no_base(self):
+        body = perf_report.comment(everywhere(), None, "")
+        self.assertTrue(body.startswith("## Performance for `this branch`\n\n| |"))
+        self.assertNotIn("Full report", body)
 
     def test_cells_are_escaped_and_shortened(self):
         self.assertEqual(perf_report.cell("a|b\nc"), "a\\|b⏎c")
@@ -295,13 +301,17 @@ class Command(unittest.TestCase):
                     str(temporary_dir / "record.json"),
                     "--out-md",
                     str(temporary_dir / "comment.md"),
+                    "--out-summary",
+                    str(temporary_dir / "summary.md"),
                     *extra,
                 ],
                 capture_output=True,
                 text=True,
             )
             record = json.loads((temporary_dir / "record.json").read_text()) if process_result.returncode == 0 else None
-            body = (temporary_dir / "comment.md").read_text() if process_result.returncode == 0 else ""
+            ok = process_result.returncode == 0
+            self.comment = (temporary_dir / "comment.md").read_text() if ok else ""
+            body = (temporary_dir / "summary.md").read_text() if ok else ""
             return process_result, record, body
 
     def test_record_is_written(self):
@@ -335,16 +345,15 @@ class Command(unittest.TestCase):
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
         self.assertEqual(record["platforms"], {})
         self.assertTrue(body.startswith("## Performance for `0123456`\n"))
-        self.assertIn("Not measured on Linux, macOS, Windows", body)
-        self.assertIn("same as `main`'s at `feedfac`", body)
-        self.assertIn("No change from `main`.", body)
+        self.assertIn("Same build as `main` at `feedfac` on Linux, macOS, Windows: no change.", body)
         self.assertNotIn("$", body)
-        self.assertTrue(body.endswith("[Run](https://run)\n"))
+        self.assertTrue(body.endswith("[Full report](https://run)\n"))
+        self.assertEqual(self.comment, body)
 
     def test_a_failed_platform_is_not_hidden_when_the_others_were_not_measured(self):
         process_result, _, body = self.run_report({}, "--main-sha", "feedface99", "--not-measured", "linux macos")
         self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertNotIn("No change from", body)
+        self.assertNotIn("no change.", body)
         self.assertIn("No results from Windows", body)
         self.assertIn("Not measured on Linux, macOS", body)
 
