@@ -266,6 +266,11 @@ class Comment(unittest.TestCase):
         self.assertNotIn("Verdict", body)
         self.assertNotIn("<details>", body)
 
+    def test_a_same_build_is_named_in_its_column(self):
+        body = perf_report.comment(everywhere(), doc(everywhere()), "", same_build=["linux", "windows"])
+        self.assertIn("| | Linux: same build as `main` | macOS | Windows: same build as `main` |", body)
+        self.assertIn("| Time to text | 1000 ms | 1000 ms (main: 1000 ms) | 1000 ms |", body)
+
     def test_a_comment_without_main_names_no_base(self):
         body = perf_report.comment(everywhere(), None, "")
         self.assertTrue(body.startswith("## Performance for `this branch`\n\n| |"))

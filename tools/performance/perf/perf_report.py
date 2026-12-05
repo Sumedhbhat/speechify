@@ -575,7 +575,7 @@ def render(current, baseline_doc, run_url, head_sha="", same_build=(), not_measu
 def comment(current, baseline_doc, run_url, head_sha="", same_build=(), not_measured=()):
     if not current and {key for key, _ in PLATFORMS} <= set(not_measured):
         return unchanged(baseline_doc, run_url, head_sha, not_measured)
-    baseline, _ = compared(baseline_doc, current, same_build)
+    baseline, alike = compared(baseline_doc, current, same_build)
     sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
     ref = (baseline_doc or {}).get("ref") or "main"
     if not current:
@@ -587,6 +587,9 @@ def comment(current, baseline_doc, run_url, head_sha="", same_build=(), not_meas
             line.replace("| ", "| Scenarios: ", 1).replace(" |", ", rules / model |", 1)
             for line in scenario_table(current, baseline)[2:]
         ]
+        for key, label in PLATFORMS:
+            if key in alike:
+                rows[0] = rows[0].replace(f"| {label} |", f"| {label}: same build as `{ref}` |")
     values = {
         "commit": head_sha[:7] or "this branch",
         "against": f" vs `{ref}` at `{sha}`" if baseline and sha else "",
