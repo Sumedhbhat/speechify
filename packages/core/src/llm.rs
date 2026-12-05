@@ -42,16 +42,11 @@ impl Chat {
         }
     }
 
-    /// Lets the model think for up to `budget` tokens before it answers (0
-    /// means no limit). `None`, the default, answers without thinking.
     pub fn thinking(mut self, budget: Option<u32>) -> Chat {
         self.thinking = budget;
         self
     }
 
-    /// The thinking budget this server and model can keep to. Only Ollama
-    /// gets one, and a limited budget only Qwen models: see `think_first`.
-    /// Everything else answers without thinking.
     fn thinking_budget(&self) -> Option<u32> {
         let qwen = self.model.to_ascii_lowercase().contains("qwen");
         self.thinking
@@ -138,10 +133,10 @@ impl Chat {
         text_of(&answer["message"]["content"], ollama_time(&answer))
     }
 
-    /// Asks without thinking. Reasoning models think by default, which is
-    /// slow. Models without a thinking mode, and servers that do not know the
-    /// template switch, reject it, so retry without it.
     fn answer_directly(&self, system: &str, user: &str) -> Result<(String, ModelTime)> {
+        // Reasoning models think by default, which is slow and unwanted here.
+        // Models without a thinking mode, and servers that do not know the
+        // template switch, reject it, so retry without it.
         match self.ask(system, user, true) {
             Err(error) if error.contains("think") || error.contains("chat_template_kwargs") => {
                 self.ask(system, user, false)
@@ -150,12 +145,6 @@ impl Chat {
         }
     }
 
-    /// Thinks for up to `budget` tokens, then answers. Ollama has no cap on
-    /// thinking alone: `num_predict` caps the thinking and the answer
-    /// together, so a call that runs out mid-thought has no answer. Then a
-    /// second, raw call closes the thinking by hand and asks for the answer.
-    /// That raw prompt is Qwen's ChatML template, so other models do not get
-    /// a limited budget.
     fn think_first(&self, system: &str, user: &str, budget: u32) -> Result<(String, ModelTime)> {
         let mut options = json!({"temperature": 0});
         if budget > 0 {
@@ -172,7 +161,6 @@ impl Chat {
         let prompt = format!(
             "<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n<think>\n{thought}\n\nFinish the edit now.\n</think>\n\n"
         );
-        // The answer is about as long as what was said; leave room for it.
         let room = (user.len() / 2).max(512);
         let body = json!({"model": self.model, "prompt": prompt, "raw": true, "think": false, "stream": false, "keep_alive": "30m", "options": {"temperature": 0, "num_predict": room}});
         let second = self
@@ -202,7 +190,6 @@ fn ollama_time(answer: &Value) -> ModelTime {
     }
 }
 
-/// The time two calls took together.
 fn add(a: ModelTime, b: ModelTime) -> ModelTime {
     let sum = |x: Option<u32>, y: Option<u32>| x.zip(y).map(|(x, y)| x.saturating_add(y)).or(x).or(y);
     ModelTime {
@@ -214,8 +201,6 @@ fn add(a: ModelTime, b: ModelTime) -> ModelTime {
     }
 }
 
-/// Ollama's Qwen3 template ends the user's turn with `/think` or
-/// `/no_think`, and the model sometimes repeats it at the end of its answer.
 static MODE_SWITCH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:\s*(?:^|\s)/(?:no_?)?think)+\s*$").unwrap());
 
 fn count(value: &Value) -> Option<u32> {
@@ -235,7 +220,6 @@ impl Rewriter for Chat {
 
     fn rewrite_timed(&self, system: &str, user: &str) -> Result<(String, ModelTime)> {
         let answer = match self.thinking_budget() {
-            // A model that cannot think rejects the switch: answer without it.
             Some(budget) => match self.think_first(system, user, budget) {
                 Err(error) if error.contains("think") => self.answer_directly(system, user),
                 other => other,

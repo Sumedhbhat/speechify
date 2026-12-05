@@ -140,10 +140,7 @@ pub struct Rewrite {
     pub model: String,
     pub timeout_ms: u64,
     pub min_words: usize,
-    /// Let the model reason before it answers. Slower, but it lays out
-    /// lists better.
     pub thinking: bool,
-    /// How many tokens the model may spend reasoning; 0 means no limit.
     pub thinking_budget: u32,
 }
 
@@ -164,8 +161,6 @@ impl Default for Rewrite {
 }
 
 impl Rewrite {
-    /// The thinking budget to give the cleanup model, or `None` when it
-    /// should answer without thinking.
     pub fn thinking_tokens(&self) -> Option<u32> {
         self.thinking.then_some(self.thinking_budget)
     }
