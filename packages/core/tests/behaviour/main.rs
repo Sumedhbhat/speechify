@@ -7,7 +7,6 @@ mod format;
 mod http;
 mod job;
 mod learn;
-mod live;
 mod llm;
 mod native;
 mod pipeline;

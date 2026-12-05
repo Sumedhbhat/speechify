@@ -1,6 +1,8 @@
+pub mod audio;
 mod command;
 mod compose;
 mod live;
+pub mod recognize;
 pub mod record;
 mod request;
 mod run;
