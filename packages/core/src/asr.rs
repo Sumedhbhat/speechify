@@ -378,7 +378,3 @@ impl Recognizer for Fixed {
         self.detects.then(|| Ok(crate::testing::sounding(audio)))
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/asr.rs"]
-pub(crate) mod tests;

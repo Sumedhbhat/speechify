@@ -16,6 +16,7 @@ pub struct Job<T> {
     stop: Arc<AtomicBool>,
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const LOST: &str = "The work stopped unexpectedly";
 
 impl<T: Send + 'static> Job<T> {
@@ -53,7 +54,3 @@ impl<T> Drop for Job<T> {
         self.stop.store(true, Ordering::SeqCst);
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/job.rs"]
-mod tests;

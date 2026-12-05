@@ -187,6 +187,7 @@ fn assemble(intro: &str, items: Vec<String>, outro: &str) -> String {
     out
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(crate) fn enumerated(text: &str) -> bool {
     let words: Vec<&str> = text.split_whitespace().collect();
     let introduced = words
@@ -210,7 +211,3 @@ pub fn apply(text: &str, edits: &mut Edits) -> String {
         None => text.to_string(),
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/lists.rs"]
-mod tests;

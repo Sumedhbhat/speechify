@@ -179,6 +179,7 @@ pub fn installed(dir: &Path, model: &Model) -> bool {
     std::fs::metadata(path(dir, model)).is_ok_and(|meta| meta.len() == model.bytes)
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn sha256(file: &Path) -> Result<String> {
     let mut reader = std::fs::File::open(file).map_err(|e| format!("Could not read {}: {e}", file.display()))?;
     let mut hasher = Sha256::new();
@@ -210,7 +211,3 @@ pub fn download(dir: &Path, model: &Model, progress: &mut dyn FnMut(u64, u64) ->
     }
     Ok(dest)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/catalog.rs"]
-mod tests;

@@ -184,6 +184,7 @@ pub struct Brief<'a> {
 
 const BEFORE_CHARS: usize = 400;
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const CLEANUP: &str = include_str!("prompts/cleanup.txt");
 
 pub fn cleanup_prompt(raw: &str, brief: &Brief) -> (String, String) {
@@ -411,7 +412,3 @@ impl Rewriter for Sharing {
         Some(Box::new(self.clone()))
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/llm.rs"]
-mod tests;

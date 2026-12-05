@@ -290,7 +290,3 @@ pub fn apply(text: &str, system: NumberSystem, edits: &mut Edits) -> String {
     });
     regroup(&text, system)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/numbers.rs"]
-mod tests;

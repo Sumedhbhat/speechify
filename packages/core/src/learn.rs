@@ -104,6 +104,7 @@ pub fn notable_terms(text: &str) -> Vec<String> {
 /// A rough sound of a word: letters grouped by how they are spoken, vowels
 /// merged, silent letters dropped, repeats collapsed. "Sumedh Bhat" and
 /// "sumit bat" share one sound; "open" and "close" do not.
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn sound(text: &str) -> Vec<char> {
     let letters: Vec<char> = text.to_lowercase().chars().filter(char::is_ascii_alphabetic).collect();
     let mut key: Vec<char> = Vec::new();
@@ -245,7 +246,3 @@ pub fn corroborated(correction: &Replacement, before: &str, vocabulary: &[String
     }
     distance(&a, &b) <= a.len().max(b.len()).div_ceil(3)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/learn.rs"]
-mod tests;

@@ -260,7 +260,3 @@ pub fn restore_delay_ms(target: &Target, os: Os) -> u64 {
         700
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/context.rs"]
-mod tests;

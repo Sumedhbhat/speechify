@@ -1,9 +1,15 @@
-use super::*;
-use crate::asr::Fixed;
-use crate::audio::tone;
-use crate::context::Category;
-use crate::llm::Scripted;
-use crate::testing::dictation;
+use speechify_core::asr::Fixed;
+use speechify_core::audio::tone;
+use speechify_core::context::Category;
+use speechify_core::context::Target;
+use speechify_core::format::Replacement;
+use speechify_core::learn::corrections;
+use speechify_core::llm::Scripted;
+use speechify_core::settings::Settings;
+use speechify_core::store::{Clock, Dictation, Store};
+use speechify_core::teacher::*;
+use speechify_core::testing::dictation;
+use speechify_core::Result;
 
 const NOW: Clock = Clock {
     now: 1_800_000_000,
@@ -242,7 +248,7 @@ fn shared_names_supply_vocabulary_and_corroborate_a_first_mishearing() {
     let ordinary = "we wear shorts in may and call the next line of products new";
     let s = Settings::default();
     let compose = |store: &Store| {
-        crate::pipeline::compose(ordinary, &Target::default(), Category::Work, &s, store, None)
+        speechify_core::pipeline::compose(ordinary, &Target::default(), Category::Work, &s, store, None)
             .unwrap()
             .text
     };
@@ -318,7 +324,7 @@ fn stops_when_asked_and_reports_engine_failures() {
 fn heard_with(store: &Store, raw: &str, text: &str, sure: &[(&str, f32)]) -> i64 {
     let heard = raw
         .split_whitespace()
-        .map(|word| crate::asr::Heard {
+        .map(|word| speechify_core::asr::Heard {
             word: word.into(),
             p: sure.iter().find(|(w, _)| *w == word).map_or(0.98, |(_, p)| *p),
         })

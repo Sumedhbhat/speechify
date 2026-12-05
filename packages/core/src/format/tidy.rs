@@ -59,7 +59,3 @@ pub fn tidy(text: &str) -> String {
     }
     result.trim().to_string()
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/tidy.rs"]
-mod tests;

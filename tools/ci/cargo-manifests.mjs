@@ -57,10 +57,11 @@ function manifest(project) {
     edges[KINDS[dep.scope]][crate] = path;
   }
   for (const [id, features] of Object.entries(devFeatures)) {
-    if (!crates.has(id) || !(project.dependencies ?? []).some((dep) => dep.id === id)) {
-      throw new Error(`${project.id}: dev-features names ${id}, which is not a Cargo crate in dependsOn`);
+    const self = id === project.id;
+    if (!crates.has(id) || !(self || (project.dependencies ?? []).some((dep) => dep.id === id))) {
+      throw new Error(`${project.id}: dev-features names ${id}, which is neither this crate nor a Cargo crate in dependsOn`);
     }
-    const [crate, path] = local(id);
+    const [crate, path] = self ? [cargoMetadata(project).package.name, { path: "." }] : local(id);
     edges["dev-dependencies"][crate] = { ...path, features };
   }
 

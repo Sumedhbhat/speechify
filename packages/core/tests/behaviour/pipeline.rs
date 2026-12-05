@@ -1,8 +1,15 @@
-use super::*;
-use crate::asr::Fixed;
-use crate::audio::tone;
-use crate::llm::Scripted;
-use crate::settings::Style;
+use speechify_core::asr::Fixed;
+use speechify_core::asr::Hint;
+use speechify_core::audio::tone;
+use speechify_core::context::{Category, Target};
+use speechify_core::live::Live;
+use speechify_core::llm::Scripted;
+use speechify_core::pipeline::*;
+use speechify_core::settings::{Cleanup, Settings, Style};
+use speechify_core::store::{Clock, Dictation, Store};
+use speechify_core::trace::{ModelTime, Stage};
+use speechify_core::Result;
+use std::time::Instant;
 
 const NOW: Clock = Clock {
     now: 1_800_000_000,
@@ -96,8 +103,9 @@ fn a_long_dictation_is_cleaned_up_in_blocks_while_it_is_spoken() {
         );
     assert!(enter && record.rewritten);
     assert_eq!(record.raw, format!("{FIRST} and that is all for this week press enter"));
-    let of =
-        |stage: Stage| -> Vec<&crate::trace::Span> { record.trace.iter().filter(|span| span.stage == stage).collect() };
+    let of = |stage: Stage| -> Vec<&speechify_core::trace::Span> {
+        record.trace.iter().filter(|span| span.stage == stage).collect()
+    };
     let models = of(Stage::Model);
     assert_eq!(
         models.iter().map(|span| span.detail.chunk).collect::<Vec<_>>(),
@@ -110,7 +118,7 @@ fn a_long_dictation_is_cleaned_up_in_blocks_while_it_is_spoken() {
         pieces.iter().map(|span| span.detail.chunk).collect::<Vec<_>>(),
         [Some(0), Some(1)]
     );
-    assert_eq!(pieces[0].detail.words, crate::trace::words(FIRST));
+    assert_eq!(pieces[0].detail.words, speechify_core::trace::words(FIRST));
     assert_eq!(
         (
             of(Stage::Speech).len(),
@@ -148,10 +156,8 @@ fn blocks_wait_for_enough_finished_sentences_and_a_working_model() {
     let mut asr = Fixed::detecting(&[FIRST]);
     let mut draft = drafted(&mut asr, &audio);
     assert!(!draft.clean(&to(None), (&mut circuit, 0)));
-    let mut cooling = RewriteCircuit {
-        failures: 2,
-        retry_at_ms: 100,
-    };
+    let mut cooling = RewriteCircuit::default();
+    cooling.retry_at_ms = 100;
     assert!(!draft.clean(&to(Some(&llm)), (&mut cooling, 0)));
     let mut off = settings.clone();
     off.rewrite.level = Cleanup::None;
@@ -170,7 +176,7 @@ fn a_shared_model_cleans_up_a_block_on_its_own_thread() {
     let audio = spoken();
     let mut asr = Fixed::detecting(&[FIRST, "and that is all for this week"]);
     let mut draft = drafted(&mut asr, &audio);
-    let llm = crate::llm::Sharing::new(vec![
+    let llm = speechify_core::llm::Sharing::new(vec![
         Ok("The plan is simple.".into()),
         Ok("That is all for this week.".into()),
     ]);
@@ -215,7 +221,7 @@ fn finishing_waits_for_a_block_still_with_the_model() {
     let audio = spoken();
     let mut asr = Fixed::detecting(&[FIRST, "and that is all for this week"]);
     let mut draft = drafted(&mut asr, &audio);
-    let llm = crate::llm::Sharing::new(vec![
+    let llm = speechify_core::llm::Sharing::new(vec![
         Ok("The plan is simple.".into()),
         Ok("That is all for this week.".into()),
     ]);
@@ -254,7 +260,7 @@ fn a_dictionary_change_while_the_model_thinks_counts_the_right_entry() {
     let audio = spoken();
     let mut asr = Fixed::detecting(&[FIRST]);
     let mut draft = drafted(&mut asr, &audio);
-    let llm = crate::llm::Sharing::new(vec![Err("down".into())]);
+    let llm = speechify_core::llm::Sharing::new(vec![Err("down".into())]);
     let target = Target::default();
     let to = Destination {
         target: &target,
@@ -269,7 +275,11 @@ fn a_dictionary_change_while_the_model_thinks_counts_the_right_entry() {
     store.add_word("zzz", "aardvark", "manual", NOW).unwrap();
     drop(thinking);
     draft.settle(&to, (&mut circuit, 0));
-    let fired: Vec<(bool, i64)> = draft.blocks.iter().flat_map(|(_, block)| block.fired.clone()).collect();
+    let fired: Vec<(bool, i64)> = draft
+        .blocks()
+        .iter()
+        .flat_map(|(_, block)| block.fired.clone())
+        .collect();
     store.record_origin_hits(&fired).unwrap();
     let words = store.dictionary().unwrap();
     let hits = |term: &str| words.iter().find(|word| word.term == term).unwrap().hits;
@@ -349,7 +359,7 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     let now = &longer[draft.live.consumed_samples()..];
     assert!(draft.live.advance(now, &mut asr, &hint).unwrap());
     assert!(!draft.clean(&to, (&mut circuit, 0)));
-    assert!(draft.whole);
+    assert!(draft.whole());
     let (paste, _, _) = text(run_live(
         &request(&longer, "A"),
         &mut draft,
@@ -380,7 +390,7 @@ fn blocks_a_streaming_model_heard_differently_in_the_end_are_cleaned_up_again() 
     };
     let mut circuit = RewriteCircuit::default();
     let audio = tone(3000, 0.3);
-    let mut asr = crate::asr::tests::Talker::new(
+    let mut asr = crate::asr::Talker::new(
         &[&format!("{FIRST} And")],
         &format!("{} And that is all.", FIRST.replace("launch", "lunch")),
     );
@@ -754,10 +764,8 @@ fn a_cooling_breaker_still_returns_nothing_for_fillers() {
     let mut settings = Settings::default();
     settings.rewrite.min_words = 0;
     let llm = Scripted::new(vec![]);
-    let mut circuit = RewriteCircuit {
-        failures: 2,
-        retry_at_ms: 100,
-    };
+    let mut circuit = RewriteCircuit::default();
+    circuit.retry_at_ms = 100;
     assert_eq!(
         compose_guarded(
             "um uh",

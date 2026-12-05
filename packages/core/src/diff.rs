@@ -93,7 +93,3 @@ pub fn word_error_rate(reference: &str, hypothesis: &str) -> f64 {
     }
     errors as f64 / total as f64
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/diff.rs"]
-mod tests;

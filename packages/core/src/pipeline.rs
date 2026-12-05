@@ -562,6 +562,7 @@ impl Draft {
         self.cleaning.is_some()
     }
 
+    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     fn settle(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
         if let Some(Cleaning { job, block }) = self.cleaning.take() {
             self.record_cleanup_result(block, job.wait(), to, circuit);
@@ -582,6 +583,7 @@ impl Draft {
     }
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn join_blocks<'a>(blocks: impl Iterator<Item = (&'a str, &'a str)>, literal: bool) -> String {
     static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+\.|-) ").unwrap());
     let mut joined = String::new();
@@ -708,6 +710,12 @@ pub fn run_live(
     })
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/pipeline.rs"]
-mod tests;
+#[cfg(feature = "fakes")]
+impl Draft {
+    pub fn blocks(&self) -> &[(String, Composed)] {
+        &self.blocks
+    }
+    pub fn whole(&self) -> bool {
+        self.whole
+    }
+}

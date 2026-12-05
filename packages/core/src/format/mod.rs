@@ -1,13 +1,13 @@
-mod backtrack;
-mod fillers;
-mod lists;
-mod numbers;
-mod replace;
-mod restart;
-mod spelling;
-mod spoken;
-mod style;
-mod tidy;
+pub mod backtrack;
+pub mod fillers;
+pub mod lists;
+pub mod numbers;
+pub mod replace;
+pub mod restart;
+pub mod spelling;
+pub mod spoken;
+pub mod style;
+pub mod tidy;
 
 pub(crate) use backtrack::reaches_back;
 pub(crate) use fillers::remove as remove_fillers;
@@ -84,7 +84,3 @@ pub fn finish(text: &str, options: &Options, mut edits: Edits) -> Formatted {
     }
     Formatted { text, edits, fired }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/mod.rs"]
-mod tests;

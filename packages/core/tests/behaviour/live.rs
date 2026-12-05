@@ -1,9 +1,14 @@
-use super::*;
-use crate::asr::tests::Talker;
-use crate::asr::{Fixed, Shared};
-use crate::audio::tone;
+use crate::asr::Talker;
+use speechify_core::asr::{Fixed, Shared};
+use speechify_core::asr::{Hint, Recognizer};
+use speechify_core::audio::tone;
+use speechify_core::live::*;
+use speechify_core::trace::Stage;
+use speechify_core::Result;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 const HINT: Hint = Hint {
     language: "en",
@@ -29,9 +34,9 @@ fn pieces_end_in_pauses_and_the_rest_waits_for_the_end() {
     assert!(live.advance(&recording[..4800 * MS], &mut asr, &HINT).unwrap());
     assert_eq!(live.consumed_samples(), 4400 * MS);
     assert_eq!(asr.heard.len(), 1);
-    let scans = live.spans.iter().filter(|span| span.stage == Stage::Scan).count();
+    let scans = live.spans().iter().filter(|span| span.stage == Stage::Scan).count();
     assert_eq!(scans, 2);
-    assert_eq!(live.spans[0].detail.audio_ms, Some(4300));
+    assert_eq!(live.spans()[0].detail.audio_ms, Some(4300));
     let rest = &recording[live.consumed_samples()..];
     assert!(!live.advance(&rest[..2500 * MS], &mut asr, &HINT).unwrap());
     let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
@@ -178,7 +183,7 @@ fn a_piece_that_fails_on_its_own_thread_is_tried_again() {
         failed.is_some()
     });
     assert_eq!((failed.unwrap().as_str(), live.consumed_samples()), ("busy", 0));
-    live.last_pause_check_samples = 0;
+    live.forget_last_pause_check();
     assert!(!live.advance(&recording, &mut asr, &HINT).unwrap());
     assert_eq!(live.finish(&recording, &mut asr, &HINT).unwrap().unwrap().raw, "again");
 }
@@ -197,7 +202,7 @@ impl Recognizer for Patient {
         "patient"
     }
     fn detect(&mut self, audio: &[f32], _: f64) -> Option<Result<Vec<Range<usize>>>> {
-        Some(Ok(crate::testing::sounding(audio)))
+        Some(Ok(speechify_core::testing::sounding(audio)))
     }
 }
 
@@ -211,11 +216,11 @@ fn a_cancelled_piece_is_told_to_stop_and_holds_nothing_up() {
     eventually(|| asr.busy());
     let mut next = Live::default();
     assert!(!next.advance(&recording, &mut asr, &HINT).unwrap());
-    assert_eq!(next.last_pause_check_samples, 0);
+    assert_eq!(next.last_pause_check_samples(), 0);
     drop(live);
     eventually(|| !asr.busy());
     assert!(!next.advance(&recording, &mut asr, &HINT).unwrap());
-    assert!(next.pending_recognition.is_some());
+    assert!(next.has_pending_recognition());
 }
 
 #[test]
