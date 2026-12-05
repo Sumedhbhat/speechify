@@ -925,3 +925,28 @@ fn command_mode_rewrites_the_selection() {
         .unwrap_err()
         .starts_with("Command Mode needs the language model"));
 }
+
+#[test]
+fn dictation_chooses_the_custom_prompt_only_when_enabled_and_nonblank() {
+    let store = Store::memory();
+    let said = "we should introduce the team at the next meeting";
+    let audio = tone(3000, 0.3);
+    let custom = "Use a friendly tone.\nReturn only the revised text.";
+    let mut settings = Settings::default();
+    for (enabled, prompt) in [(false, custom), (true, " \n "), (true, custom)] {
+        settings.rewrite.use_custom_prompt = enabled;
+        settings.rewrite.custom_prompt = prompt.into();
+        let mut asr = Fixed::new(&[said]);
+        let llm = Scripted::new(vec![Ok(said.into())]);
+        let (_, record, _) = text(run(&request(&audio, "Slack"), &settings, &store, &mut asr, Some(&llm)));
+        assert!(record.rewritten);
+        let seen = llm.seen.borrow();
+        if enabled && prompt == custom {
+            assert!(seen[0].0.starts_with(&format!("{custom}\n\n")));
+            assert!(seen[0].0.contains("Edit only the transcript inside RAW"));
+        } else {
+            assert!(seen[0].0.contains("Destination: Work messages"));
+        }
+        assert!(seen[0].1.contains(&format!("RAW:\n<<<\n{said}\n>>>")));
+    }
+}
