@@ -12,7 +12,7 @@
     "format": "prettier --write packages/ui",
     "format:check": "prettier --check packages/ui",
     "e2e": "playwright test --config tests/e2e/playwright.config.ts",
-    "e2e:ui": "playwright test --config tests/e2e/playwright.ui.config.ts --ui"
+    "e2e:ui": "playwright test --config tests/e2e/playwright.ui.config.ts --project=chromium --ui"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.5"
