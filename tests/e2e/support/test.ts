@@ -56,6 +56,7 @@ export const test = base.extend<{
     const failures: string[] = [];
     let acceptingCommands = true;
     let pending = Promise.resolve();
+    const mocks = new Set<Promise<unknown>>();
     const port = process.env.SPEECHIFY_TEST_PORT;
     if (!port) throw new Error("Playwright did not receive the Speechify test server port.");
 
@@ -69,42 +70,46 @@ export const test = base.extend<{
           async (command: string, args: Record<string, unknown> = {}) => {
             if (!acceptingCommands) throw new Error("The test library is closed.");
             let mocked: Reply | undefined;
+            const reply = Promise.resolve().then(() => mockCommand.reply(command, args));
+            mocks.add(reply);
             try {
-              mocked = await mockCommand.reply(command, args);
+              mocked = await reply;
             } catch (error) {
               failures.push(
                 `${command}: ${error instanceof Error ? error.message : String(error)}`,
               );
               throw error;
+            } finally {
+              mocks.delete(reply);
             }
             if (mocked) return mocked;
             if (!acceptingCommands) throw new Error("The test library is closed.");
-            const reply = pending.then(async () => {
+            const result = pending.then(async () => {
               const request = Object.keys(args).length ? { command, args } : { command };
               const { stdout } = await execute(
                 backend,
                 ["invoke", libraryDir, JSON.stringify(request)],
                 { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 },
               );
-              const result: Reply = JSON.parse(stdout);
-              if ("error" in result) failures.push(`${command}: ${String(result.error)}`);
-              if (command === "dictation_audio" && "value" in result) {
-                const bytes = result.value as number[] | null;
+              const parsed: Reply = JSON.parse(stdout);
+              if ("error" in parsed) failures.push(`${command}: ${String(parsed.error)}`);
+              if (command === "dictation_audio" && "value" in parsed) {
+                const bytes = parsed.value as number[] | null;
                 return {
                   value: bytes
                     ? `data:audio/wav;base64,${Buffer.from(bytes).toString("base64")}`
                     : "",
                 };
               }
-              return result;
+              return parsed;
             });
-            pending = reply.then(
+            pending = result.then(
               () => {},
               (error: Error) => {
                 failures.push(`${command}: ${error.message}`);
               },
             );
-            return reply;
+            return result;
           },
         );
       await page.goto(`http://127.0.0.1:${port}${entryPoint}`);
@@ -117,6 +122,7 @@ export const test = base.extend<{
       await use(page);
     } finally {
       acceptingCommands = false;
+      await Promise.allSettled(mocks);
       await pending;
       rmSync(libraryDir, { recursive: true, force: true });
       expect(failures, "Speechify page and command errors").toEqual([]);
