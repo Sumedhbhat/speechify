@@ -39,6 +39,8 @@ export function settings(): Settings {
       model: "qwen2.5:1.5b",
       timeout_ms: 3000,
       min_words: 4,
+      thinking: false,
+      thinking_budget: 64,
     },
     teacher: {
       enabled: false,

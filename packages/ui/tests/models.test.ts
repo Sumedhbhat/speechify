@@ -169,6 +169,8 @@ describe("models page", () => {
     change(byLabel<HTMLInputElement>(document, "Model"), "llama3.2:3b");
     change(byLabel<HTMLInputElement>(document, "Give up after"), "4000");
     change(byLabel<HTMLInputElement>(document, "Skip short dictations"), "2");
+    change(byLabel<HTMLInputElement>(document, "Let the model think first"), true);
+    change(byLabel<HTMLInputElement>(document, "Thinking budget"), "96");
     change(byLabel<HTMLInputElement>(document, "Address"), "http://box:9000");
     change(byLabel<HTMLInputElement>(document, "Key"), "secret");
     change(byLabel<HTMLInputElement>(document, "Model name"), "whisper-1");
@@ -181,6 +183,8 @@ describe("models page", () => {
           model: "llama3.2:3b",
           timeout_ms: 4000,
           min_words: 2,
+          thinking: true,
+          thinking_budget: 96,
         }),
         speech: expect.objectContaining({
           remote_url: "http://box:9000",
