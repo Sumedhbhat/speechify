@@ -578,12 +578,15 @@ def comment(current, baseline_doc, run_url, head_sha="", same_build=(), not_meas
     baseline, _ = compared(baseline_doc, current, same_build)
     sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
     ref = (baseline_doc or {}).get("ref") or "main"
-    rows = metric_table(transcription, current, baseline, [], ref)
-    rows += metric_table(cleanup, current, baseline, [], ref)[2:]
-    rows += [
-        line.replace("| ", f"| Scenarios: ", 1).replace(" |", ", rules / model |", 1)
-        for line in scenario_table(current, baseline)[2:]
-    ]
+    if not current:
+        rows = ["| |", "| --- |", "| No results from any platform |"]
+    else:
+        rows = metric_table(transcription, current, baseline, [], ref)
+        rows += metric_table(cleanup, current, baseline, [], ref)[2:]
+        rows += [
+            line.replace("| ", "| Scenarios: ", 1).replace(" |", ", rules / model |", 1)
+            for line in scenario_table(current, baseline)[2:]
+        ]
     values = {
         "commit": head_sha[:7] or "this branch",
         "against": f" vs `{ref}` at `{sha}`" if baseline and sha else "",

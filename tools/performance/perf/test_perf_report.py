@@ -253,15 +253,16 @@ class Comment(unittest.TestCase):
         return current
 
     def test_the_comment_is_one_table(self):
-        current = self.failing(200, "y" * 5000)
-        body = perf_report.comment(current, doc(everywhere()), "https://run", head_sha="0123456789")
+        current = {key: perf_report.combine([platform(key, time_ms=t, passed=False) for t in (1300.0, 1310.0, 1339.0)]) for key, _ in perf_report.PLATFORMS}
+        main = {key: perf_report.combine([platform(key, time_ms=t) for t in (1000.0, 1100.0, 1200.0)]) for key, _ in perf_report.PLATFORMS}
+        body = perf_report.comment(current, doc(main), "https://run", head_sha="0123456789")
         lines = body.splitlines()
         self.assertEqual(lines[0], "## Performance for `0123456` vs `main` at `abcdef1`")
         self.assertEqual(lines[2], "| | Linux | macOS | Windows |")
         self.assertEqual(lines[-1], "[Full report](https://run)")
         self.assertTrue(all(line.startswith("|") for line in lines[2:-2]))
-        self.assertIn("| Time to text | 1000 ms (main: 1000 ms) |", body)
-        self.assertIn("| Scenarios: Fillers, rules / model | 200/200 (was 1/1) / 0/200 (was 1/1) |", body)
+        self.assertIn("| Time to text | 1300 ms, spread 3% (main: 1000 ms, spread 20%) |", body)
+        self.assertIn("| Scenarios: Fillers, rules / model | 1/1 / 0/1 (-1) |", body)
         self.assertNotIn("Verdict", body)
         self.assertNotIn("<details>", body)
 
@@ -356,6 +357,7 @@ class Command(unittest.TestCase):
         self.assertNotIn("no change.", body)
         self.assertIn("No results from Windows", body)
         self.assertIn("Not measured on Linux, macOS", body)
+        self.assertIn("| No results from any platform |", self.comment)
 
     def test_results_from_an_earlier_attempt_are_ignored_for_a_platform_not_measured(self):
         process_result, record, body = self.run_report(
