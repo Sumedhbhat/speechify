@@ -133,6 +133,8 @@ pub struct Dictation {
     pub flagged: bool,
     pub heard: Vec<crate::asr::Heard>,
     pub trace: Vec<crate::trace::Span>,
+    #[serde(default)]
+    pub steps: Vec<crate::trace::StepSpan>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -176,7 +178,7 @@ pub struct Attempt {
     pub trace: Vec<crate::trace::Span>,
 }
 
-const DICTATION_COLUMNS: &str = "id, created_at, offset_min, app, process, title, category, command, duration_ms, speech_ms, raw, text, words, rewritten, speech_model, rewrite_model, asr_ms, rewrite_ms, total_ms, outcome, fixes, audio, edited, teacher_raw, teacher_text, teacher_wer, reviewed_at, flagged, heard, trace";
+const DICTATION_COLUMNS: &str = "id, created_at, offset_min, app, process, title, category, command, duration_ms, speech_ms, raw, text, words, rewritten, speech_model, rewrite_model, asr_ms, rewrite_ms, total_ms, outcome, fixes, audio, edited, teacher_raw, teacher_text, teacher_wer, reviewed_at, flagged, heard, trace, steps";
 
 fn read_dictation(row: &Row) -> rusqlite::Result<Dictation> {
     Ok(Dictation {
@@ -210,6 +212,7 @@ fn read_dictation(row: &Row) -> rusqlite::Result<Dictation> {
         flagged: row.get(27)?,
         heard: serde_json::from_str(&row.get::<_, String>(28)?).unwrap_or_default(),
         trace: serde_json::from_str(&row.get::<_, String>(29)?).unwrap_or_default(),
+        steps: serde_json::from_str(&row.get::<_, String>(30)?).unwrap_or_default(),
     })
 }
 
@@ -300,6 +303,7 @@ impl Store {
         conn.execute_batch(SCHEMA).map_err(err)?;
         add_column(&conn, "heard", "TEXT NOT NULL DEFAULT '[]'")?;
         add_column(&conn, "trace", "TEXT NOT NULL DEFAULT '[]'")?;
+        add_column(&conn, "steps", "TEXT NOT NULL DEFAULT '[]'")?;
         Ok(Store { conn })
     }
 
@@ -346,9 +350,9 @@ impl Store {
     pub fn add_dictation(&self, dictation: &Dictation) -> Result<i64> {
         self.conn
             .execute(
-                "INSERT INTO dictations (created_at, offset_min, app, process, title, category, command, duration_ms, speech_ms, raw, text, words, rewritten, speech_model, rewrite_model, asr_ms, rewrite_ms, total_ms, outcome, fixes, audio, heard, trace)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
-                params![dictation.created_at, dictation.offset_min, dictation.app, dictation.process, dictation.title, category_name(dictation.category), dictation.command, dictation.duration_ms, dictation.speech_ms, dictation.raw, dictation.text, dictation.words, dictation.rewritten, dictation.speech_model, dictation.rewrite_model, dictation.asr_ms, dictation.rewrite_ms, dictation.total_ms, dictation.outcome.name(), dictation.fixes, dictation.audio, serde_json::to_string(&dictation.heard).map_err(err)?, serde_json::to_string(&dictation.trace).map_err(err)?],
+                "INSERT INTO dictations (created_at, offset_min, app, process, title, category, command, duration_ms, speech_ms, raw, text, words, rewritten, speech_model, rewrite_model, asr_ms, rewrite_ms, total_ms, outcome, fixes, audio, heard, trace, steps)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
+                params![dictation.created_at, dictation.offset_min, dictation.app, dictation.process, dictation.title, category_name(dictation.category), dictation.command, dictation.duration_ms, dictation.speech_ms, dictation.raw, dictation.text, dictation.words, dictation.rewritten, dictation.speech_model, dictation.rewrite_model, dictation.asr_ms, dictation.rewrite_ms, dictation.total_ms, dictation.outcome.name(), dictation.fixes, dictation.audio, serde_json::to_string(&dictation.heard).map_err(err)?, serde_json::to_string(&dictation.trace).map_err(err)?, serde_json::to_string(&dictation.steps).map_err(err)?],
             )
             .map_err(err)?;
         Ok(self.conn.last_insert_rowid())

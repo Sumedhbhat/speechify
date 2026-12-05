@@ -17,6 +17,7 @@ project:
         regex: {}
         ureq: { features: ["json"] }
         sha2: {}
+        inventory: {}
         libloading: {}
         visibility: { optional: true }
       features:
@@ -48,7 +49,6 @@ tasks:
       - "--html"
       - "--output-dir=coverage/core"
       - "--show-missing-lines"
-      - "--fail-uncovered-lines=0"
     env:
       SPEECHIFY_REQUIRE_NATIVE: "1"
     inputs:

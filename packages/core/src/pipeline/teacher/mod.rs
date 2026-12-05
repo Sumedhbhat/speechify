@@ -1,0 +1,38 @@
+mod steps;
+
+use super::compose::{compose_part, Composed, Destination};
+use super::text::{sorted, Part, TextStepFactory};
+use crate::context::{Category, Target};
+use crate::llm::Rewriter;
+use crate::services::RewriteCircuit;
+use crate::settings::Settings;
+use crate::store::Store;
+use std::sync::OnceLock;
+
+pub struct TeacherStep(pub TextStepFactory);
+
+inventory::collect!(TeacherStep);
+
+pub fn teacher_steps() -> &'static [&'static TextStepFactory] {
+    static STEPS: OnceLock<Vec<&'static TextStepFactory>> = OnceLock::new();
+    STEPS.get_or_init(|| sorted(inventory::iter::<TeacherStep>.into_iter().map(|step| &step.0)))
+}
+
+pub fn compose(
+    raw: &str,
+    target: &Target,
+    category: Category,
+    settings: &Settings,
+    store: &Store,
+    rewriter: Option<&dyn Rewriter>,
+) -> Option<Composed> {
+    let to = Destination {
+        target,
+        category,
+        settings,
+        store,
+        rewriter,
+    };
+    let circuit = (&mut RewriteCircuit::default(), 0);
+    compose_part(raw, &to, circuit, (Part::Whole, ""), teacher_steps(), false).composed
+}

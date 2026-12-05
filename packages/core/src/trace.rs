@@ -99,3 +99,13 @@ pub fn spans(timed: &[Timed], released: Instant) -> Vec<Span> {
 pub fn words(text: &str) -> Option<u32> {
     Some(text.split_whitespace().count() as u32)
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepSpan {
+    pub stage: String,
+    pub step: String,
+    pub at_ms: i64,
+    pub us: u32,
+    pub before: String,
+    pub after: String,
+}

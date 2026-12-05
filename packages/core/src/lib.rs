@@ -11,6 +11,7 @@ pub mod live;
 pub mod llm;
 pub mod native;
 pub mod pipeline;
+pub mod services;
 pub mod settings;
 pub mod store;
 pub mod teacher;

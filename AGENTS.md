@@ -4,8 +4,8 @@ Speechify is a [moon](https://moonrepo.dev) workspace over a Cargo workspace and
 
 | Project | Directory | What it is | Gate |
 | --- | --- | --- | --- |
-| `core` | `packages/core/` | The engine: recognition, cleanup prompt and vetting, formatting rules, storage, learning, default models (`packages/core/defaults.json`) | `lint`, `test`, `coverage` (100% of lines) |
-| `application` | `packages/application/` | What the app does for its user: dictation (shortcuts, the session, the controller), the nightly review, history, vocabulary, settings and models, behind the `Platform` and `Engines` contracts | `lint`, `test`, `coverage` (100% of lines) |
+| `core` | `packages/core/` | The engine: recognition, cleanup prompt and vetting, formatting rules, storage, learning, default models (`packages/core/defaults.json`) | `lint`, `test`, `coverage` (report only during the rewrite; 100% of lines again before it merges) |
+| `application` | `packages/application/` | What the app does for its user: dictation (shortcuts, the session, the controller), the nightly review, history, vocabulary, settings and models, behind the `Platform` and `Engines` contracts | `lint`, `test`, `coverage` (report only during the rewrite; 100% of lines again before it merges) |
 | `os` | `packages/os/` | Microphone, key state, clipboard, focused window | `lint`, `test` |
 | `desktop` | `desktop/` | The Tauri app: window, tray, threads, commands, and the wiring that builds the real services | `lint`, `test`, `build` |
 | `ui` | `packages/ui/` | The interface (Vite, Vitest) | `lint`, `test`, `build`, `coverage` (100%) |
