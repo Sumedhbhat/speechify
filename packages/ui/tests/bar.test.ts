@@ -35,6 +35,12 @@ function nextFrame(time: number) {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+    },
+  );
   reduced = false;
 });
 

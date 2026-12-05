@@ -53,3 +53,25 @@ fn refuses_fields_the_app_does_not_store() {
         .contains("minutes_ago"));
     assert!(seed(&dir, r#"{"note": []}"#, NOW).unwrap_err().starts_with("fixture:"));
 }
+
+#[test]
+fn recording_command_reads_the_saved_file_and_handles_expiration() {
+    let dir = scratch("recording");
+    seed(&dir, include_str!("../../fixtures/library.json"), NOW).unwrap();
+    let library = Library::open(&dir, || NOW).unwrap();
+    let item = library.history("get hub", 1, 0).unwrap().remove(0);
+    let recording = library.audio_dir().join(&item.audio);
+    let read = || {
+        invoke::Command::DictationAudio { id: item.id }
+            .execute(&library)
+            .unwrap()
+    };
+
+    assert_eq!(read(), Value::Null);
+    let wav = include_bytes!("../../../../packages/core/tests/fixtures/jfk.wav");
+    std::fs::create_dir_all(library.audio_dir()).unwrap();
+    std::fs::write(&recording, wav).unwrap();
+    assert_eq!(read(), serde_json::to_value(&wav[..]).unwrap());
+    std::fs::remove_file(recording).unwrap();
+    assert_eq!(read(), Value::Null);
+}

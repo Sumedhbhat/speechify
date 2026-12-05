@@ -25,9 +25,6 @@ pub fn get_settings(shared: App) -> Settings {
 #[tauri::command]
 pub fn save_settings(app: AppHandle, shared: App, settings: Settings) -> Result<()> {
     shared.library.save_settings(&settings, |enabled| {
-        if cfg!(feature = "e2e") {
-            return Ok(());
-        }
         let launcher = app.autolaunch();
         let launch_result = if enabled { launcher.enable() } else { launcher.disable() };
         launch_result.map_err(|error| format!("Could not update launch at login: {error}"))
@@ -314,13 +311,11 @@ pub fn bar_hit(app: AppHandle, rects: Vec<Area>) {
 }
 
 #[tauri::command]
-pub fn open_main(app: AppHandle, page: String) {
-    shell::show_main(&app, &page);
-}
-
-#[tauri::command]
 pub fn export_diagnostics(app: AppHandle) -> Result<String> {
-    let log_dir = crate::startup::log_dir(&app).map_err(|_| "Could not find the diagnostics folder.")?;
+    let log_dir = app
+        .path()
+        .app_log_dir()
+        .map_err(|_| "Could not find the diagnostics folder.")?;
     let downloads = app
         .path()
         .download_dir()

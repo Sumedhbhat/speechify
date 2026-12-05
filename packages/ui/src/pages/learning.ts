@@ -91,11 +91,8 @@ export function createLearningPage({ api, events, settings: store }: PageDepende
   }
 
   void events.teacherFinished(({ report: done, error }) => {
-    if (error) toast(error, "error");
-    else
-      toast(
-        done ? `Review finished: ${plural(done.reviewed, "dictation")} checked` : "Review finished",
-      );
+    if (done) toast(`Review finished: ${plural(done.reviewed, "dictation")} checked`);
+    else toast(error, "error");
     void refresh().catch((failure: unknown) => toast(errorText(failure), "error"));
   });
 

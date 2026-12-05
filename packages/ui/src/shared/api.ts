@@ -239,6 +239,9 @@ export interface TeacherStatus {
   waiting: number;
 }
 
+export type TeacherFinished =
+  { report: TeacherReport; error: "" } | { report: null; error: string };
+
 export type Bar =
   | { state: "idle" }
   | { state: "listening"; command: boolean; locked: boolean }
@@ -314,7 +317,6 @@ export const api = {
 
   barAction: (action: BarAction) => invoke<void>("bar_action", { action }),
   barHit: (rects: number[][]) => invoke<void>("bar_hit", { rects }),
-  openMain: (page: string) => invoke<void>("open_main", { page }),
 };
 
 export const events = {
@@ -325,8 +327,8 @@ export const events = {
   modelProgress: (handler: (progress: Progress) => void) => on<Progress>("model-progress", handler),
   rewriteProgress: (handler: (progress: Progress) => void) =>
     on<Progress>("rewrite-progress", handler),
-  teacherFinished: (handler: (result: { report: TeacherReport | null; error: string }) => void) =>
-    on<{ report: TeacherReport | null; error: string }>("teacher-finished", handler),
+  teacherFinished: (handler: (result: TeacherFinished) => void) =>
+    on<TeacherFinished>("teacher-finished", handler),
   navigate: (handler: (page: string) => void) => on<string>("navigate", handler),
 };
 

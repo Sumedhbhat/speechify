@@ -166,34 +166,35 @@ describe("number", () => {
     expect(saved()).toBe(1200);
   });
 
-  it("renders without a unit", () => {
+  it("defaults to whole-word steps", () => {
     const el = number(ctx.deps.settings, current, {
       label: "Words",
       min: 0,
       max: 10,
+      unit: "words",
       get: (s) => s.rewrite.min_words,
       set: () => undefined,
     });
-    expect(el.querySelector(".with-unit")).toBeNull();
+    expect(el.querySelector(".with-unit")!.textContent).toBe("words");
     expect(el.querySelector("input")!.step).toBe("1");
   });
 });
 
 describe("chordName", () => {
   it("keeps the side of a modifier pressed alone", () => {
-    expect(chordName(["ShiftRight"])).toBe("Right Shift");
-    expect(chordName(["ControlLeft"])).toBe("Left Ctrl");
-    expect(chordName(["AltRight"])).toBe("Right Alt");
-    expect(chordName(["MetaLeft"])).toBe("Left Meta");
+    expect(chordName(["ShiftRight"], {})).toBe("Right Shift");
+    expect(chordName(["ControlLeft"], {})).toBe("Left Ctrl");
+    expect(chordName(["AltRight"], {})).toBe("Right Alt");
+    expect(chordName(["MetaLeft"], {})).toBe("Left Meta");
   });
 
   it("names combinations with either side, modifiers first", () => {
-    expect(chordName(["KeyZ", "ShiftRight", "AltLeft"])).toBe("Alt+Shift+Z");
-    expect(chordName(["MetaLeft", "ControlRight", "Space"])).toBe("Ctrl+Meta+Space");
-    expect(chordName(["ShiftLeft", "ShiftRight"])).toBe("Shift");
-    expect(chordName(["ControlLeft", "Digit5"])).toBe("Ctrl+5");
-    expect(chordName(["F13"])).toBe("F13");
-    expect(chordName(["Escape"])).toBe("Escape");
+    expect(chordName(["KeyZ", "ShiftRight", "AltLeft"], {})).toBe("Alt+Shift+Z");
+    expect(chordName(["MetaLeft", "ControlRight", "Space"], {})).toBe("Ctrl+Meta+Space");
+    expect(chordName(["ShiftLeft", "ShiftRight"], {})).toBe("Shift");
+    expect(chordName(["ControlLeft", "Digit5"], {})).toBe("Ctrl+5");
+    expect(chordName(["F13"], {})).toBe("F13");
+    expect(chordName(["Escape"], {})).toBe("Escape");
   });
 
   it("takes letters from the keyboard layout when given", () => {
@@ -204,8 +205,8 @@ describe("chordName", () => {
   });
 
   it("leaves keys a shortcut cannot use for the shell to reject", () => {
-    expect(chordName(["ControlLeft", "ArrowLeft"])).toBe("Ctrl+ArrowLeft");
-    expect(chordName(["KeyAB"])).toBe("KeyAB");
+    expect(chordName(["ControlLeft", "ArrowLeft"], {})).toBe("Ctrl+ArrowLeft");
+    expect(chordName(["KeyAB"], {})).toBe("KeyAB");
   });
 });
 

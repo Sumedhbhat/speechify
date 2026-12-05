@@ -6,6 +6,8 @@ use speechify_core::Result;
 use std::path::Path;
 use std::process::ExitCode;
 
+mod invoke;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Fixture {
@@ -139,13 +141,16 @@ fn seed(data_dir: &Path, fixture: &str, clock: Clock) -> Result<()> {
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [data_dir, fixture] = arguments.as_slice() else {
-        eprintln!("usage: seed <data-dir> <fixture.json>");
-        return ExitCode::from(2);
+    let result = match arguments.as_slice() {
+        [data_dir, fixture] => std::fs::read_to_string(fixture)
+            .map_err(|e| format!("{fixture}: {e}"))
+            .and_then(|text| seed(Path::new(data_dir), &text, local_clock())),
+        [mode, data_dir, request] if mode == "invoke" => run_command(Path::new(data_dir), request),
+        _ => {
+            eprintln!("usage: seed <data-dir> <fixture.json> | seed invoke <data-dir> <command-json>");
+            return ExitCode::from(2);
+        }
     };
-    let result = std::fs::read_to_string(fixture)
-        .map_err(|e| format!("{fixture}: {e}"))
-        .and_then(|text| seed(Path::new(data_dir), &text, local_clock()));
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -153,6 +158,17 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn run_command(data_dir: &Path, request: &str) -> Result<()> {
+    let command: invoke::Command = serde_json::from_str(request).map_err(|error| error.to_string())?;
+    let library = Library::open(data_dir, local_clock)?;
+    let reply = match command.execute(&library) {
+        Ok(value) => serde_json::json!({ "value": value }),
+        Err(error) => serde_json::json!({ "error": error }),
+    };
+    println!("{reply}");
+    Ok(())
 }
 
 #[cfg(test)]

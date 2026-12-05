@@ -35,13 +35,22 @@ tasks:
       - "group://rust"
       - "group://workspace"
   coverage:
-    command: "bash scripts/coverage.sh application"
+    command: "cargo"
+    args:
+      - "llvm-cov"
+      - "--package=speechify-application"
+      - "--locked"
+      - '--ignore-filename-regex=(^|/)testing\.rs$|/(core|os|bench|perf|desktop)/src/'
+      - "--html"
+      - "--output-dir=coverage/application"
+      - "--show-missing-lines"
+      - "--fail-uncovered-lines=0"
     inputs:
       - "**/*"
       - "project://^?filter=**/*&filter=!**/*.md"
       - "group://rust"
       - "group://workspace"
-      - "/scripts/coverage.sh"
     options:
       cache: false
       mutex: "coverage"
+      shell: false

@@ -183,6 +183,7 @@ function playground({ api }: PageDependencies): { element: HTMLElement; run: () 
       output.classList.remove("error");
       output.textContent = result;
     } catch (failure) {
+      if (token !== request) return;
       output.classList.add("error");
       output.textContent = errorText(failure);
     }

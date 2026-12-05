@@ -26,7 +26,8 @@ tasks:
     outputs:
       - "dist"
   coverage:
-    command: "npm run test:coverage"
+    command: "vitest"
+    args: ["run", "--root", "packages/ui", "--coverage"]
     inputs:
       - "**/*"
       - "group://npm"

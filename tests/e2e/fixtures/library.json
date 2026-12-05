@@ -19,7 +19,27 @@
       "speech_ms": 3600,
       "asr_ms": 310,
       "total_ms": 380,
-      "speech_model": "parakeet-unified"
+      "speech_model": "parakeet-unified",
+      "audio": "missing-recording.wav",
+      "trace": [
+        { "stage": "speech", "at_ms": -180, "ms": 120 },
+        { "stage": "stop", "at_ms": 0, "ms": 20 },
+        { "stage": "speech", "at_ms": 20, "ms": 100 },
+        { "stage": "cleanup", "at_ms": 120, "ms": 210 },
+        { "stage": "paste", "at_ms": 330, "ms": 50 },
+        {
+          "stage": "model",
+          "at_ms": 120,
+          "ms": 200,
+          "model": {
+            "load_ms": 25,
+            "prompt_ms": 45,
+            "prompt_tokens": 80,
+            "answer_ms": 130,
+            "answer_tokens": 11
+          }
+        }
+      ]
     },
     {
       "minutes_ago": 22,
@@ -32,6 +52,8 @@
       "duration_ms": 6100,
       "speech_ms": 5400,
       "asr_ms": 420,
+      "rewritten": true,
+      "rewrite_model": "qwen3:1.7b",
       "total_ms": 510,
       "speech_model": "parakeet-unified"
     },

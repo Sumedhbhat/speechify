@@ -17,8 +17,8 @@ speechify/
     ci/                       cargo-manifests.mjs (writes each crate's Cargo.toml), check-graph.mjs (Cargo and moon dependency parity), same-build.py (compares two perf builds)
     lint/                     ast-grep rules and their tests (sgconfig.yml at the root points here)
   tests/
-    e2e/                      e2e          speechify-e2e          end-to-end tests: seeds a scratch library, then drives the real app through WebDriver
-  scripts/                    fetch-native.py, coverage.sh, Linux bootstrap helpers
+    e2e/                      e2e          speechify-e2e          Playwright tests of the interface against isolated, seeded libraries
+  scripts/                    fetch-native.py, Linux bootstrap helpers
   .moon/                      workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups), tasks/rust.yml (regenerates the crate manifests before every Rust task)
 ```
 
@@ -51,7 +51,7 @@ Each project has a moon `layer` and two tags. The `layer/*` tag is its role and 
 | `core` | `library` | `layer/engine` | `scope/speech` | `foundation`, if one is ever split out |
 | `bench` | `tool` | `layer/benchmark` | `scope/quality` | `core` |
 | `perf` | `tool` | `layer/performance` | `scope/quality` | `core` |
-| `e2e` | `automation` | `layer/e2e` | `scope/desktop` | `application` and `core` (the seeder), `ui` (its build, before the app is built) |
+| `e2e` | `automation` | `layer/e2e` | `scope/desktop` | `application` and `core` (test backend), `ui` (served by Vite) |
 
 `application` describes what it needs from the operating system through the `Platform` trait, and `desktop` supplies the concrete adapters. The Moon configuration reserves `layer/foundation` for a future project that `core` could use. A split also needs its files added to the inputs of `core`'s tasks and of `perf:release` and `perf:measure`. Moon's `project://^` input covers direct dependencies only, so a change to `foundation` would otherwise miss the performance gate.
 
@@ -63,7 +63,7 @@ Inside a project, the module layout records the design. Desktop’s direct engin
 
 Each project's tasks and their inputs are in its `moon.yml`. Inputs that several projects share, such as the Rust toolchain files or the CI setup, are file groups in `.moon/tasks/all.yml`. A task also depends on the files of the projects it uses, except their Markdown.
 
-The edges are `dependsOn` in each `moon.yml`. `desktop` also lists `ui`, because it embeds the built interface.
+The edges are `dependsOn` in each `moon.yml`. Both `desktop` and `e2e` list `ui`. Desktop embeds the built interface and Playwright loads it from Vite.
 
 ### Cargo manifests
 
@@ -88,7 +88,7 @@ Hosted Cargo Dependabot requires member manifests in Git. Apply Cargo updates di
 | `ui` | `lint`, `test`, `build`, `coverage` | `packages/ui/`, `package.json` or `package-lock.json` changes |
 | `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `tools/performance/perf/` or `packages/core/` changes, or the root `Cargo.toml`, the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone |
 | `bench` | `lint`, `test` | `tools/performance/bench/` or `packages/core/` changes |
-| `e2e` | `lint`, `test`, `run` | `run` drives the built app, so it runs when `tests/e2e/` or anything the app is built from changes: `desktop/`, `packages/ui/`, `packages/os/`, `application`, `core`, or the shared Rust and npm files. `lint` and `test` cover the specs and the seeder |
+| `e2e` | `lint`, `test`, `run` | `run` drives the interface in Chromium and is affected by changes to `tests/e2e/`, `ui`, `application`, `core`, or the shared Rust and npm files. `lint` checks the specs and adapter. `test` runs the Rust fixture tests |
 
 `measure` is the performance gate. It leaves `Cargo.lock` out of Moon's inputs. What a crate uses is in its `moon.yml`, so changes to `packages/core/moon.yml` reach the gate. The root `Cargo.toml` is also an input, so any edit to it, including a pin `perf` does not use, runs the gate. On a platform where the pull request's `perf` binary is the same as the base's, only the pull request's build is measured; see [the performance gate](testing.md#performance-and-cleanup-scenarios). A lockfile-only change still runs every Rust test.
 
@@ -308,5 +308,5 @@ The bar is its own window (`packages/ui/bar.html`), transparent, always on top, 
 3. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/unit/format/` (a new pass gets a new test file there and the three-line `#[cfg(test)] #[path] mod tests;` stub at the end of its source; see [Where tests live](testing.md#where-tests-live)). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
 4. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm.rs`. The rule still matters, because it is the fallback.
 5. If the rule must hold even after the model has written the text (spelling, grouping, tone), put it in `format::finish`, not only in `format::format`.
-6. Run `cargo test -p speechify-core` and `bash scripts/coverage.sh core`. Every line must be covered. The change also runs the performance gate on the pull request, so check the scenarios in its comment.
+6. Run `cargo test -p speechify-core` and `npx moon run core:coverage` with the [test fixtures loaded](testing.md#commands). Every line must be covered. The change also runs the performance gate on the pull request, so check the scenarios in its comment.
 7. Add an example to [features.md](features.md), copied from the test.

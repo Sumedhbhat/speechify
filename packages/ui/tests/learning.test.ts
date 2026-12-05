@@ -103,14 +103,12 @@ describe("learning page", () => {
     expect(toasts()).toContain("Review finished: 3 dictations checked");
     expect(button.disabled).toBe(false);
 
-    ctx.emit("teacherFinished", { report: null, error: "" });
     ctx.emit("teacherFinished", { report: null, error: "The teacher model is missing." });
     await settle();
-    expect(toasts()).toContain("Review finished");
     expect(toasts()).toContain("The teacher model is missing.");
 
     ctx.api.teacherStatus.mockRejectedValueOnce("Status unavailable.");
-    ctx.emit("teacherFinished", { report: null, error: "" });
+    ctx.emit("teacherFinished", { report: null, error: "The review stopped." });
     await settle();
     expect(toasts()).toContain("Status unavailable.");
   });
@@ -121,7 +119,7 @@ describe("learning page", () => {
     const button = document.querySelector<HTMLButtonElement>(".learning .btn.primary")!;
     expect(button.disabled).toBe(true);
     expect(button.textContent).toBe("Reviewing…");
-    ctx.emit("teacherFinished", { report: null, error: "" });
+    ctx.emit("teacherFinished", { report: null, error: "The review stopped." });
     await settle();
     ctx.api.runTeacher.mockRejectedValueOnce("No speech model for the teacher.");
     run().click();

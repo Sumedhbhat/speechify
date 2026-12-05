@@ -437,6 +437,25 @@ describe("history", () => {
     expect(document.querySelector<HTMLTextAreaElement>(".entry-edit")!.value).toBe("Typing again");
   });
 
+  it("reloads pending history when the dictation being corrected is deleted", async () => {
+    await setup();
+    let finish!: (learned: never[]) => void;
+    ctx.api.editDictation.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    action(entries()[0]!, "edit").click();
+    byText<HTMLButtonElement>(document, "button", "Save").click();
+    ctx.api.history.mockResolvedValueOnce([dictation({ id: 9, text: "New arrival." })]);
+    ctx.emit("historyChanged");
+    action(entries()[0]!, "delete").click();
+    await settle();
+    expect(entries().map((entry) => entry.querySelector(".entry-text")!.textContent)).toEqual([
+      "New arrival.",
+    ]);
+    finish([]);
+    await settle();
+    expect(document.querySelector(".entry-edit")).toBeNull();
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
   it("ends an edit when a search no longer lists its dictation", async () => {
     vi.useFakeTimers();
     await setup();
