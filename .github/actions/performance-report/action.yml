@@ -17,9 +17,6 @@ inputs:
   same-build:
     description: Platforms, separated by spaces, where the pull request's perf binary is the same as main's
     default: ''
-  not-measured:
-    description: Platforms, separated by spaces, left unmeasured because the pull request changes only code built into perf and the builds are the same
-    default: ''
   measured:
     description: Platforms, separated by spaces, whose Measure job succeeded in this attempt; results from any other platform are left out, so an earlier attempt's are never used
     default: ''
@@ -41,7 +38,6 @@ runs:
         esac
 
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      if: ${{ !(contains(inputs.not-measured, 'linux') && contains(inputs.not-measured, 'macos') && contains(inputs.not-measured, 'windows')) }}
       with:
         pattern: perf-result-*
         path: .build/perf/platforms
@@ -52,7 +48,6 @@ runs:
         TARGET: ${{ inputs.target }}
         MAIN_SHA: ${{ inputs.main-sha }}
         SAME_BUILD: ${{ inputs.same-build }}
-        NOT_MEASURED: ${{ inputs.not-measured }}
         MEASURED: ${{ inputs.measured }}
         MAIN_REF: ${{ github.event.pull_request.base.ref || 'main' }}
         PR: ${{ github.event.pull_request.number }}
@@ -67,7 +62,7 @@ runs:
           if [ -n "$MAIN_SHA" ]; then
             args+=(--main-sha "$MAIN_SHA" --main-ref "$MAIN_REF")
           fi
-          args+=(--same-build "$SAME_BUILD" --not-measured "$NOT_MEASURED" --measured "$MEASURED")
+          args+=(--same-build "$SAME_BUILD" --measured "$MEASURED")
         else
           args+=(--complete)
         fi

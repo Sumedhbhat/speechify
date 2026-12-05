@@ -15,13 +15,14 @@ project:
 
 tasks:
   lint:
-    script: "cargo fmt -p speechify-bench --check && cargo clippy -p speechify-bench --all-targets --locked -- -D warnings"
+    script: "cargo fmt -p speechify-bench --check && cargo clippy -p speechify-bench --all-targets --locked -- -D warnings && ast-grep scan --error tools/performance/bench && ast-grep test --skip-snapshot-tests"
     inputs:
       - "**/*"
       - "project://^?filter=**/*&filter=!**/*.md"
       - "group://rust"
       - "group://workspace"
       - "/rustfmt.toml"
+      - "group://lint-rules"
   test:
     command: "cargo test -p speechify-bench --locked"
     inputs:
@@ -29,4 +30,3 @@ tasks:
       - "project://^?filter=**/*&filter=!**/*.md"
       - "group://rust"
       - "group://workspace"
-      - "$SPEECHIFY_REQUIRE_NATIVE"
