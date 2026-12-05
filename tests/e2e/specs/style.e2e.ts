@@ -1,7 +1,35 @@
 import { expect, test } from "../support/test.ts";
-import { openPage } from "../support/ui.ts";
+import { openPage, waitForSavedSettings } from "../support/ui.ts";
 
 test.describe("Style", () => {
+  test("remembers the message tone, number format and clean-up level", async ({ page }) => {
+    await openPage(page, "Style");
+    const email = page.getByRole("group", { name: "Email", exact: true });
+    const excited = email.getByRole("radio", { name: "Excited", exact: true });
+    await excited.check();
+    await expect(email.getByText("Hey Sam, I'll be there by six. Thanks so much!")).toBeVisible();
+    const numbers = page.getByLabel("Large numbers");
+    const cleanUp = page.getByLabel("Clean-up");
+    await numbers.selectOption("international");
+    const says = page.getByLabel("You say");
+    await waitForSavedSettings(page, {
+      styles: { email: "excited" },
+      numbers: "international",
+    });
+    await says.fill("pay two lakh fifty thousand rupees");
+    await expect(page.locator("output")).toContainText("250,000");
+    await cleanUp.selectOption("none");
+    await waitForSavedSettings(page, { rewrite: { level: "none" } });
+    await says.fill("pay two lakh fifty thousand");
+    await expect(page.locator("output")).toHaveText("pay two lakh fifty thousand");
+
+    await page.reload();
+    await openPage(page, "Style");
+    await expect(excited).toBeChecked();
+    await expect(numbers).toHaveValue("international");
+    await expect(cleanUp).toHaveValue("none");
+  });
+
   test("keeps a custom app rule after reopening and removes it on request", async ({ page }) => {
     await openPage(page, "Style");
     const appName = page.getByRole("textbox", { name: "App name contains" });
@@ -26,5 +54,52 @@ test.describe("Style", () => {
     await openPage(page, "Style");
     await expect(saveRules).toBeVisible();
     await expect(appName).toHaveCount(originalRuleCount);
+  });
+});
+
+test.describe("Style recovery", () => {
+  test.use({
+    mockCommand: {
+      reply(command, args) {
+        if (command === "save_settings") return { error: "Preferences are read-only." };
+        if (command === "save_rules") return { error: "Rules are read-only." };
+        if (command === "try_format" && args.app === "Unavailable app") {
+          return { error: "Preview is temporarily unavailable." };
+        }
+      },
+    },
+  });
+
+  test("restores the saved tone and retains a rule draft after rejected writes", async ({
+    page,
+  }) => {
+    await openPage(page, "Style");
+    const email = page.getByRole("group", { name: "Email", exact: true });
+    const saved = email.getByRole("radio", { name: "Formal", exact: true });
+    await expect(saved).toBeChecked();
+    const another = email.getByRole("radio", { name: "Casual", exact: true });
+    await another.click();
+    await expect(page.getByRole("alert")).toHaveText("Preferences are read-only.");
+    await expect(saved).toBeChecked();
+    await expect(email.getByText("Hi Sam, I will be there by six. Thank you.")).toBeVisible();
+
+    await page.getByRole("button", { name: "Add rule" }).click();
+    const appName = page.getByRole("textbox", { name: "App name contains" }).last();
+    await appName.fill("Support Inbox");
+    await page.getByRole("button", { name: "Save rules" }).click();
+    await expect(page.getByText("Rules are read-only.", { exact: true })).toBeVisible();
+    await expect(appName).toHaveValue("Support Inbox");
+  });
+
+  test("shows a formatter failure and replaces it with the next successful preview", async ({
+    page,
+  }) => {
+    await openPage(page, "Style");
+    await page.getByLabel("You say").fill("open the jason file");
+    const app = page.getByLabel("Into this app");
+    await app.fill("Unavailable app");
+    await expect(page.locator("output")).toHaveText("Preview is temporarily unavailable.");
+    await app.fill("Slack");
+    await expect(page.locator("output")).toHaveText(/Open the JSON file/i);
   });
 });

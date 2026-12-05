@@ -22,6 +22,9 @@ test.describe("Dictionary", () => {
       await page.getByLabel("Write it as").fill("Speechify");
       await page.getByRole("button", { name: "Add", exact: true }).click();
       await expect(word(page, "Speechify").locator(".heard")).toHaveText("speech if eye");
+      await page.getByRole("button", { name: "Add a word" }).click();
+      await expect(page.getByLabel("Speechify hears")).toBeHidden();
+      await expect(page.getByLabel("Word or name")).toBeVisible();
     });
     await test.step("Check that the Style preview uses the dictionary", async () => {
       await tryFormat(page, "open the jason file in speech if eye");
@@ -37,5 +40,31 @@ test.describe("Dictionary", () => {
     await page.getByRole("button", { name: "Delete Kubernetes" }).click();
     await expect(word(page, "Kubernetes")).toHaveCount(0);
     await expect(page.locator(".items .item")).toHaveCount(1);
+  });
+});
+
+test.describe("Dictionary write failures", () => {
+  test.use({
+    mockCommand: {
+      reply(command) {
+        if (command === "add_word" || command === "remove_word") {
+          return { error: "The dictionary is read-only." };
+        }
+      },
+    },
+  });
+
+  test("keeps the new word in the form and the existing word in the list", async ({ page }) => {
+    await openPage(page, "Dictionary");
+    const input = page.getByLabel("Word or name");
+    await input.fill("Bengaluru");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("The dictionary is read-only.");
+    await expect(input).toHaveValue("Bengaluru");
+    await expect(word(page, "Bengaluru")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Delete Kubernetes" }).click();
+    await expect(page.getByRole("alert")).toHaveCount(2);
+    await expect(word(page, "Kubernetes")).toBeVisible();
   });
 });

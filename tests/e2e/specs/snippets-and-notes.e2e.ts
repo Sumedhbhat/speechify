@@ -13,6 +13,12 @@ test.describe("Snippets", () => {
     await expect(snippet(page, "my address").locator(".expansion")).toHaveText(
       "42 Lake View Road, Bengaluru 560001",
     );
+    await page.getByRole("button", { name: "Edit my address" }).click();
+    await page.getByLabel("Type this").fill("Unsaved address");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "New snippet" })).toBeVisible();
+    await expect(page.getByLabel("Type this")).toBeEmpty();
+    await expect(snippet(page, "my address")).toContainText("42 Lake View Road");
   });
 
   test("adds, edits, deletes and expands snippets", async ({ page }) => {
@@ -39,6 +45,30 @@ test.describe("Snippets", () => {
       await tryFormat(page, "send the invite to my email");
       await expect(page.locator(".try-output")).toHaveText("Send the invite to hello@example.com.");
     });
+  });
+});
+
+test.describe("Snippet write failures", () => {
+  test.use({
+    mockCommand: {
+      reply(command) {
+        if (command === "save_snippet") return { error: "A snippet already uses that phrase." };
+        if (command === "delete_snippet") return { error: "The snippet could not be deleted." };
+      },
+    },
+  });
+
+  test("keeps a rejected edit and preserves a snippet whose deletion failed", async ({ page }) => {
+    await openPage(page, "Snippets");
+    await page.getByRole("button", { name: "Edit my address" }).click();
+    const phrase = page.getByLabel("When I say");
+    await phrase.fill("my office");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("alert")).toHaveText("A snippet already uses that phrase.");
+    await expect(phrase).toHaveValue("my office");
+    await page.getByRole("button", { name: "Delete my address" }).click();
+    await expect(page.getByText("The snippet could not be deleted.")).toBeVisible();
+    await expect(snippet(page, "my address")).toContainText("42 Lake View Road");
   });
 });
 
@@ -99,25 +129,61 @@ test.describe("Notes", () => {
     await openPage(page, "Notes");
     await expect(page.getByText("No notes yet", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /Standup/ })).toHaveCount(0);
+
+    await page
+      .getByRole("main")
+      .getByRole("button", { name: "New note", exact: true })
+      .last()
+      .click();
+    await expect(page.getByRole("textbox", { name: "Note", exact: true })).toBeFocused();
   });
 
   test("saves a new note as it is typed and restores it after reopening", async ({ page }) => {
     const title = page.getByLabel("Title", { exact: true });
     const body = page.getByLabel("Note", { exact: true });
+    const list = page.getByRole("list", { name: "Notes", exact: true });
     await test.step("Write a groceries note and wait for autosave", async () => {
       await page.getByRole("button", { name: "New note" }).click();
-      await expect(page.locator(".note-state")).toHaveText("New note");
+      await expect(page.getByText("New note", { exact: true })).toBeVisible();
       await title.fill("Groceries");
       await body.fill("Milk, eggs and coffee");
-      await expect(page.locator(".note-state")).toHaveText("Saved");
-      await expect(page.locator(".note-link")).toHaveCount(2);
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+      await expect(list.getByRole("button")).toHaveCount(2);
     });
 
     await test.step("Reload and open the saved groceries note", async () => {
       await page.reload();
       await openPage(page, "Notes");
-      await page.locator(".note-link").filter({ hasText: "Groceries" }).click();
+      await list.getByRole("button", { name: /Groceries/ }).click();
       await expect(body).toHaveValue("Milk, eggs and coffee");
     });
+  });
+});
+
+test.describe("Notes write failures", () => {
+  test.use({
+    mockCommand: {
+      reply(command) {
+        if (command === "delete_note") return { error: "Could not delete the note." };
+        if (command === "save_note") return { error: "Could not create the note." };
+      },
+    },
+  });
+
+  test("keeps the selected note open when deleting it or creating another fails", async ({
+    page,
+  }) => {
+    await openPage(page, "Notes");
+    const title = page.getByRole("textbox", { name: "Title" });
+    await expect(title).toHaveValue("Standup");
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Delete this note?" }).click();
+    await expect(page.getByRole("alert")).toHaveText("Could not delete the note.");
+    await page.getByRole("button", { name: "New note" }).click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: "Could not create the note." }),
+    ).toBeVisible();
+    await expect(title).toHaveValue("Standup");
+    await expect(page.getByRole("list", { name: "Notes" }).getByRole("button")).toHaveCount(1);
   });
 });

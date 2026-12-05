@@ -2,6 +2,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use speechify_application::library::{Library, Rule, Settings};
 use speechify_application::Result;
+use speechify_core::store::{Dictation, Store};
+
+#[derive(Deserialize)]
+pub struct TestDictation {
+    text: String,
+    #[serde(default)]
+    minutes_ago: i64,
+    #[serde(default)]
+    rewrite_ms: u32,
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "command", content = "args", rename_all = "snake_case")]
@@ -18,6 +28,15 @@ pub enum Command {
         limit: u32,
         offset: u32,
     },
+    AddTestDictations {
+        entries: Vec<TestDictation>,
+    },
+    RecordTestReview {
+        id: i64,
+        heard: String,
+        written: String,
+        word_error_rate: f64,
+    },
     EditDictation {
         id: i64,
         text: String,
@@ -29,7 +48,9 @@ pub enum Command {
     DeleteDictations {
         ids: Option<Vec<i64>>,
     },
-    DictationAudio {},
+    DictationAudio {
+        id: i64,
+    },
     Dictionary,
     AddWord {
         heard: String,
@@ -100,10 +121,38 @@ impl Command {
             Self::Models => to_value(library.speech_models()),
             Self::GetInsights => to_value(library.insights()?),
             Self::History { search, limit, offset } => to_value(library.history(&search, limit, offset)?),
+            Self::AddTestDictations { entries } => {
+                let now = super::local_clock();
+                let store = Store::open(&library.database())?;
+                for entry in entries {
+                    store.add_dictation(&Dictation {
+                        created_at: now.now - entry.minutes_ago * 60,
+                        offset_min: now.offset_min,
+                        words: entry.text.split_whitespace().count() as u32,
+                        rewrite_ms: entry.rewrite_ms,
+                        raw: entry.text.clone(),
+                        text: entry.text,
+                        ..Dictation::default()
+                    })?;
+                }
+                Ok(Value::Null)
+            }
+            Self::RecordTestReview {
+                id,
+                heard,
+                written,
+                word_error_rate,
+            } => no_value(Store::open(&library.database())?.save_review(
+                id,
+                &heard,
+                &written,
+                word_error_rate,
+                super::local_clock(),
+            )),
             Self::EditDictation { id, text } => to_value(library.edit_dictation(id, &text)?),
             Self::FlagDictation { id, flagged } => no_value(library.flag_dictation(id, flagged)),
             Self::DeleteDictations { ids } => no_value(library.delete_dictations(ids.as_deref())),
-            Self::DictationAudio {} => Ok(json!("")),
+            Self::DictationAudio { id } => to_value(library.recording(id)?),
             Self::Dictionary => to_value(library.dictionary()?),
             Self::AddWord { heard, term } => no_value(library.add_word(&heard, &term)),
             Self::RemoveWord { id } => no_value(library.remove_word(id)),

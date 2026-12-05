@@ -65,9 +65,14 @@ test.describe("Dictation preferences", () => {
     await openPage(page, "Settings");
     await expect(keys).toHaveText(/Alt.*F8.*twice/);
     await record.click();
-    await page.getByLabel("Microphone").focus();
+    await expect(keys).toHaveText("Listening…");
+    await record.click();
     await expect(keys).toHaveText(/Alt.*F8.*twice/);
     await shortcut.getByRole("button", { name: "Clear Hands-free" }).click();
+    await expect(keys).toHaveText("Off");
+    await waitForSavedSettings(page, { hotkeys: { hands_free: "" } });
+    await page.reload();
+    await openPage(page, "Settings");
     await expect(keys).toHaveText("Off");
   });
 
@@ -110,6 +115,27 @@ test.describe("Dictation preferences", () => {
       await expect(page.getByRole("switch", { name, exact: true })).toBeChecked({ checked });
     }
   });
+});
+
+test("Preferences remain saved if the window cannot apply a theme change", async ({ page }) => {
+  await openPage(page, "Settings");
+  const theme = page.getByLabel("Theme");
+  await expect(theme).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document.documentElement, "dataset", {
+      get() {
+        throw new DOMException("The window could not apply its appearance.");
+      },
+    });
+  });
+  await theme.selectOption("dark");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(theme).toHaveValue("dark");
+  await waitForSavedSettings(page, { theme: "dark" });
+  await page.reload();
+  await openPage(page, "Settings");
+  await expect(theme).toHaveValue("dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 
 const testDesktopMaintenance = test.extend({

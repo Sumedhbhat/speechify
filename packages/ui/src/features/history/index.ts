@@ -295,11 +295,10 @@ export function createHistory({ api, events }: PageDependencies) {
   function stopEdit(item: Dictation): void {
     editing = null;
     session += 1;
+    redrawRow(item);
     if (stale) {
       stale = false;
-      void load(true);
-    } else {
-      redrawRow(item);
+      void loadHistoryWithError(true);
     }
   }
 

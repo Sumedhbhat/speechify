@@ -212,7 +212,6 @@ export function fakeApi(): FakeApi {
     tryFormat: vi.fn(async (input: string) => `formatted: ${input}`),
     barAction: vi.fn(async () => undefined),
     barHit: vi.fn(async () => undefined),
-    openMain: vi.fn(async () => undefined),
   };
 }
 

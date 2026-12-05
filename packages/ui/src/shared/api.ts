@@ -314,7 +314,6 @@ export const api = {
 
   barAction: (action: BarAction) => invoke<void>("bar_action", { action }),
   barHit: (rects: number[][]) => invoke<void>("bar_hit", { rects }),
-  openMain: (page: string) => invoke<void>("open_main", { page }),
 };
 
 export const events = {

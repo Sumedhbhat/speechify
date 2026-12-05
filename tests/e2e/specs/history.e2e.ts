@@ -1,10 +1,14 @@
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { expect, test } from "../support/test.ts";
-import { emitDesktopEvent, entry } from "../support/ui.ts";
+import { addTestDictations, emitDesktopEvent, entry } from "../support/ui.ts";
 
 test.describe("History", () => {
   test("shows the seeded dictations with their apps and flags", async ({ page }) => {
     await expect(page.locator(".history .entry")).toHaveCount(4);
-    await expect(page.locator(".stats")).toContainText("Words this week");
+    await expect(
+      page.getByText("Words this week", { exact: true }).locator("xpath=following-sibling::dd[1]"),
+    ).toHaveText("41");
     await expect(entry(page, "get hub").locator(".entry-app")).toHaveText("Slack");
     await expect(entry(page, "user count").locator(".chip.warn")).toHaveText("Flagged");
   });
@@ -28,13 +32,54 @@ test.describe("History", () => {
     });
   });
 
+  test("loads older dictations and explains when a clean-up answer was discarded", async ({
+    page,
+  }) => {
+    const older = "An archived dictation";
+    await addTestDictations(page, [
+      { text: older, minutes_ago: 370 * 24 * 60, rewrite_ms: 200 },
+      ...Array.from({ length: 50 }, (_, index) => ({ text: `Recent dictation ${index + 1}` })),
+    ]);
+    const more = page.getByRole("button", { name: "Load more" });
+    await expect(more).toBeVisible();
+    await expect(entry(page, older)).toHaveCount(0);
+    await more.click();
+    await expect(more).toBeHidden();
+    const row = entry(page, older);
+    await expect(row).toContainText("Language model answer not used");
+    await row.getByRole("button", { name: "Show details" }).click();
+    await expect(
+      row.getByText("The language model was asked, but its answer was not used"),
+    ).toBeVisible();
+    const date = page.getByRole("heading", { level: 3, name: /\d{4}/ }).last();
+    await expect(date).toBeVisible();
+  });
+
+  test("closes an edit when a search excludes it and opens it without the abandoned draft", async ({
+    page,
+  }) => {
+    const row = entry(page, "get hub");
+    await row.getByRole("button", { name: "Edit" }).click();
+    const editor = page.getByRole("textbox", { name: "Corrected text" });
+    await editor.fill("A draft outside this search");
+    const search = page.getByRole("searchbox", { name: "Search history" });
+    await search.fill("variable");
+    await expect(entry(page, "Rename the variable")).toBeVisible();
+    await expect(editor).toHaveCount(0);
+    await search.clear();
+    await expect(row.getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect(row).toContainText("I pushed the fix to get hub.");
+  });
+
   test("shows what the recogniser heard next to what was typed", async ({ page }) => {
     const row = entry(page, "get hub");
-    await row.locator('[data-action="details"]').click();
-    await expect(row.locator("dl.detail")).toContainText(
-      "i pushed the fix to get hub can you review it",
-    );
-    await expect(row.locator("dl.detail")).toContainText("Typed into the app");
+    await row.getByRole("button", { name: "Show details" }).click();
+    await expect(
+      row.getByText("Heard", { exact: true }).locator("xpath=following-sibling::dd[1]"),
+    ).toHaveText("i pushed the fix to get hub can you review it");
+    await expect(
+      row.getByText("Typed", { exact: true }).locator("xpath=following-sibling::dd[1]"),
+    ).toHaveText("I pushed the fix to get hub. Can you review it?");
   });
 
   test("shows where the time went after releasing the dictation shortcut", async ({ page }) => {
@@ -60,15 +105,62 @@ test.describe("History", () => {
     await row.getByRole("button", { name: "Edit" }).click();
     const editor = page.getByRole("textbox", { name: "Corrected text" });
     await editor.fill("Keep this draft until I cancel.");
-    await emitDesktopEvent(page, "history-changed", null);
+    const incoming = "A new dictation arrived during editing.";
+    await addTestDictations(page, [{ text: incoming }]);
+    const saved = await page.evaluate(
+      (search) => window.invokeSpeechifyTest("history", { search, limit: 10, offset: 0 }),
+      incoming,
+    );
+    expect(saved).toMatchObject({ value: [{ text: incoming }] });
     await expect(editor).toHaveValue("Keep this draft until I cancel.");
+    await expect(editor).toBeFocused();
+    await expect(entry(page, incoming)).toHaveCount(0);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(entry(page, incoming)).toBeVisible();
     await expect(editor).toHaveCount(0);
     await expect(row).toContainText("I pushed the fix to get hub.");
   });
 
-  test("explains that an expired recording is unavailable", async ({ page }) => {
-    await entry(page, "get hub").getByRole("button", { name: "Play recording" }).click();
+  test("plays a stored recording and explains when the file is damaged or gone", async ({
+    page,
+    libraryDir,
+  }) => {
+    const audio = join(libraryDir, "audio", "missing-recording.wav");
+    await mkdir(join(libraryDir, "audio"), { recursive: true });
+    await copyFile(
+      resolve(import.meta.dirname, "../../../packages/core/tests/fixtures/jfk.wav"),
+      audio,
+    );
+
+    const playback = { started: 0, paused: 0 };
+    await page.exposeFunction(
+      "observePlayback",
+      (event: "started" | "paused") => playback[event]++,
+    );
+    await page.evaluate(() => {
+      const OriginalAudio = window.Audio;
+      const observe = (window as Window & { observePlayback?: (event: string) => void })
+        .observePlayback;
+      window.Audio = class extends OriginalAudio {
+        constructor(url?: string) {
+          super(url);
+          this.addEventListener("playing", () => observe?.("started"));
+          this.addEventListener("pause", () => observe?.("paused"));
+        }
+      };
+    });
+
+    const play = entry(page, "get hub").getByRole("button", { name: "Play recording" });
+    await play.click();
+    await expect.poll(() => playback.started).toBe(1);
+    await play.click();
+    await expect.poll(() => playback).toEqual({ started: 2, paused: 1 });
+
+    await writeFile(audio, "an unreadable recording");
+    await play.click();
+    await expect(page.getByRole("alert")).toContainText(/source|format/i);
+    await rm(audio);
+    await play.click();
     await expect(page.getByText("This recording is no longer available.")).toBeVisible();
   });
 
@@ -86,6 +178,119 @@ test.describe("History", () => {
       await expect(entry(page, "Running 10 minutes late")).toHaveCount(0);
       await expect(entry(page, "Hi Priya").getByText("Flagged")).toBeVisible();
     });
+  });
+});
+
+const testDelayedEdit = test.extend<{
+  delayedEdit: { finish: () => void; pending: Promise<void> };
+}>({
+  delayedEdit: async ({}, use) => {
+    let resume!: () => void;
+    const pending = new Promise<void>((resolve) => (resume = resolve));
+    await use({ pending, finish: resume });
+  },
+  mockCommand: async ({ delayedEdit }, use) => {
+    await use({
+      async reply(command) {
+        if (command === "edit_dictation") await delayedEdit.pending;
+        return undefined;
+      },
+    });
+  },
+});
+
+testDelayedEdit(
+  "History shows a completed correction without closing another open draft",
+  async ({ page, delayedEdit }) => {
+    const first = entry(page, "get hub");
+    const second = entry(page, "Rename the variable");
+    const editor = page.getByRole("textbox", { name: "Corrected text" });
+    await first.getByRole("button", { name: "Edit" }).click();
+    await editor.fill("The first dictation has been corrected.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await second.getByRole("button", { name: "Edit" }).click();
+    await editor.fill("A different, still open draft.");
+    delayedEdit.finish();
+    await expect(entry(page, "The first dictation has been corrected.")).toBeVisible();
+    await expect(editor).toHaveValue("A different, still open draft.");
+  },
+);
+
+const testHistoryRefresh = test.extend<{ storage: { unavailable: boolean } }>({
+  storage: async ({}, use) => use({ unavailable: false }),
+  mockCommand: async ({ storage }, use) => {
+    await use({
+      reply(command) {
+        if (command === "history" && storage.unavailable) {
+          return { error: "Could not refresh history." };
+        }
+      },
+    });
+  },
+});
+
+testHistoryRefresh(
+  "History can close a draft and recover when a pending refresh fails",
+  async ({ page, storage }) => {
+    const first = entry(page, "get hub");
+    await first.getByRole("button", { name: "Edit" }).click();
+    const draft = page.getByRole("textbox", { name: "Corrected text" });
+    await draft.fill("Discard this unsaved draft");
+    storage.unavailable = true;
+    const alerts = page.getByText("Could not refresh history.", { exact: true });
+    await emitDesktopEvent(page, "history-changed", null);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(alerts).toHaveCount(1);
+    await expect(draft).toHaveCount(0);
+    await expect(first).toBeVisible();
+
+    await emitDesktopEvent(page, "history-changed", null);
+    await expect(alerts).toHaveCount(2);
+    storage.unavailable = false;
+    const newText = "A new dictation after storage recovered.";
+    await addTestDictations(page, [{ text: newText }]);
+    await expect(entry(page, newText)).toBeVisible();
+  },
+);
+
+test.describe("History write failures", () => {
+  test.use({
+    mockCommand: {
+      reply(command, args) {
+        if (command === "edit_dictation") return { error: "Could not save the correction." };
+        if (command === "flag_dictation") return { error: "Could not flag the dictation." };
+        if (command === "delete_dictations") {
+          return {
+            error: args.ids ? "Could not delete the dictation." : "Could not clear history.",
+          };
+        }
+      },
+    },
+  });
+
+  test("retains a draft and leaves stored dictations unchanged when writes fail", async ({
+    page,
+  }) => {
+    const row = entry(page, "get hub");
+    const flag = row.getByRole("button", { name: "Flag for review" });
+    await flag.click();
+    await expect(page.getByText("Could not flag the dictation.")).toBeVisible();
+    await expect(flag).toHaveAttribute("aria-pressed", "false");
+    await row.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByText("Could not delete the dictation.")).toBeVisible();
+    await expect(row).toBeVisible();
+    await page.getByRole("button", { name: "Clear history" }).click();
+    await page.getByRole("button", { name: "Click again to delete everything" }).click();
+    await expect(page.getByText("Could not clear history.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "History" }).getByRole("listitem")).toHaveCount(
+      4,
+    );
+    await row.getByRole("button", { name: "Edit" }).click();
+    const editor = page.getByRole("textbox", { name: "Corrected text" });
+    await editor.fill("Keep this unsaved correction");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Could not save the correction.")).toBeVisible();
+    await expect(editor).toHaveValue("Keep this unsaved correction");
   });
 });
 

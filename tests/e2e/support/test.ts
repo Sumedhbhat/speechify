@@ -30,16 +30,23 @@ const target = resolve(root, process.env.CARGO_TARGET_DIR || "target");
 const backend = resolve(target, "debug", process.platform === "win32" ? "seed.exe" : "seed");
 const fixture = resolve(import.meta.dirname, "../fixtures/library.json");
 
-type Reply = { value: unknown } | { error: string };
+type Reply = { value: unknown } | { error: unknown };
 interface CommandMock {
-  reply(command: string, args: Record<string, unknown>): Reply | undefined;
+  reply(
+    command: string,
+    args: Record<string, unknown>,
+  ): Reply | Promise<Reply | undefined> | undefined;
 }
 
-export const test = base.extend<{ entryPoint: "/" | "/bar.html"; mockCommand: CommandMock }>({
+export const test = base.extend<{
+  entryPoint: "/" | "/bar.html";
+  mockCommand: CommandMock;
+  libraryDir: string;
+}>({
   entryPoint: ["/", { option: true }],
   mockCommand: [{ reply: () => undefined }, { option: true }],
-  page: async ({ page, entryPoint, mockCommand }, use, testInfo) => {
-    const data = testInfo.outputPath("library");
+  libraryDir: async ({}, use, testInfo) => use(testInfo.outputPath("library")),
+  page: async ({ page, entryPoint, mockCommand, libraryDir }, use) => {
     const failures: string[] = [];
     let acceptingCommands = true;
     let pending = Promise.resolve();
@@ -48,22 +55,34 @@ export const test = base.extend<{ entryPoint: "/" | "/bar.html"; mockCommand: Co
 
     page.on("pageerror", (error) => failures.push(error.message));
     try {
-      await execute(backend, [data, fixture], { timeout: 10_000 });
+      await execute(backend, [libraryDir, fixture], { timeout: 10_000 });
       await page
         .context()
         .exposeFunction(
           "invokeSpeechifyTest",
-          (command: string, args: Record<string, unknown> = {}) => {
+          async (command: string, args: Record<string, unknown> = {}) => {
             if (!acceptingCommands) throw new Error("The test library is closed.");
-            const mocked = mockCommand.reply(command, args);
+            const override = mockCommand.reply(command, args);
+            const mocked = override instanceof Promise ? await override : override;
             if (mocked) return mocked;
+            if (!acceptingCommands) throw new Error("The test library is closed.");
             const reply = pending.then(async () => {
               const request = Object.keys(args).length ? { command, args } : { command };
-              const { stdout } = await execute(backend, ["invoke", data, JSON.stringify(request)], {
-                timeout: 10_000,
-              });
+              const { stdout } = await execute(
+                backend,
+                ["invoke", libraryDir, JSON.stringify(request)],
+                { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 },
+              );
               const result: Reply = JSON.parse(stdout);
-              if ("error" in result) failures.push(`${command}: ${result.error}`);
+              if ("error" in result) failures.push(`${command}: ${String(result.error)}`);
+              if (command === "dictation_audio" && "value" in result) {
+                const bytes = result.value as number[] | null;
+                return {
+                  value: bytes
+                    ? `data:audio/wav;base64,${Buffer.from(bytes).toString("base64")}`
+                    : "",
+                };
+              }
               return result;
             });
             pending = reply.then(
@@ -80,7 +99,7 @@ export const test = base.extend<{ entryPoint: "/" | "/bar.html"; mockCommand: Co
     } finally {
       acceptingCommands = false;
       await pending;
-      rmSync(data, { recursive: true, force: true });
+      rmSync(libraryDir, { recursive: true, force: true });
       expect(failures, "Speechify page and command errors").toEqual([]);
     }
   },

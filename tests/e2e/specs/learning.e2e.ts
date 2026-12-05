@@ -1,6 +1,7 @@
 import type { TeacherReport } from "../../../packages/ui/src/shared/api.ts";
 import { expect, test } from "../support/test.ts";
 import {
+  addTestDictations,
   emitDesktopEvent,
   entry,
   openPage,
@@ -10,6 +11,25 @@ import {
 } from "../support/ui.ts";
 
 test.describe("Learning", () => {
+  test("learns a repeated name correction and uses it in the formatter", async ({ page }) => {
+    await addTestDictations(page, [
+      { text: "Ask sumit bat today." },
+      { text: "Tell sumit bat it shipped." },
+    ]);
+    const corrected = page.getByRole("textbox", { name: "Corrected text" });
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await entry(page, "Ask sumit bat today.").getByRole("button", { name: "Edit" }).click();
+    await corrected.fill("Ask Sumedh Bhat today.");
+    await save.click();
+    await expect(page.getByText("Correction saved", { exact: true })).toBeVisible();
+    await entry(page, "Tell sumit bat it shipped.").getByRole("button", { name: "Edit" }).click();
+    await corrected.fill("Tell Sumedh Bhat it shipped.");
+    await save.click();
+    await expect(page.getByText("Learned: sumit bat → Sumedh Bhat")).toBeVisible();
+    await tryFormat(page, "send this to sumit bat");
+    await expect(page.locator("output")).toHaveText("Send this to Sumedh Bhat.");
+  });
+
   test("learns a History correction and keeps it after reopening", async ({ page }) => {
     const suggestion = word(page, "GitHub").filter({
       has: page.getByText("get hub", { exact: true }),
@@ -29,7 +49,7 @@ test.describe("Learning", () => {
       await openPage(page, "Dictionary");
       await expect(suggestion).toContainText("You corrected this 1 time");
       await suggestion.getByRole("button", { name: "Accept" }).click();
-      await expect(suggestion.locator(".badge")).toBeVisible();
+      await expect(suggestion.getByText("Learned overnight", { exact: true })).toBeVisible();
       await expect(suggestion.getByRole("button", { name: "Accept" })).toHaveCount(0);
     });
 
@@ -41,7 +61,7 @@ test.describe("Learning", () => {
     await test.step("Reload and check that the correction still applies", async () => {
       await page.reload();
       await openPage(page, "Dictionary");
-      await expect(suggestion.locator(".badge")).toBeVisible();
+      await expect(suggestion.getByText("Learned overnight", { exact: true })).toBeVisible();
       await tryFormat(page, "send it to get hub");
       await expect(page.locator(".try-output")).toHaveText("Send it to GitHub.");
     });
@@ -123,12 +143,22 @@ test.describe("Nightly review", () => {
     await expect(enabled).not.toBeChecked();
     await enabled.check();
     await startTime.selectOption("3");
-    await waitForSavedSettings(page, { teacher: { enabled: true, hour: 3 } });
+    const model = page.getByLabel("Teacher language model");
+    const threshold = page.getByLabel("Learn a correction after");
+    await model.fill("larger-review-model");
+    await model.press("Tab");
+    await threshold.fill("3");
+    await threshold.press("Tab");
+    await waitForSavedSettings(page, {
+      teacher: { enabled: true, hour: 3, rewrite_model: "larger-review-model", learn_after: 3 },
+    });
 
     await page.reload();
     await openPage(page, "Learning");
     await expect(enabled).toBeChecked();
     await expect(startTime).toHaveValue("3");
+    await expect(model).toHaveValue("larger-review-model");
+    await expect(threshold).toHaveValue("3");
   });
 
   test("shows a failed review and makes Review now available again", async ({ page }) => {
@@ -142,5 +172,30 @@ test.describe("Nightly review", () => {
     await expect(page.getByText(error, { exact: true })).toBeVisible();
     await expect(review).toBeEnabled();
     await expect(page.getByText("No report yet", { exact: true })).toBeVisible();
+  });
+});
+
+test.describe("Nightly review startup", () => {
+  test.use({
+    mockCommand: {
+      reply(command) {
+        if (command === "teacher_status") {
+          return { value: { running: false, last_run: null, report: null, waiting: 4 } };
+        }
+        if (command === "run_teacher")
+          return { error: "Finish dictating before starting a review." };
+      },
+    },
+  });
+
+  test("keeps the queued dictations and re-enables review when startup is refused", async ({
+    page,
+  }) => {
+    await openPage(page, "Learning");
+    const review = page.getByRole("button", { name: "Review now" });
+    await review.click();
+    await expect(page.getByRole("alert")).toHaveText("Finish dictating before starting a review.");
+    await expect(review).toBeEnabled();
+    await expect(page.getByText(/4 dictations waiting/)).toBeVisible();
   });
 });

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type {
   Bar,
+  Dictation,
   Progress,
   Settings,
   TeacherReport,
@@ -12,14 +13,42 @@ interface DesktopEvents {
   "model-progress": Progress;
   "rewrite-progress": Progress;
   "history-changed": null;
+  "bar-hover": boolean;
   "teacher-finished": { report: TeacherReport | null; error: string };
+}
+
+interface TestDictation {
+  text: string;
+  minutes_ago?: number;
+  rewrite_ms?: number;
 }
 
 declare global {
   interface Window {
     emitSpeechifyTestEvent(name: string, payload: unknown): Promise<void>;
     invokeSpeechifyTest(command: "get_settings"): Promise<{ value: Settings } | { error: string }>;
+    invokeSpeechifyTest(
+      command: "add_test_dictations",
+      args: { entries: TestDictation[] },
+    ): Promise<{ value: null } | { error: string }>;
+    invokeSpeechifyTest(
+      command: "record_test_review",
+      args: { id: number; heard: string; written: string; word_error_rate: number },
+    ): Promise<{ value: null } | { error: string }>;
+    invokeSpeechifyTest(
+      command: "history",
+      args: { search: string; limit: number; offset: number },
+    ): Promise<{ value: Dictation[] } | { error: string }>;
   }
+}
+
+export async function addTestDictations(page: Page, entries: TestDictation[]): Promise<void> {
+  const reply = await page.evaluate(
+    (entries) => window.invokeSpeechifyTest("add_test_dictations", { entries }),
+    entries,
+  );
+  if ("error" in reply) throw new Error(reply.error);
+  await emitDesktopEvent(page, "history-changed", null);
 }
 
 export async function emitDesktopEvent<Name extends keyof DesktopEvents>(
