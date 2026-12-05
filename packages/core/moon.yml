@@ -21,12 +21,13 @@ project:
 
 tasks:
   lint:
-    script: "cargo fmt -p speechify-core --check && cargo clippy -p speechify-core --all-targets --all-features --locked -- -D warnings"
+    script: "cargo fmt -p speechify-core --check && cargo clippy -p speechify-core --all-targets --all-features --locked -- -D warnings && ast-grep scan --error packages/core && ast-grep test --skip-snapshot-tests"
     inputs:
       - "**/*"
       - "group://rust"
       - "group://workspace"
       - "/rustfmt.toml"
+      - "group://lint-rules"
   test:
     command: "cargo test -p speechify-core --locked"
     inputs:
@@ -34,7 +35,6 @@ tasks:
       - "group://rust"
       - "group://workspace"
       - "group://native"
-      - "$SPEECHIFY_REQUIRE_NATIVE"
   coverage:
     command: "bash scripts/coverage.sh core"
     inputs:

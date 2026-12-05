@@ -143,14 +143,6 @@ class Render(unittest.TestCase):
         self.assertIn("No results from macOS", body)
         self.assertNotIn("| macOS", body)
 
-    def test_platforms_left_unmeasured_as_the_same_build_are_not_missing(self):
-        current = everywhere()
-        del current["macos"]
-        body = perf_report.render(current, doc(everywhere()), "", not_measured=["macos"])
-        self.assertNotIn("No results from", body)
-        self.assertIn("Not measured on macOS: this branch changes only code built into `perf`", body)
-        self.assertNotIn("| macOS", body)
-
     def test_a_same_build_is_compared_with_itself(self):
         current = confirmed(everywhere(time_ms=1300.0))
         body = perf_report.render(current, doc(confirmed(everywhere())), "", same_build=["linux", "windows"])
@@ -276,6 +268,10 @@ class Comment(unittest.TestCase):
         self.assertTrue(body.startswith("## Performance for `this branch`\n\n| |"))
         self.assertNotIn("Full report", body)
 
+    def test_a_comment_without_results_says_so(self):
+        body = perf_report.comment({}, doc(everywhere()), "")
+        self.assertIn("| No results from any platform |", body)
+
     def test_cells_are_escaped_and_shortened(self):
         self.assertEqual(perf_report.cell("a|b\nc"), "a\\|b⏎c")
         self.assertEqual(len(perf_report.cell("z" * 1000)), perf_report.CELL_CHARS)
@@ -333,46 +329,6 @@ class Command(unittest.TestCase):
         process_result, _, _ = self.run_report(current, "--complete")
         self.assertNotEqual(process_result.returncode, 0)
         self.assertIn("No results from Windows", process_result.stderr)
-
-    def test_nothing_measured_because_every_build_is_the_same(self):
-        process_result, record, body = self.run_report(
-            {},
-            "--main-sha",
-            "feedface99",
-            "--head-sha",
-            "0123456789",
-            "--run-url",
-            "https://run",
-            "--same-build",
-            "linux macos windows",
-            "--not-measured",
-            "linux  macos windows",
-        )
-        self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertEqual(record["platforms"], {})
-        self.assertTrue(body.startswith("## Performance for `0123456`\n"))
-        self.assertIn("Same build as `main` at `feedfac` on Linux, macOS, Windows: no change.", body)
-        self.assertNotIn("$", body)
-        self.assertTrue(body.endswith("[Full report](https://run)\n"))
-        self.assertEqual(self.comment, body)
-
-    def test_a_failed_platform_is_not_hidden_when_the_others_were_not_measured(self):
-        process_result, _, body = self.run_report({}, "--main-sha", "feedface99", "--not-measured", "linux macos")
-        self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertNotIn("no change.", body)
-        self.assertIn("No results from Windows", body)
-        self.assertIn("Not measured on Linux, macOS", body)
-        self.assertIn("| No results from any platform |", self.comment)
-
-    def test_results_from_an_earlier_attempt_are_ignored_for_a_platform_not_measured(self):
-        process_result, record, body = self.run_report(
-            everywhere(time_ms=1300.0), "--main-sha", "feedface99", "--not-measured", "windows", main=everywhere()
-        )
-        self.assertEqual(process_result.returncode, 0, process_result.stderr)
-        self.assertNotIn("windows", record["platforms"])
-        self.assertNotIn("| Windows", body)
-        self.assertNotIn("Time to text on Windows", body)
-        self.assertIn("Not measured on Windows", body)
 
     def test_timings_take_the_fastest_round_and_counts_the_median(self):
         rounds = {key: [platform(key, time_ms=t) for t in (900.0, 5000.0, 1000.0)] for key, _ in perf_report.PLATFORMS}

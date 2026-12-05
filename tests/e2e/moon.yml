@@ -20,13 +20,14 @@ project:
 
 tasks:
   lint:
-    script: "cargo fmt -p speechify-e2e --check && cargo clippy -p speechify-e2e --all-targets --locked -- -D warnings && prettier --check tests/e2e && tsc -p tests/e2e"
+    script: "cargo fmt -p speechify-e2e --check && cargo clippy -p speechify-e2e --all-targets --locked -- -D warnings && prettier --check tests/e2e && tsc -p tests/e2e && ast-grep scan --error tests/e2e && ast-grep test --skip-snapshot-tests"
     inputs:
       - "**/*"
       - "group://rust"
       - "group://npm"
       - "group://workspace"
       - "/rustfmt.toml"
+      - "group://lint-rules"
       - "/.prettierrc.json"
   test:
     command: "cargo test -p speechify-e2e --locked"
