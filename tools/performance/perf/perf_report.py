@@ -174,17 +174,22 @@ def change(now, before, kind, floor, apart=True, width=0.0):
     if before is None:
         return "", None
     worse = is_worse(now, before, kind)
+    text = f" ({difference(now, before, kind)})"
     if kind in ("error", "count"):
-        delta = now - before
-        text = f" ({delta * 100:+.1f} pts)" if kind == "error" else f" ({delta:+.0f})"
-        flagged = abs(delta) > floor
+        flagged = abs(now - before) > floor
     else:
-        ratio = now / before - 1 if before else 0
-        text = f" ({ratio:+.0%})"
         flagged = beyond_noise(now, before, floor) and fold(now, before) > SPREADS * width
     if not flagged or not apart:
         return "", None
     return text.replace(")", " ⚠️)" if worse else " 🟢)"), "worse" if worse else "better"
+
+
+def difference(now, before, kind):
+    if kind == "error":
+        return f"{(now - before) * 100:+.1f} pts"
+    if kind == "count":
+        return f"{now - before:+.0f}"
+    return f"{(now / before - 1 if before else 0):+.0%}"
 
 
 def by_metric(section, platform):
@@ -219,12 +224,17 @@ def spread(now, before, kind):
     return max((w for w in (width(now, kind), width(before, kind)) if w is not None), default=0)
 
 
+def percent(w):
+    return "<1%" if 0 < w < 0.005 else f"{w * 100:.0f}%"
+
+
+def rounds_of(platform, metric):
+    return (platform or {}).get("round_values", {}).get(metric)
+
+
 def with_spread(text, platform, metric, kind):
-    w = width((platform or {}).get("round_values", {}).get(metric), kind)
-    if w is None:
-        return text
-    shown = "<1%" if 0 < w < 0.005 else f"{w * 100:.0f}%"
-    return f"{text}, spread {shown}"
+    w = width(rounds_of(platform, metric), kind)
+    return text if w is None else f"{text}, spread {percent(w)}"
 
 
 def confirmed(section, now_platform, before_platform, metric):
@@ -246,7 +256,7 @@ def needs_confirmation(directory):
     )
 
 
-def metric_table(section, current, baseline, flags, ref="main"):
+def metric_table(section, current, baseline, flags, ref="main", short=False):
     columns = [(key, label) for key, label in PLATFORMS if key in current]
     order = {}
     for key, _ in columns:
@@ -266,15 +276,22 @@ def metric_table(section, current, baseline, flags, ref="main"):
             if old and list(old[6:]) != basis:
                 cells.append(f"{shown} ({ref}: {with_spread(old[3](old[2]), baseline.get(key), metric, kind)})")
                 continue
-            text, flag = confirmed(section, current[key], baseline.get(key), metric)
+            _, flag = confirmed(section, current[key], baseline.get(key), metric)
             if flag == "worse":
                 flags.append(f"{name} on {label}")
-            if old and baseline.get(key) is not current[key]:
-                change_text = f", {text.strip()[1:-1]}" if text else ""
+            if not old:
+                cells.append(shown)
+                continue
+            diff = difference(value, old[2], kind) + {"worse": " ⚠️", "better": " 🟢", None: ""}[flag]
+            if short:
+                noise = width(rounds_of(current[key], metric), kind) is not None
+                both = spread(rounds_of(current[key], metric), rounds_of(baseline.get(key), metric), kind)
+                cells.append(f"{show(value)} ({diff})" + (f", spread {percent(both)}" if noise else ""))
+            elif baseline.get(key) is not current[key]:
                 before = with_spread(old[3](old[2]), baseline.get(key), metric, kind)
-                cells.append(f"{shown} ({ref}: {before}{change_text})")
+                cells.append(f"{shown} ({ref}: {before}, {diff})")
             else:
-                cells.append(shown + text)
+                cells.append(shown)
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
 
@@ -560,8 +577,8 @@ def comment(current, baseline_doc, run_url, head_sha="", same_build=()):
     if not current:
         rows = ["| |", "| --- |", "| No results from any platform |"]
     else:
-        rows = metric_table(transcription, current, baseline, [], ref)
-        rows += metric_table(cleanup, current, baseline, [], ref)[2:]
+        rows = metric_table(transcription, current, baseline, [], ref, short=True)
+        rows += metric_table(cleanup, current, baseline, [], ref, short=True)[2:]
         rows += [
             line.replace("| ", "| Scenarios: ", 1).replace(" |", ", rules / model |", 1)
             for line in scenario_table(current, baseline)[2:]
