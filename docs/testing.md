@@ -95,7 +95,7 @@ npm ci
 npm run e2e:ui
 ```
 
-Playwright UI Mode lists cases under History, Dictionary, Learning, Snippets, Notes and Settings. Use the play button next to a case or group, or run the whole suite from the toolbar. The test tree shows which cases are running, passed, failed or have yet to run. Select a test to see its named steps. Select an action or assertion to inspect its locator, before-and-after page snapshots, click target and timing. The filmstrip shows screenshots of the run.
+Playwright UI Mode groups cases by feature. Use the play button next to a case or group, or run the whole suite from the toolbar. The test tree shows which cases are running, passed, failed or have yet to run. Select a test to see its named steps. Select an action or assertion to inspect its locator, before-and-after page snapshots, click target and timing. The filmstrip shows screenshots of the run.
 
 `npm ci` installs Chromium automatically. On Linux, use `npx playwright install-deps chromium` if Chromium needs system libraries. The browser tests run without a Speechify desktop window, speech runtime or model downloads.
 
@@ -107,11 +107,23 @@ npx playwright show-report .build/e2e/report              # inspect a completed 
 
 Open a test's trace from its HTML report. Local headless runs write raw traces under `.build/e2e/results/`. UI Mode keeps its traces under `.build/e2e/ui-results/`, so you can keep inspecting them during a headless run. For CI runs, unzip the `e2e-report-<platform>-<attempt>` artifact and pass the extracted report directory to `playwright show-report`.
 
-The Playwright report shows which browser scenarios ran and what they exercised. For source line coverage, use the Cargo and Vitest reports from the [coverage gate](#the-coverage-gate).
+### Browser line coverage
+
+The Linux Test job records production TypeScript coverage from Playwright traces. For a pull request, Diff Cover compares the LCOV report with the PR base and requires every added or modified executable line in `packages/ui/src/` to run in a Playwright case. Declarations and test files are excluded. NYC registers executable lines even in files Chromium never loads, so a new untested source file can fail the check. The CI step summary names missed lines. Download `typescript-e2e-coverage-<attempt>` for the full file-by-file `index.html` report and the PR's `diff.html`.
+
+Run the same coverage tools locally from the repository root:
+
+```sh
+npx nyc --nycrc-path tests/e2e/nyc.config.json --silent -- true
+SPEECHIFY_E2E_COVERAGE=1 npm run e2e
+npx nyc report --nycrc-path tests/e2e/nyc.config.json
+```
+
+Open `coverage/e2e/index.html`. The browser report measures the TypeScript run by the browser scenarios. The [coverage gate](#the-coverage-gate) provides separate Cargo and Vitest reports.
 
 ### How it works
 
-Vite serves the interface source in development mode. Playwright creates a fresh Chromium context for each test and seeds a separate SQLite library from `tests/e2e/fixtures/library.json`. Tauri's `mockIPC` routes the UI's commands to a small Rust test adapter. The adapter calls the same application library operations as the desktop for history, learning, formatting and settings. Reloading a page opens the same test library, so a test can check what survived the reload. An installed Speechify keeps its own data.
+Vite serves the interface source in development mode. Playwright creates a fresh Chromium context for each test and seeds a separate SQLite library from `tests/e2e/fixtures/library.json`. Tauri's `mockIPC` routes the UI's commands to a small Rust test adapter. The adapter calls the same application library operations as the desktop for history, learning, formatting and settings. Reloading a page opens the same test library, so a test can check what survived the reload. An installed Speechify keeps its own data. Cases for model failures and concurrent dictation use simulated desktop responses and events to verify the messages, controls, and retry behavior a user sees.
 
 The fixture overlays the app's defaults. Unknown fields fail seeding, and each dictation needs `minutes_ago`. `cargo test -p speechify-e2e` checks the fixture against the storage types. Restart UI Mode after editing the Rust adapter so Playwright rebuilds it. The browser suite covers the seeded UI workflows in Chromium. Native WebViews, microphones, global shortcuts, model inference and pasting into other apps fall outside its scope. Application tests exercise dictation through fake platform and engine adapters.
 

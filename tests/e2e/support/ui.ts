@@ -1,5 +1,29 @@
 import type { Page } from "@playwright/test";
+import type { Bar, Progress, TeacherReport } from "../../../packages/ui/src/shared/api.ts";
 import { expect } from "./test.ts";
+
+interface DesktopEvents {
+  bar: Bar;
+  "model-progress": Progress;
+  "teacher-finished": { report: TeacherReport | null; error: string };
+}
+
+declare global {
+  interface Window {
+    emitSpeechifyTestEvent(name: string, payload: unknown): Promise<void>;
+  }
+}
+
+export async function emitDesktopEvent<Name extends keyof DesktopEvents>(
+  page: Page,
+  name: Name,
+  payload: DesktopEvents[Name],
+): Promise<void> {
+  await page.evaluate(({ name, payload }) => window.emitSpeechifyTestEvent(name, payload), {
+    name,
+    payload,
+  });
+}
 
 export async function openPage(page: Page, name: string): Promise<void> {
   const link = page.getByRole("button", { name, exact: true }).and(page.locator(".nav-link"));

@@ -13,9 +13,14 @@ const backend = resolve(target, "debug", process.platform === "win32" ? "seed.ex
 const fixture = resolve(import.meta.dirname, "../fixtures/library.json");
 
 type Reply = { value: unknown } | { error: string };
+interface CommandMock {
+  reply(command: string, args: Record<string, unknown>): Reply | undefined;
+}
 
-export const test = base.extend({
-  page: async ({ page }, use, testInfo) => {
+export const test = base.extend<{ entryPoint: "/" | "/bar.html"; mockCommand: CommandMock }>({
+  entryPoint: ["/", { option: true }],
+  mockCommand: [{ reply: () => undefined }, { option: true }],
+  page: async ({ page, entryPoint, mockCommand }, use, testInfo) => {
     const data = testInfo.outputPath("library");
     const failures: string[] = [];
     let acceptingCommands = true;
@@ -32,6 +37,8 @@ export const test = base.extend({
           "invokeSpeechifyTest",
           (command: string, args: Record<string, unknown> = {}) => {
             if (!acceptingCommands) throw new Error("The test library is closed.");
+            const mocked = mockCommand.reply(command, args);
+            if (mocked) return mocked;
             const reply = pending.then(async () => {
               const request = Object.keys(args).length ? { command, args } : { command };
               const { stdout } = await execute(backend, ["invoke", data, JSON.stringify(request)], {
@@ -50,7 +57,7 @@ export const test = base.extend({
             return reply;
           },
         );
-      await page.goto(`http://127.0.0.1:${port}/`);
+      await page.goto(`http://127.0.0.1:${port}${entryPoint}`);
       await use(page);
     } finally {
       acceptingCommands = false;

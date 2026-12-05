@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use speechify_application::library::{Library, Settings};
+use speechify_application::library::{Library, Rule, Settings};
 use speechify_application::Result;
 
 #[derive(Deserialize)]
@@ -44,6 +44,9 @@ pub enum Command {
         accept: bool,
     },
     Rules,
+    SaveRules {
+        rules: Vec<Rule>,
+    },
     Snippets,
     SaveSnippet {
         id: Option<i64>,
@@ -58,6 +61,9 @@ pub enum Command {
         id: Option<i64>,
         title: String,
         body: String,
+    },
+    DeleteNote {
+        id: i64,
     },
     TryFormat {
         text: String,
@@ -104,11 +110,13 @@ impl Command {
             Self::Suggestions => to_value(library.suggestions()?),
             Self::ResolveSuggestion { id, accept } => no_value(library.resolve_suggestion(id, accept)),
             Self::Rules => to_value(library.rules()),
+            Self::SaveRules { rules } => no_value(library.save_rules(&rules)),
             Self::Snippets => to_value(library.snippets()?),
             Self::SaveSnippet { id, trigger, expansion } => to_value(library.save_snippet(id, &trigger, &expansion)?),
             Self::DeleteSnippet { id } => no_value(library.delete_snippet(id)),
             Self::Notes => to_value(library.notes()?),
             Self::SaveNote { id, title, body } => to_value(library.save_note(id, &title, &body)?),
+            Self::DeleteNote { id } => no_value(library.delete_note(id)),
             Self::TryFormat { text, app } => to_value(library.try_format(&text, &app)),
         }
     }

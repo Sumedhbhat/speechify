@@ -35,3 +35,28 @@ test.describe("Settings", () => {
     });
   });
 });
+
+test.describe("Settings save errors", () => {
+  test.use({
+    mockCommand: {
+      reply(command) {
+        if (command === "save_settings") return { error: "Could not write settings to disk." };
+      },
+    },
+  });
+
+  test("explains a rejected setting and restores the saved value", async ({ page }) => {
+    await openPage(page, "Settings");
+    const sounds = page.getByRole("switch", { name: "Play sounds" });
+    await expect(sounds).not.toBeChecked();
+    await sounds.click();
+    await expect(
+      page.getByText("Could not write settings to disk.", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(sounds).not.toBeChecked();
+
+    await page.reload();
+    await openPage(page, "Settings");
+    await expect(sounds).not.toBeChecked();
+  });
+});

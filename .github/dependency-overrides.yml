@@ -13,4 +13,24 @@
 #     reason: parent-lib 2.4 pins some-lib ~=3.0.0, which has a bug fixed in 3.1.4.
 #     added: 2026-10-21
 #     owner: "@Sumedhbhat"
-overrides: []
+overrides:
+  - package: glob
+    ecosystem: npm
+    manifest: package.json
+    override: "14.0.7"
+    fixed_in: 14.0.6
+    advisory: GHSA-c6wh-w8c3-cv3g
+    parents: [babel-plugin-istanbul, nyc]
+    reason: The coverage tools resolve older glob lines affected by the ignore-pattern bypass.
+    added: 2026-12-05
+    owner: "@Sumedhbhat"
+  - package: minimatch
+    ecosystem: npm
+    manifest: package.json
+    override: "11.0.10"
+    fixed_in: 11.0.8
+    advisory: GHSA-c859-jr93-m5j4
+    parents: [babel-plugin-istanbul, nyc]
+    reason: Both coverage tools use test-exclude versions whose minimatch ranges exclude the escaping fix.
+    added: 2026-12-05
+    owner: "@Sumedhbhat"

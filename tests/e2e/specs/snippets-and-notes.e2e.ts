@@ -42,6 +42,42 @@ test.describe("Snippets", () => {
   });
 });
 
+const testNoteRetry = test.extend({
+  mockCommand: async ({}, use) => {
+    let offline = true;
+    await use({
+      reply(command) {
+        if (command !== "save_note" || !offline) return;
+        offline = false;
+        return { error: "Could not write the note to disk." };
+      },
+    });
+  },
+});
+
+testNoteRetry.describe("Notes save errors", () => {
+  testNoteRetry(
+    "keeps an unsaved edit and retries it when the note is reopened",
+    async ({ page }) => {
+      await openPage(page, "Notes");
+      const body = page.getByRole("textbox", { name: "Note", exact: true });
+      await expect(body).toHaveValue("Shipped the e2e tests. Next: release notes.");
+      await body.fill("Keep this edit through the next retry.");
+      await expect(page.getByText("Not saved yet: kept here and tried again")).toBeVisible();
+      await expect(body).toHaveValue("Keep this edit through the next retry.");
+
+      await openPage(page, "Home");
+      await openPage(page, "Notes");
+      await expect(body).toHaveValue("Keep this edit through the next retry.");
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+      await page.reload();
+      await openPage(page, "Notes");
+      await expect(body).toHaveValue("Keep this edit through the next retry.");
+    },
+  );
+});
+
 test.describe("Notes", () => {
   test.beforeEach(async ({ page }) => openPage(page, "Notes"));
 
@@ -50,6 +86,19 @@ test.describe("Notes", () => {
     await expect(page.getByLabel("Note", { exact: true })).toHaveValue(
       "Shipped the e2e tests. Next: release notes.",
     );
+  });
+
+  test("asks for confirmation and keeps the note deleted after reopening", async ({ page }) => {
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Standup");
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Standup");
+    await page.getByRole("button", { name: "Delete this note?" }).click();
+    await expect(page.getByText("No notes yet", { exact: true })).toBeVisible();
+
+    await page.reload();
+    await openPage(page, "Notes");
+    await expect(page.getByText("No notes yet", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Standup/ })).toHaveCount(0);
   });
 
   test("saves a new note as it is typed and restores it after reopening", async ({ page }) => {

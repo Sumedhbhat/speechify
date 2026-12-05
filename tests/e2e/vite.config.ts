@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import babel from "@rolldown/plugin-babel";
 import { defineConfig, mergeConfig } from "vite";
 import ui from "../../packages/ui/vite.config.ts";
 
@@ -9,21 +10,34 @@ export default defineConfig(
     root,
     server: { host: "127.0.0.1", port: 0 },
     plugins: [
+      process.env.SPEECHIFY_E2E_COVERAGE === "1" &&
+        babel({
+          // Count source lines before Vite strips TypeScript syntax.
+          include: /[/\\]packages[/\\]ui[/\\]src[/\\].*\.ts$/,
+          plugins: [
+            [
+              "babel-plugin-istanbul",
+              { nycrcPath: resolve(import.meta.dirname, "nyc.config.json") },
+            ],
+          ],
+        }),
       {
         name: "speechify-test-ipc",
         transformIndexHtml: {
           order: "pre",
           handler(html: string) {
             return html.replace(
-              '<script type="module" src="/src/main.ts"></script>',
-              `<script type="module">
+              /<script type="module" src="(\/src\/(?:main|bar)\.ts)"><\/script>/,
+              (_, entry: string) => `<script type="module">
                 import { mockIPC } from "@tauri-apps/api/mocks";
+                import { emit } from "@tauri-apps/api/event";
                 mockIPC(async (command, args) => {
                   const reply = await window.invokeSpeechifyTest(command, args);
                   if ("error" in reply) throw reply.error;
                   return reply.value;
                 }, { shouldMockEvents: true });
-                await import("/src/main.ts");
+                window.emitSpeechifyTestEvent = emit;
+                await import(${JSON.stringify(entry)});
               </script>`,
             );
           },
