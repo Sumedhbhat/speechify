@@ -613,10 +613,8 @@ mod linux {
         world.target.release("z");
         world.target.release("Shift_L");
         world.target.release("Alt_L");
-        world.panel.click("Start or stop dictation");
         call(&world.app, "run_teacher", json!({}));
-        world.target.press("Escape");
-        world.target.release("Escape");
+        world.panel.click("Start or stop dictation");
         world.events.wait("bar", |bar| {
             bar["message"] == "Speechify was busy. Try the shortcut again."
         });
