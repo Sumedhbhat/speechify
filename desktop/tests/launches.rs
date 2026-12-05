@@ -5,7 +5,6 @@ mod support;
 use serde_json::Value;
 use speechify_core::settings::{Retention, Settings};
 use speechify_core::store::{Dictation, Store};
-use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
@@ -74,19 +73,14 @@ impl Session {
             ),
         )
         .unwrap();
-        let mut address = String::new();
-        std::io::BufReader::new(desk::guarded(
+        let address = desk::first_line(
             "dbus-daemon",
             &[
                 format!("--config-file={}", root.join("bus.conf").display()),
                 "--nofork".into(),
                 "--print-address=1".into(),
             ],
-            &[],
-        ))
-        .read_line(&mut address)
-        .unwrap();
-        let address = address.trim().to_string();
+        );
         envs.extend([
             ("DBUS_SESSION_BUS_ADDRESS".into(), address.clone()),
             ("GDK_BACKEND".into(), "x11".into()),
