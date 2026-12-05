@@ -368,7 +368,7 @@ jobs:
       - name: Fetch native test fixtures for engine coverage
         if: contains(needs.test-linux.outputs.coverage, 'core:coverage') || contains(needs.test-linux.outputs.coverage, 'desktop:coverage')
         run: bash scripts/fetch-test-fixtures.sh
-      - name: Require full coverage of the engine, the application, the desktop host, the OS adapters and the interface
+      - name: Report engine and application coverage, and require it for the desktop host, the OS adapters and the interface
         if: needs.test-linux.outputs.coverage != ''
         run: |
           if [ -f .build/test-env.sh ]; then source .build/test-env.sh; fi

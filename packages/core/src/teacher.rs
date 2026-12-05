@@ -13,7 +13,7 @@ use crate::diff::{normalize, word_error_rate, words};
 use crate::format::Replacement;
 use crate::learn::{corrections, corroborated, evidence, notable_terms, Evidence};
 use crate::llm::{vet_cleanup, Rewriter};
-use crate::pipeline::compose;
+use crate::pipeline::teacher::compose;
 use crate::settings::Settings;
 use crate::store::{Clock, Dictation, Store, MAX_TERM};
 use crate::Result;

@@ -14,12 +14,10 @@ pub(crate) use fillers::remove as remove_fillers;
 pub(crate) use lists::enumerated;
 pub use numbers::{group_digits, is_number_word};
 pub use replace::{apply_replacements, Replacement};
-pub(crate) use restart::apply as repair_restarts;
 pub(crate) use spoken::leading_break;
 pub use style::apply_style;
 pub use tidy::tidy;
 
-use crate::settings::{NumberSystem, Spelling, Style};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,51 +34,4 @@ impl Edits {
     pub fn total(&self) -> u32 {
         self.fillers + self.backtracks + self.lists + self.numbers + self.replacements + self.spellings
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct Options<'a> {
-    pub style: Style,
-    pub spelling: Spelling,
-    pub numbers: NumberSystem,
-    /// Dictionary corrections and snippets, applied last so they always win.
-    pub replacements: &'a [Replacement],
-    pub literal: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Formatted {
-    pub text: String,
-    pub edits: Edits,
-    pub fired: Vec<usize>,
-}
-
-pub fn format(raw: &str, options: &Options) -> Formatted {
-    let mut edits = Edits::default();
-    if options.literal {
-        return finish(raw, options, edits);
-    }
-    let text = tidy::collapse(raw);
-    let text = fillers::remove(&text, &mut edits);
-    let text = backtrack::apply(&text, &mut edits);
-    let text = spoken::apply(&text);
-    let text = numbers::apply(&text, options.numbers, &mut edits);
-    let text = lists::apply(&text, &mut edits);
-    finish(&text, options, edits)
-}
-
-pub fn finish(text: &str, options: &Options, mut edits: Edits) -> Formatted {
-    let mut text = text.to_string();
-    if !options.literal {
-        text = numbers::regroup(&text, options.numbers);
-        text = spelling::apply(&text, options.spelling, &mut edits);
-    }
-    let (text, fired) = apply_replacements(&text, options.replacements);
-    edits.replacements += fired.len() as u32;
-    let mut text = text;
-    if !options.literal {
-        text = tidy(&text);
-        text = apply_style(&text, options.style);
-    }
-    Formatted { text, edits, fired }
 }

@@ -1,0 +1,35 @@
+use crate::trace::StepSpan;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StepRun {
+    pub stage: &'static str,
+    pub step: &'static str,
+    pub start: Instant,
+    pub took: Duration,
+    pub before: String,
+    pub after: String,
+}
+
+impl StepRun {
+    pub fn at(&self, released: Instant) -> StepSpan {
+        let at_ms = match self.start.checked_duration_since(released) {
+            Some(after) => after.as_millis() as i64,
+            None => -(released.duration_since(self.start).as_millis() as i64),
+        };
+        StepSpan {
+            stage: self.stage.to_string(),
+            step: self.step.to_string(),
+            at_ms,
+            us: self.took.as_micros().min(u32::MAX as u128) as u32,
+            before: self.before.clone(),
+            after: self.after.clone(),
+        }
+    }
+}
+
+pub fn spans(runs: &[StepRun], released: Instant) -> Vec<StepSpan> {
+    let mut spans: Vec<StepSpan> = runs.iter().map(|run| run.at(released)).collect();
+    spans.sort_by_key(|span| span.at_ms);
+    spans
+}

@@ -139,7 +139,12 @@ This is why the coverage gate can demand every line of `core` and `application`.
 
 | Module | Role |
 | --- | --- |
-| `pipeline` | One dictation from audio to text; `compose` turns words into typed text; `Draft` cleans up long dictations in blocks while they are spoken |
+| `pipeline` | One dictation from audio to text. `run_live` is the entry point; `compose` turns words into typed text through the text stage |
+| `pipeline/text` | The text stage: the `TextStep` trait, `TextContext`, the chain that folds the steps in priority order, and `steps/`, one file per step, each registering itself |
+| `pipeline/live` | `Draft`: cleans up long dictations in blocks while they are spoken, and joins the blocks at the end |
+| `pipeline/teacher` | The nightly review's own text stage: the same step blocks, registered in a separate list so the two can grow apart |
+| `pipeline/record` | `StepRun`: each step's start, duration, and text before and after, saved with the dictation as `steps` |
+| `services` | What steps are built from: `Settings`, the `Vocabulary` snapshot (dictionary, snippets, terms, examples), the `LanguageModel`, and the `RewriteCircuit` |
 | `live` | Recognises a recording piece by piece, at pauses, while it is still being made |
 | `format/*` | The deterministic formatter, one file per pass |
 | `llm` | Prompts, the Ollama/OpenAI-compatible client, vetting of answers |
@@ -176,26 +181,37 @@ The app starts a second instance only to talk to the first one: `speechify --tog
 5. Key-up of the chord after at least 500 ms gives `Stop`. Under 500 ms it is a tap: the session waits 500 ms for a second press, which locks hands-free, and discards the recording otherwise.
 6. `Controller::process` shows "processing". For Command Mode it first reads the selection by copying it.
 7. `pipeline::run_live` recognises what is left since the last pause (for a short dictation, all of it): it trims silence, builds the glossary from the dictionary, and calls the recogniser. Pieces that come out empty or as phantom phrases are dropped. It sorts the target into a `Category`.
-8. `pipeline::compose` makes the text (see below). Command Mode instead sends the selection and the instruction to the rewriter.
+8. `pipeline::compose` makes the text through the text stage (see below). Command Mode instead sends the selection and the instruction to the rewriter.
 9. `Controller::deliver` checks `Platform::focus`. If the focus is clearly not a text field, the bar shows a copy card. Otherwise it calls `Platform::paste` with the paste keys for the category and OS. A failed paste also shows the card.
 10. `paste` puts the text on the clipboard (excluded from clipboard history where the OS supports it), waits for modifier keys to be released, sends the paste keys, and restores your previous text clipboard after a delay if nothing else was copied in the meantime.
 11. If "press enter" was said, Enter is sent.
 12. `Controller::remember` saves the recording as a WAV and the dictation row, then prunes by the retention setting. The bar shows a check and the word count.
 
-`compose` does this:
+`compose` runs the text stage. Every step is a `TextStep`: text in, text out, with the dictation's `TextContext` beside it (the destination's category, whether this is the whole dictation or one block, the words as spoken, and the counters below). Steps register themselves with `inventory::submit!`, and `TextChain` builds them from the `Services` and folds the text through them in priority order:
 
 ```
-raw words
-  ├─ cleanup None  ──▶ dictionary + snippets only
-  └─ otherwise
-       ├─ format::format(raw)                 the rule-based result, always computed
-       └─ if the model is on, reachable, and the dictation has >= min_words:
-            cleanup_prompt(raw, brief) ─▶ model ─▶ vet_cleanup
-              ok         ─▶ format::finish(answer)      numbers, spelling, dictionary, tidy, style
-              off the rails or failed ─▶ keep the rule-based result, record why
+priority  step            what it does                                   skipped when
+  10      press_enter     strips a final "press enter", remembers it      not the last block; setting off
+  20      restart         repairs restarts; updates the spoken words      raw mode; code or terminal
+  30      collapse        collapses runs of spaces within each line       raw mode; code or terminal
+  40      fillers         removes um, uh, you know                        raw mode; code or terminal
+  50      backtrack       applies spoken corrections ("no, I mean")       raw mode; code or terminal
+  60      spoken          spoken punctuation and line breaks              raw mode; code or terminal
+  70      numbers         number words to digits                          raw mode; code or terminal
+  80      lists           numbered and bulleted lists                     raw mode; code or terminal
+  90      language_model  asks the model to clean up the spoken words;   model off, unreachable, cooling,
+                          on success its answer replaces the text         or fewer than min_words
+ 100      regroup         regroups digits (lakh or million style)         raw mode; code or terminal
+ 110      spelling        British or American spelling                    raw mode; code or terminal
+ 120      replacements    dictionary corrections and snippets             never
+ 130      tidy            spacing, capitals, punctuation                  raw mode; code or terminal
+ 140      style           the destination's style (formal for a block)    raw mode; code or terminal
+ 200      joined_style    the style once more over joined blocks (Whole)  code or terminal
 ```
 
-The model gets the raw words, not the rule-based text. The brief carries the style, category, locale, the focused app and title, the vocabulary and up to three worked examples.
+The model gets the spoken words (after `press_enter` and `restart`), not the rule-based text, so when it succeeds the rule steps' output is replaced and only the steps after it run on its answer. When it is off, fails or answers off the rails, the rule-based text goes on and the reason is kept as the fallback. The brief carries the style, category, locale, the focused app and title, the vocabulary and up to three worked examples.
+
+A step with `Scope::Piece` runs on each block and on a dictation cleaned in one go; a step with `Scope::Whole` runs once on the joined blocks. The chain stops when the spoken words are empty or the model's vetted answer was empty. Each step adds to `TextContext::edits` (the "fixes made" figure) and the replacements it fired (counted as dictionary and snippet use). The chain records each step's start, duration and text before and after; the dictation saves them as `steps`, beside the stage timings in `trace`.
 
 ## Data model
 
@@ -303,10 +319,10 @@ The bar is its own window (`packages/ui/bar.html`), transparent, always on top, 
 
 ## Adding a formatter rule
 
-1. Pick the pass in `packages/core/src/format/` that owns the behaviour, or add a file and declare it in `format/mod.rs`. Order matters: the passes run in the order written in `format()`.
-2. A pass takes text and `&mut Edits`, and returns text. Increment the matching counter in `Edits` for each change, and add a field there if it is a new kind of change. `Edits::total` is the "fixes made" figure.
-3. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/behaviour/format/` (a new pass gets a new test file there and a `mod` line in `packages/core/tests/behaviour/format/mod.rs`; see [Where tests live](testing.md#where-tests-live)). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
-4. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm.rs`. The rule still matters, because it is the fallback.
-5. If the rule must hold even after the model has written the text (spelling, grouping, tone), put it in `format::finish`, not only in `format::format`.
-6. Run `cargo test -p speechify-core` and `npx moon run core:coverage` with the [test fixtures loaded](testing.md#commands). Every line must be covered. The change also runs the performance gate on the pull request, so check the scenarios in its comment.
+1. The rule's logic goes in `packages/core/src/format/`, in the pass that owns the behaviour or a new file declared in `format/mod.rs`. A pass takes text and `&mut Edits` and returns text. Increment the matching counter in `Edits` for each change, and add a field there if it is a new kind of change. `Edits::total` is the "fixes made" figure.
+2. A step runs it: copy a file in `packages/core/src/pipeline/text/steps/` (for example `fillers.rs`), declare it in `steps/mod.rs`, and give it a `NAME`, a `PRIORITY` and a `Scope`. The priority places it in the chain (see the table above): before 90 means it only shapes the rule-based text, after 90 means it also applies to the language model's answer. The step decides for itself when to do nothing, by reading its settings and the `TextContext`.
+3. If the nightly review should use it too, register the same `build` in `packages/core/src/pipeline/teacher/steps.rs`.
+4. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/behaviour/format/` (a new pass gets a new test file there and a `mod` line in `packages/core/tests/behaviour/format/mod.rs`; see [Where tests live](testing.md#where-tests-live)). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
+5. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm.rs`. The rule still matters, because it is the fallback.
+6. Run `cargo test -p speechify-core` and `npx moon run core:coverage` with the [test fixtures loaded](testing.md#commands). The change also runs the performance gate on the pull request, so check the scenarios in its comment.
 7. Add an example to [features.md](features.md), copied from the test.
