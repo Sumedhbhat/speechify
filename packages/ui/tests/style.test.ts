@@ -122,5 +122,16 @@ describe("style page", () => {
     slow("stale");
     await settle();
     expect(document.querySelector("output")!.textContent).toBe("formatted: second");
+
+    let fail!: (error: string) => void;
+    ctx.api.tryFormat.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    type(input, "third");
+    vi.advanceTimersByTime(300);
+    type(input, "fourth");
+    vi.advanceTimersByTime(300);
+    await settle();
+    fail("An older request failed.");
+    await settle();
+    expect(document.querySelector("output")!.textContent).toBe("formatted: fourth");
   });
 });

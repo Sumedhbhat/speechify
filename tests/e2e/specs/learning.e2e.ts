@@ -42,7 +42,14 @@ test.describe("Learning", () => {
         .fill("I pushed the fix to GitHub. Can you review it?");
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText("Correction saved", { exact: true })).toBeVisible();
-      await expect(entry(page, "fix to GitHub")).toBeVisible();
+      const corrected = entry(page, "fix to GitHub");
+      await corrected.getByRole("button", { name: "Show details" }).click();
+      await expect(corrected.getByText("Corrected", { exact: true })).toBeVisible();
+      await expect(
+        corrected
+          .getByRole("definition")
+          .filter({ hasText: "I pushed the fix to GitHub. Can you review it?" }),
+      ).toBeVisible();
     });
 
     await test.step("Accept the suggested correction in Dictionary", async () => {
@@ -77,21 +84,21 @@ const completedReport = {
   examples: 2,
 } satisfies TeacherReport;
 
-const testCompletedReview = test.extend({
-  mockCommand: async ({}, use) => {
-    let finished = false;
+const testCompletedReview = test.extend<{ reviewState: { running: boolean; finished: boolean } }>({
+  reviewState: async ({}, use) => use({ running: false, finished: false }),
+  mockCommand: async ({ reviewState }, use) => {
     let exported = false;
     await use({
       reply(command) {
         switch (command) {
           case "teacher_status":
             return {
-              value: finished
+              value: reviewState.finished
                 ? { running: false, last_run: 1_764_860_400, report: completedReport, waiting: 0 }
-                : { running: false, last_run: null, report: null, waiting: 4 },
+                : { running: reviewState.running, last_run: null, report: null, waiting: 4 },
             };
           case "run_teacher":
-            finished = true;
+            reviewState.running = true;
             return { value: null };
           case "export_training":
             if (exported) return { value: "/Downloads/speechify-training.jsonl" };
@@ -106,11 +113,16 @@ const testCompletedReview = test.extend({
 testCompletedReview.describe("Review results", () => {
   testCompletedReview(
     "shows learned corrections when a review finishes and confirms the training export",
-    async ({ page }) => {
+    async ({ page, reviewState }) => {
       await openPage(page, "Learning");
       await expect(page.getByText("4 dictations waiting.", { exact: false })).toBeVisible();
       await page.getByRole("button", { name: "Review now" }).click();
       await expect(page.getByRole("button", { name: "Reviewing…" })).toBeDisabled();
+      await expect.poll(() => reviewState.running).toBe(true);
+      await openPage(page, "Home");
+      await openPage(page, "Learning");
+      await expect(page.getByRole("button", { name: "Reviewing…" })).toBeDisabled();
+      reviewState.finished = true;
       await emitDesktopEvent(page, "teacher-finished", { error: "", report: completedReport });
       await expect(page.getByText("Review finished: 4 dictations checked")).toBeVisible();
       await expect(page.getByText("75%", { exact: true })).toBeVisible();

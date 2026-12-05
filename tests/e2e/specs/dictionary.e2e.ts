@@ -40,6 +40,13 @@ test.describe("Dictionary", () => {
     await page.getByRole("button", { name: "Delete Kubernetes" }).click();
     await expect(word(page, "Kubernetes")).toHaveCount(0);
     await expect(page.locator(".items .item")).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Delete JSON", exact: true }).click();
+    await expect(page.getByText("No words yet", { exact: true })).toBeVisible();
+    await page.getByLabel("Word or name").fill("   ");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByText("No words yet", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
   });
 });
 

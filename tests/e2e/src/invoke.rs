@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 use speechify_application::library::{Library, Rule, Settings};
 use speechify_application::Result;
 use speechify_core::store::{Dictation, Store};
+use speechify_core::trace::Span;
 
 #[derive(Deserialize)]
 pub struct TestDictation {
@@ -11,6 +12,14 @@ pub struct TestDictation {
     minutes_ago: i64,
     #[serde(default)]
     rewrite_ms: u32,
+    #[serde(default)]
+    command: bool,
+    #[serde(default)]
+    rewritten: bool,
+    #[serde(default)]
+    rewrite_model: String,
+    #[serde(default)]
+    trace: Vec<Span>,
 }
 
 #[derive(Deserialize)]
@@ -130,6 +139,10 @@ impl Command {
                         offset_min: now.offset_min,
                         words: entry.text.split_whitespace().count() as u32,
                         rewrite_ms: entry.rewrite_ms,
+                        command: entry.command,
+                        rewritten: entry.rewritten,
+                        rewrite_model: entry.rewrite_model,
+                        trace: entry.trace,
                         raw: entry.text.clone(),
                         text: entry.text,
                         ..Dictation::default()

@@ -7,6 +7,12 @@ import type { Status } from "../../../packages/ui/src/shared/api.ts";
 
 export { expect };
 
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((finish) => (resolve = finish));
+  return { promise, resolve };
+}
+
 export function desktopStatus(changes: Partial<Status>): Status {
   return {
     version: "0.1.0",
@@ -95,6 +101,12 @@ export const test = base.extend<{
           },
         );
       await page.goto(`http://127.0.0.1:${port}${entryPoint}`);
+      // Vite imports the instrumented entry point asynchronously after navigation.
+      const ready =
+        entryPoint === "/bar.html"
+          ? page.getByRole("button", { name: "Click to dictate" })
+          : page.getByRole("navigation", { name: "Pages" });
+      await ready.waitFor({ state: "visible", timeout: 20_000 });
       await use(page);
     } finally {
       acceptingCommands = false;

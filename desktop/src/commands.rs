@@ -311,11 +311,6 @@ pub fn bar_hit(app: AppHandle, rects: Vec<Area>) {
 }
 
 #[tauri::command]
-pub fn open_main(app: AppHandle, page: String) {
-    shell::show_main(&app, &page);
-}
-
-#[tauri::command]
 pub fn export_diagnostics(app: AppHandle) -> Result<String> {
     let log_dir = app
         .path()

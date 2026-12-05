@@ -1,6 +1,6 @@
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { expect, test } from "../support/test.ts";
+import { deferred, expect, test } from "../support/test.ts";
 import { addTestDictations, emitDesktopEvent, entry } from "../support/ui.ts";
 
 test.describe("History", () => {
@@ -96,6 +96,51 @@ test.describe("History", () => {
     ).toBeVisible();
     await row.getByRole("button", { name: "Hide details" }).click();
     await expect(row.getByText("Wait", { exact: true })).toHaveCount(0);
+  });
+
+  test("explains partial timing data for commands and failed clean-up calls", async ({ page }) => {
+    const command = "Hello from the command model.";
+    const fallback = "The rules supplied this result.";
+    await addTestDictations(page, [
+      {
+        text: command,
+        minutes_ago: 3 * 24 * 60,
+        command: true,
+        rewritten: true,
+        rewrite_model: "local-writer",
+        trace: [
+          { stage: "speech", at_ms: 0, ms: 0 },
+          { stage: "cleanup", at_ms: 1, ms: 0 },
+          { stage: "model", at_ms: 1, ms: 100, model: { prompt_ms: 40, answer_tokens: 5 } },
+        ],
+      },
+      {
+        text: fallback,
+        rewrite_ms: 150,
+        trace: [
+          { stage: "model", at_ms: 0, ms: 100 },
+          { stage: "model", at_ms: 100, ms: 50, model: {} },
+        ],
+      },
+    ]);
+    const commandRow = entry(page, command);
+    await expect(commandRow.getByText("Command", { exact: true })).toBeVisible();
+    await commandRow.getByRole("button", { name: "Show details" }).click();
+    await expect(
+      commandRow.getByText("Written by the language model (local-writer)"),
+    ).toBeVisible();
+    await expect(
+      commandRow.getByText("speech 0 ms → clean-up 0 ms", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      commandRow.getByText("prompt 40 ms, answer 5 tokens", { exact: true }),
+    ).toBeVisible();
+    const fallbackRow = entry(page, fallback);
+    await fallbackRow.getByRole("button", { name: "Show details" }).click();
+    await expect(
+      fallbackRow.getByText("The language model was asked, but its answer was not used"),
+    ).toBeVisible();
+    await expect(fallbackRow.getByText("Language model", { exact: true })).toHaveCount(0);
   });
 
   test("keeps an open draft when new history arrives and discards it on cancel", async ({
@@ -250,6 +295,47 @@ testHistoryRefresh(
     const newText = "A new dictation after storage recovered.";
     await addTestDictations(page, [{ text: newText }]);
     await expect(entry(page, newText)).toBeVisible();
+  },
+);
+
+const delayedFlag = test.extend<{
+  flagWrite: { pending: ReturnType<typeof deferred<void>>; requests: number };
+}>({
+  flagWrite: async ({}, use) => use({ pending: deferred<void>(), requests: 0 }),
+  mockCommand: async ({ flagWrite }, use) => {
+    await use({
+      async reply(command) {
+        if (command === "flag_dictation") {
+          flagWrite.requests += 1;
+          await flagWrite.pending.promise;
+        }
+      },
+    });
+  },
+});
+
+delayedFlag(
+  "History saves a single flag when the user clicks twice and searches away",
+  async ({ page, flagWrite }) => {
+    const row = entry(page, "get hub");
+    const flag = row.getByRole("button", { name: "Flag for review" });
+    await flag.dblclick();
+    await expect.poll(() => flagWrite.requests).toBe(1);
+    const search = page.getByRole("searchbox", { name: "Search history" });
+    await search.fill("Priya");
+    await expect(row).toHaveCount(0);
+    flagWrite.pending.resolve();
+    await expect
+      .poll(async () => {
+        const result = await page.evaluate(() =>
+          window.invokeSpeechifyTest("history", { search: "get hub", limit: 1, offset: 0 }),
+        );
+        return "value" in result && result.value[0]?.flagged;
+      })
+      .toBe(true);
+    expect(flagWrite.requests).toBe(1);
+    await search.clear();
+    await expect(row.getByRole("button", { name: "Unflag" })).toBeVisible();
   },
 );
 

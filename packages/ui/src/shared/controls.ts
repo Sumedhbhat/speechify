@@ -139,7 +139,7 @@ export function text(
 export function number(
   store: SettingsStore,
   settings: Settings,
-  binding: Binding<number> & { min: number; max: number; step?: number; unit?: string },
+  binding: Binding<number> & { min: number; max: number; step?: number; unit: string },
 ): HTMLElement {
   const id = nextId("number");
   const error = errorSlot();
@@ -157,12 +157,10 @@ export function number(
     const value = Math.round(Number(input.value) || binding.min);
     void commit(Math.min(binding.max, Math.max(binding.min, value)));
   });
-  const control = binding.unit
-    ? createElement("span", { className: "with-unit" }, [
-        input,
-        createElement("span", { textContent: binding.unit }),
-      ])
-    : input;
+  const control = createElement("span", { className: "with-unit" }, [
+    input,
+    createElement("span", { textContent: binding.unit }),
+  ]);
   return field(id, binding, control, error);
 }
 
@@ -187,7 +185,7 @@ const ORDER = ["Ctrl", "Alt", "Shift", "Meta"];
  * shortcut cannot use keep their code, and the shell rejects them with its
  * own reason.
  */
-export function chordName(codes: string[], letters: Record<string, string> = {}): string {
+export function chordName(codes: string[], letters: Record<string, string>): string {
   const sides = codes.map((code) => MODIFIERS[code]);
   if (codes.length === 1 && sides[0]) return sides[0][1];
   const modifiers = new Set(sides.map((side) => side?.[0]));
@@ -293,7 +291,7 @@ export function shortcut(
   const press = (event: KeyboardEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (!held || !event.code || down.has(event.code) || held.includes(event.code)) return;
+    if (!held || !event.code || down.has(event.code)) return;
     if (!held.length) {
       clearTimeout(again);
       held = [...down];

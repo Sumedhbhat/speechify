@@ -76,6 +76,31 @@ test.describe("Dictation preferences", () => {
     await expect(keys).toHaveText("Off");
   });
 
+  test("records a held shortcut once and keeps it when an unfinished replacement loses focus", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await openPage(page, "Settings");
+    const shortcut = page
+      .locator(".field")
+      .filter({ has: page.getByText("Hands-free", { exact: true }) });
+    const record = shortcut.getByRole("button", { name: "Hands-free", exact: true });
+    const keys = shortcut.locator(".shortcut-keys");
+    await record.click();
+    await page.keyboard.down("Alt");
+    await page.keyboard.down("j");
+    await page.keyboard.down("j");
+    await page.clock.fastForward(550);
+    await page.keyboard.up("j");
+    await page.keyboard.up("Alt");
+    await expect(keys).toHaveText("AltJ");
+    await waitForSavedSettings(page, { hotkeys: { hands_free: "Alt+J" } });
+    await record.click();
+    await expect(keys).toHaveText("Listening…");
+    await page.getByLabel("Microphone").focus();
+    await expect(keys).toHaveText("AltJ");
+  });
+
   test("keeps input, feedback and recording preferences after reopening", async ({ page }) => {
     await openPage(page, "Settings");
     const microphone = page.getByLabel("Microphone");
@@ -116,6 +141,33 @@ test.describe("Dictation preferences", () => {
     }
   });
 });
+
+const removableMicrophone = test.extend<{ microphones: string[] }>({
+  microphones: async ({}, use) => use(["Desk mic"]),
+  mockCommand: async ({ microphones }, use) => {
+    await use({
+      reply(command) {
+        if (command === "get_status") return { value: desktopStatus({ microphones }) };
+      },
+    });
+  },
+});
+
+removableMicrophone(
+  "Settings retains the saved microphone when the device is disconnected",
+  async ({ page, microphones }) => {
+    await openPage(page, "Settings");
+    const microphone = page.getByLabel("Microphone");
+    await microphone.selectOption("Desk mic");
+    await waitForSavedSettings(page, { microphone: "Desk mic" });
+    microphones.length = 0;
+    await page.reload();
+    await openPage(page, "Settings");
+    await expect(microphone).toHaveValue("Desk mic");
+    await microphone.selectOption({ label: "System default" });
+    await waitForSavedSettings(page, { microphone: "" });
+  },
+);
 
 test("Preferences remain saved if the window cannot apply a theme change", async ({ page }) => {
   await openPage(page, "Settings");

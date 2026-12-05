@@ -92,7 +92,6 @@ fn main() {
             commands::try_format,
             commands::bar_action,
             commands::bar_hit,
-            commands::open_main,
             commands::check_update,
             commands::install_update,
         ])

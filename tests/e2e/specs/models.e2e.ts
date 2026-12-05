@@ -1,4 +1,4 @@
-import { desktopStatus, expect, test } from "../support/test.ts";
+import { deferred, desktopStatus, expect, test } from "../support/test.ts";
 import { emitDesktopEvent, openPage, waitForSavedSettings } from "../support/ui.ts";
 
 const parakeetId = "parakeet-unified-en-0.6b";
@@ -84,14 +84,13 @@ testDownload.describe("Models", () => {
 });
 
 const testModelSetup = test.extend<{
-  modelServer: { reachable: boolean };
+  modelServer: { reachable: boolean; pulled: boolean };
   speechModel: { inUse: boolean };
 }>({
-  modelServer: async ({}, use) => use({ reachable: true }),
+  modelServer: async ({}, use) => use({ reachable: true, pulled: false }),
   speechModel: async ({}, use) => use({ inUse: true }),
   mockCommand: async ({ modelServer, speechModel }, use) => {
     let installed = true;
-    let pulled = false;
     await use({
       reply(command, args) {
         switch (command) {
@@ -134,14 +133,13 @@ const testModelSetup = test.extend<{
                 reachable: modelServer.reachable,
                 models: !modelServer.reachable
                   ? []
-                  : pulled
+                  : modelServer.pulled
                     ? ["example-cleanup:latest"]
                     : ["another-model"],
               },
             };
           case "pull_rewrite_model":
             expect(args.model).toBe("example-cleanup");
-            pulled = true;
             return { value: null };
         }
       },
@@ -178,9 +176,14 @@ testModelSetup.describe("Model setup", () => {
       await openPage(page, "Models");
       const download = page.getByRole("button", { name: "Download with Ollama" });
       await expect(download).toBeDisabled();
-      await page.getByRole("button", { name: "Refresh" }).click();
+      const refresh = page.getByRole("button", { name: "Refresh" });
+      await refresh.focus();
+      await page.keyboard.press("Enter");
       await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+      await expect(refresh).toBeFocused();
       const model = page.getByLabel("Model", { exact: true });
+      await model.clear();
+      await expect(download).toBeEnabled();
       await model.fill("example-cleanup");
       await download.click();
       await expect(page.getByText("Starting", { exact: true })).toBeVisible();
@@ -192,6 +195,21 @@ testModelSetup.describe("Model setup", () => {
         error: "",
       });
       await expect(page.getByText("1 MB of 2 MB", { exact: true })).toBeVisible();
+      await emitDesktopEvent(page, "rewrite-progress", {
+        id: "example-cleanup",
+        done: 1_000_000,
+        total: 2_000_000,
+        finished: true,
+        error: "Ollama lost the connection during download.",
+      });
+      await expect(page.getByRole("alert")).toHaveText(
+        "Ollama lost the connection during download.",
+      );
+      await expect(page.getByRole("progressbar")).toHaveCount(0);
+      await expect(download).toBeEnabled();
+      await download.click();
+      await expect(page.getByRole("progressbar")).toBeVisible();
+      modelServer.pulled = true;
       await emitDesktopEvent(page, "rewrite-progress", {
         id: "example-cleanup",
         done: 2_000_000,
@@ -228,6 +246,9 @@ testModelSetup.describe("Model setup", () => {
     await minWords.fill("12");
     await minWords.press("Tab");
     await device.selectOption("cpu");
+    await timeout.clear();
+    await timeout.press("Tab");
+    await expect(timeout).toHaveValue("500");
     await timeout.fill("1500");
     await timeout.press("Tab");
     await page.getByText("Remote speech server", { exact: true }).click();
@@ -260,3 +281,44 @@ testModelSetup.describe("Model setup", () => {
     await expect(page.getByLabel("Model name", { exact: true })).toHaveValue("local-transcriber");
   });
 });
+
+const delayedServer = test.extend<{
+  checks: { pending: ReturnType<typeof deferred<void>>; count: number };
+}>({
+  checks: async ({}, use) => use({ pending: deferred<void>(), count: 0 }),
+  mockCommand: async ({ checks }, use) => {
+    await use({
+      async reply(command) {
+        if (command !== "rewrite_status") return;
+        if (++checks.count === 1) {
+          await checks.pending.promise;
+          return { value: { reachable: true, models: ["old-server-model"] } };
+        }
+        return { value: { reachable: false, models: [] } };
+      },
+    });
+  },
+});
+
+delayedServer(
+  "Models ignores a slow reply from the old server after the address changes",
+  async ({ page, checks }) => {
+    await page.clock.install();
+    await openPage(page, "Models");
+    const refresh = page.getByRole("button", { name: "Refresh" });
+    await refresh.click();
+    await expect.poll(() => checks.count).toBe(1);
+    const address = page.getByLabel("Server", { exact: true });
+    await address.fill("http://localhost:11435/v1");
+    await address.press("Tab");
+    await expect.poll(() => checks.count).toBe(2);
+    await expect(page.getByText(/Can't reach the server/)).toBeVisible();
+    checks.pending.resolve();
+    await expect(refresh).toBeEnabled();
+    await expect(page.getByText(/Can't reach the server/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Download with Ollama" })).toBeDisabled();
+    await openPage(page, "Home");
+    await page.clock.fastForward(10_500);
+    expect(checks.count).toBe(2);
+  },
+);

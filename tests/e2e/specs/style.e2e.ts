@@ -1,4 +1,4 @@
-import { expect, test } from "../support/test.ts";
+import { deferred, expect, test } from "../support/test.ts";
 import { openPage, waitForSavedSettings } from "../support/ui.ts";
 
 test.describe("Style", () => {
@@ -56,6 +56,51 @@ test.describe("Style", () => {
     await expect(appName).toHaveCount(originalRuleCount);
   });
 });
+
+const delayedPreview = test.extend<{
+  oldPreviews: {
+    success: ReturnType<typeof deferred<{ value: string }>>;
+    failure: ReturnType<typeof deferred<{ error: string }>>;
+    started: string[];
+  };
+}>({
+  oldPreviews: async ({}, use) => use({ success: deferred(), failure: deferred(), started: [] }),
+  mockCommand: async ({ oldPreviews }, use) => {
+    await use({
+      reply(command, args) {
+        if (command !== "try_format") return;
+        if (args.text === "a slow successful preview") {
+          oldPreviews.started.push(args.text);
+          return oldPreviews.success.promise;
+        }
+        if (args.text === "a slow failed preview") {
+          oldPreviews.started.push(args.text);
+          return oldPreviews.failure.promise;
+        }
+      },
+    });
+  },
+});
+
+delayedPreview(
+  "Style keeps the latest preview when older replies complete out of order",
+  async ({ page, oldPreviews }) => {
+    await openPage(page, "Style");
+    const says = page.getByLabel("You say");
+    const output = page.locator("output");
+    await says.fill("a slow successful preview");
+    await expect.poll(() => oldPreviews.started).toEqual(["a slow successful preview"]);
+    await says.fill("a slow failed preview");
+    await expect
+      .poll(() => oldPreviews.started)
+      .toEqual(["a slow successful preview", "a slow failed preview"]);
+    await says.fill("open the jason file");
+    await expect(output).toHaveText("Open the JSON file.");
+    oldPreviews.success.resolve({ value: "Old result" });
+    oldPreviews.failure.resolve({ error: "Old connection error" });
+    await expect(output).toHaveText("Open the JSON file.");
+  },
+);
 
 test.describe("Style recovery", () => {
   test.use({

@@ -128,15 +128,21 @@ jobs:
         run: |
           test -s .build/e2e/coverage-data/coverage-final.json
           npx nyc report --nycrc-path tests/e2e/nyc.config.json
-      - name: Require coverage of changed TypeScript lines
-        if: runner.os == 'Linux' && steps.affected.outputs.e2e != '' && github.event_name == 'pull_request'
+      - name: Require TypeScript browser coverage
+        if: runner.os == 'Linux' && steps.affected.outputs.e2e != ''
         run: |
-          pipx run --spec 'diff-cover==11.0.4' diff-cover coverage/e2e/lcov.info \
-            --compare-branch "$BASE_SHA" --ignore-staged --ignore-unstaged \
-            --fail-under 100 --show-uncovered --show-covered \
-            --format "html:coverage/e2e/diff.html,markdown:$GITHUB_STEP_SUMMARY" \
-            --include 'packages/ui/src/*.ts' 'packages/ui/src/**/*.ts' \
-            --exclude '**/*.d.ts' '**/*.test.ts' '**/*.spec.ts' '**/*.e2e.ts' '**/tests/**' '**/__tests__/**'
+          status=0
+          npx nyc check-coverage --nycrc-path tests/e2e/nyc.config.json \
+            --statements 95 --branches 95 --functions 95 --lines 95 || status=1
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            pipx run --spec 'diff-cover==11.0.4' diff-cover coverage/e2e/lcov.info \
+              --compare-branch "$BASE_SHA" --ignore-staged --ignore-unstaged \
+              --fail-under 100 --show-uncovered --show-covered \
+              --format "html:coverage/e2e/diff.html,markdown:$GITHUB_STEP_SUMMARY" \
+              --include 'packages/ui/src/*.ts' 'packages/ui/src/**/*.ts' \
+              --exclude '**/*.d.ts' '**/*.test.ts' '**/*.spec.ts' '**/*.e2e.ts' '**/tests/**' '**/__tests__/**' || status=1
+          fi
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && runner.os == 'Linux' && steps.affected.outputs.e2e != ''
         with:

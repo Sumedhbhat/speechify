@@ -1,4 +1,4 @@
-import { expect, test } from "../support/test.ts";
+import { deferred, expect, test } from "../support/test.ts";
 import { emitDesktopEvent } from "../support/ui.ts";
 
 const testBar = test.extend<{
@@ -104,6 +104,30 @@ testBar.describe("Dictation bar", () => {
     },
   );
 
+  testBar("shows command listening and reacts to speech with reduced motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.clock.install();
+    await emitDesktopEvent(page, "bar", { state: "listening", command: true, locked: false });
+    await expect(page.getByText("Command", { exact: true })).toBeVisible();
+    await expect(page.getByText("Listening for a command", { exact: true })).toBeAttached();
+    await expect(page.getByRole("button", { name: "Finish dictation" })).toHaveCount(0);
+
+    const bars = page.locator(".wave-bar");
+    await page.clock.runFor(20);
+    const idleHeight = (await bars.first().boundingBox())!.height;
+    await emitDesktopEvent(page, "level", 1);
+    await page.clock.runFor(32);
+    const first = (await bars.first().boundingBox())!.height;
+    const last = (await bars.last().boundingBox())!.height;
+    expect(first).toBeGreaterThan(idleHeight);
+    expect(first).toBeCloseTo(last, 2);
+
+    await emitDesktopEvent(page, "bar", { state: "done", words: 1 });
+    await expect(page.getByText("1 word", { exact: true }).first()).toBeVisible();
+    await emitDesktopEvent(page, "bar", { state: "done", words: 0 });
+    await expect(page.getByText("Done", { exact: true }).first()).toBeVisible();
+  });
+
   testBar(
     "retries registering the same click targets after a desktop error",
     async ({ page, barRequests }) => {
@@ -165,3 +189,38 @@ testClipboard.describe("Dictation recovery", () => {
     },
   );
 });
+
+const delayedCopy = test.extend<{
+  clipboard: { pending: ReturnType<typeof deferred<void>>; text: string | undefined };
+}>({
+  entryPoint: "/bar.html",
+  clipboard: async ({}, use) => use({ pending: deferred<void>(), text: undefined }),
+  mockCommand: async ({ clipboard }, use) => {
+    await use({
+      async reply(command, args) {
+        if (command === "bar_hit" || command === "bar_action") return { value: null };
+        if (command !== "copy_text") return;
+        clipboard.text = String(args.text);
+        await clipboard.pending.promise;
+        return { value: null };
+      },
+    });
+  },
+});
+
+delayedCopy(
+  "Dictation recovery keeps a newer transcript when copying an older one finishes late",
+  async ({ page, clipboard }) => {
+    await expect(page.getByRole("button", { name: "Click to dictate" })).toBeVisible();
+    await page.clock.install();
+    await emitDesktopEvent(page, "bar", { state: "card", text: "First transcript", message: "" });
+    const card = page.getByRole("dialog", { name: "Dictated text" });
+    await card.getByRole("button", { name: "Copy" }).click();
+    await expect.poll(() => clipboard.text).toBe("First transcript");
+    await emitDesktopEvent(page, "bar", { state: "card", text: "Newer transcript", message: "" });
+    clipboard.pending.resolve();
+    await page.clock.runFor(1_100);
+    await expect(card.getByText("Newer transcript", { exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Copy", exact: true })).toBeEnabled();
+  },
+);

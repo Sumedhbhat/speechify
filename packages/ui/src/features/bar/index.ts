@@ -47,11 +47,9 @@ export function createBar(
       if (reportedHitRegions === key) reportedHitRegions = "";
     });
   };
-  if (typeof ResizeObserver !== "undefined") {
-    const observer = new ResizeObserver(reportHitRegions);
-    observer.observe(pill);
-    observer.observe(above);
-  }
+  const observer = new ResizeObserver(reportHitRegions);
+  observer.observe(pill);
+  observer.observe(above);
   root.addEventListener("animationend", reportHitRegions);
   root.addEventListener("transitionend", reportHitRegions);
   root.ownerDocument.defaultView?.addEventListener("resize", reportHitRegions);

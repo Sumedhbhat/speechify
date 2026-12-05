@@ -45,6 +45,16 @@ test.describe("Snippets", () => {
       await tryFormat(page, "send the invite to my email");
       await expect(page.locator(".try-output")).toHaveText("Send the invite to hello@example.com.");
     });
+
+    await test.step("Delete the last snippet while editing it", async () => {
+      await openPage(page, "Snippets");
+      await page.getByRole("button", { name: "Edit my email" }).click();
+      await expansion.fill("discard this draft");
+      await page.getByRole("button", { name: "Delete my email" }).click();
+      await expect(page.getByText("No snippets yet", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "New snippet", exact: true })).toBeVisible();
+      await expect(expansion).toBeEmpty();
+    });
   });
 });
 

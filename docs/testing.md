@@ -117,7 +117,7 @@ Slow mode adds a 300 ms pause after browser actions so clicks and typing are eas
 
 ### Browser line coverage
 
-The Linux Test job records production TypeScript coverage from Playwright traces. For a pull request, Diff Cover compares the LCOV report with the PR base and requires every added or modified executable line in `packages/ui/src/` to run in a Playwright case. Declarations and test files are excluded. NYC registers executable lines even in files Chromium never loads, so a new untested source file can fail the check. The CI step summary names missed lines. Download `typescript-e2e-coverage-<attempt>` for the full file-by-file `index.html` report and the PR's `diff.html`.
+The Linux Test job records production TypeScript coverage from Playwright traces and requires at least 95% of statements, branches, functions, and lines. For a pull request, Diff Cover compares the LCOV report with the PR base and requires every added or modified executable line in `packages/ui/src/` to run in a Playwright case. Declarations and test files are excluded. NYC registers executable lines even in files Chromium never loads, so a new untested source file can fail the check. The CI step summary names missed lines. Download `typescript-e2e-coverage-<attempt>` for the full file-by-file `index.html` report and the PR's `diff.html`.
 
 Run the same coverage tools locally from the repository root:
 
@@ -125,6 +125,7 @@ Run the same coverage tools locally from the repository root:
 npx nyc --nycrc-path tests/e2e/nyc.config.json --silent -- true
 SPEECHIFY_E2E_COVERAGE=1 npm run e2e
 npx nyc report --nycrc-path tests/e2e/nyc.config.json
+npx nyc check-coverage --nycrc-path tests/e2e/nyc.config.json --statements 95 --branches 95 --functions 95 --lines 95
 ```
 
 Open `coverage/e2e/index.html`. The browser report measures the TypeScript run by the browser scenarios. The [coverage gate](#the-coverage-gate) provides separate Cargo and Vitest reports.

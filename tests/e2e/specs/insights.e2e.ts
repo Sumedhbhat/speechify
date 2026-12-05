@@ -1,5 +1,5 @@
 import { expect, test } from "../support/test.ts";
-import { openPage } from "../support/ui.ts";
+import { entry, openPage } from "../support/ui.ts";
 
 test.describe("Insights", () => {
   test.use({
@@ -58,4 +58,11 @@ test("Insights calculates agreement from a review saved in the library", async (
   await openPage(page, "Insights");
   await expect(page.getByText("75%", { exact: true })).toBeVisible();
   await expect(page.getByText(/from 1 reviewed dictation/)).toBeVisible();
+  await openPage(page, "Home");
+  const row = entry(page, "get hub");
+  await row.getByRole("button", { name: "Show details" }).click();
+  await expect(row.getByText("Teacher's version", { exact: true })).toBeVisible();
+  await expect(
+    row.getByText("I pushed the fix to GitHub. Can you review it?", { exact: true }),
+  ).toBeVisible();
 });

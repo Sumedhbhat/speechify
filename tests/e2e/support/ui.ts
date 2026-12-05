@@ -4,7 +4,7 @@ import type {
   Dictation,
   Progress,
   Settings,
-  TeacherReport,
+  TeacherFinished,
 } from "../../../packages/ui/src/shared/api.ts";
 import { expect } from "./test.ts";
 
@@ -14,13 +14,15 @@ interface DesktopEvents {
   "rewrite-progress": Progress;
   "history-changed": null;
   "bar-hover": boolean;
-  "teacher-finished": { report: TeacherReport | null; error: string };
+  "teacher-finished": TeacherFinished;
+  level: number;
 }
 
-interface TestDictation {
+interface TestDictation extends Partial<
+  Pick<Dictation, "command" | "rewritten" | "rewrite_model" | "trace" | "rewrite_ms">
+> {
   text: string;
   minutes_ago?: number;
-  rewrite_ms?: number;
 }
 
 declare global {
