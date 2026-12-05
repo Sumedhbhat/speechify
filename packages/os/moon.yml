@@ -15,6 +15,9 @@ project:
         device_query: {}
         active-win-pos-rs: {}
       target:
+        'cfg(target_os = "linux")':
+          dev-dependencies:
+            x11rb: { features: ["xtest", "xfixes"] }
         "cfg(windows)":
           dependencies:
             uiautomation: {}
@@ -38,3 +41,23 @@ tasks:
       - "**/*"
       - "group://rust"
       - "group://workspace"
+  coverage:
+    command: "cargo"
+    args:
+      - "llvm-cov"
+      - "--package=speechify-os"
+      - "--locked"
+      - '--ignore-filename-regex=/(core|application|bench|perf|desktop)/src/|/rustlib/|/os/src/capture/device\.rs$'
+      - "--html"
+      - "--output-dir=coverage/os"
+      - "--show-missing-lines"
+      - "--fail-uncovered-lines=0"
+    inputs:
+      - "**/*"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://rust"
+      - "group://workspace"
+    options:
+      cache: false
+      mutex: "coverage"
+      shell: false

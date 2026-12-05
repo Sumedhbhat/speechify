@@ -9,6 +9,10 @@ project:
       package:
         name: speechify
         description: "Local, open-source voice dictation"
+      lib:
+        name: speechify_desktop
+      test:
+        - { name: "app", harness: false }
       build-dependencies:
         tauri-build: { features: [] }
       dependencies:
@@ -19,6 +23,12 @@ project:
         serde: { features: ["derive"] }
         serde_json: {}
         chrono: { features: ["clock"] }
+      target:
+        'cfg(target_os = "linux")':
+          dev-dependencies:
+            x11rb: { features: ["xtest", "xfixes"] }
+            zbus: {}
+            arboard: {}
 
 tasks:
   lint:
@@ -53,3 +63,25 @@ tasks:
       - "group://native"
     options:
       cache: false
+  coverage:
+    command: "cargo"
+    args:
+      - "llvm-cov"
+      - "--package=speechify"
+      - "--locked"
+      - '--ignore-filename-regex=/(core|application|os|bench|perf)/src/|/rustlib/'
+      - "--html"
+      - "--output-dir=coverage/desktop"
+      - "--show-missing-lines"
+      - "--fail-uncovered-lines=53"
+    deps: ["ui:build"]
+    inputs:
+      - "**/*"
+      - "project://^?filter=**/*&filter=!**/*.md"
+      - "group://rust"
+      - "group://workspace"
+      - "group://native"
+    options:
+      cache: false
+      mutex: "coverage"
+      shell: false

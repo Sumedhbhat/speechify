@@ -176,8 +176,11 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
 
     let keys = shared.clone();
     std::thread::spawn(move || {
-        let mut keyboard = crate::diagnostics::trace_duration("keyboard.reader.open", Keyboard::new);
+        let keyboard = crate::diagnostics::trace_duration("keyboard.reader.open", Keyboard::new);
         keys.keyboard_available.store(keyboard.available(), Ordering::Relaxed);
+        #[cfg(target_os = "macos")]
+        let mut keyboard = keyboard;
+        #[cfg(target_os = "macos")]
         let mut access_checked = Instant::now();
         let mut previous = Vec::new();
         let mut revision = 0;
@@ -187,6 +190,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
             if keys.quitting.load(Ordering::Relaxed) {
                 return;
             }
+            #[cfg(target_os = "macos")]
             if access_checked.elapsed() >= Duration::from_secs(1) {
                 let available = keyboard.refresh_access();
                 let previous_access = keys.keyboard_available.swap(available, Ordering::Relaxed);

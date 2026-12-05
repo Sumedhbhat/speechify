@@ -8,13 +8,18 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+#[cfg(target_os = "macos")]
 use tauri::menu::MenuItem;
-use tauri::{AppHandle, Wry};
+use tauri::AppHandle;
+#[cfg(target_os = "macos")]
+use tauri::Wry;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub const SUPPORTED: bool = cfg!(target_os = "macos");
 
+#[cfg(target_os = "macos")]
 const FIRST_CHECK: Duration = Duration::from_secs(60);
+#[cfg(target_os = "macos")]
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// The plugin sets none, and a stalled connection would otherwise leave a
 /// check or a download (and `INSTALLING`) stuck until restart. It covers a
@@ -55,10 +60,8 @@ async fn replace_and_restart(app: &AppHandle) -> Result<(), String> {
     app.restart()
 }
 
+#[cfg(target_os = "macos")]
 pub fn watch(app: &AppHandle, item: MenuItem<Wry>) {
-    if !SUPPORTED {
-        return;
-    }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(FIRST_CHECK);

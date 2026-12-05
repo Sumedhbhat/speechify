@@ -34,7 +34,7 @@ const table = (header, entries) =>
   `[${header}]\n${Object.entries(entries).map(([k, v]) => `${key(k)} = ${value(v)}\n`).join("")}`;
 
 function manifest(project) {
-  const { package: packageMetadata, "dev-features": devFeatures = {}, target = {}, bin = [], ...rest } = cargoMetadata(project);
+  const { package: packageMetadata, "dev-features": devFeatures = {}, target = {}, bin = [], test = [], ...rest } = cargoMetadata(project);
   const external = (deps = {}) =>
     Object.fromEntries(
       Object.entries(deps).map(([name, dep]) => {
@@ -85,6 +85,7 @@ function manifest(project) {
     }
   }
   for (const entry of bin) parts.push(table("bin", entry).replace("[bin]", "[[bin]]"));
+  for (const entry of test) parts.push(table("test", entry).replace("[test]", "[[test]]"));
   return `# Generated from moon.yml by \`npm run sync:cargo\`. Edit moon.yml instead.\n\n${parts.join("\n")}`;
 }
 
