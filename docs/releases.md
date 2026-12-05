@@ -92,7 +92,7 @@ The policy is in `.github/dependabot.yml`.
 - **Everything else** waits 14 days after a version is released (`cooldown.default-days: 14` for all semver levels), and Dependabot groups minor and patch updates into one pull request per ecosystem. It checks npm daily and GitHub Actions weekly.
 - **Auto-merge** is done by `.github/workflows/dependabot-security.yml`. It looks up whether a Dependabot pull request fixes a security advisory. Patch and minor security fixes get auto-merge with squash once required checks pass. Major security fixes get the `security-major` label and need a same-day review by a person.
 - **The secret.** Looking up advisories needs a token the default `GITHUB_TOKEN` does not have. Create a token that can read Dependabot alerts and store it as the repository secret `DEPENDABOT_ALERTS_TOKEN`. Without it the workflow warns and nothing is auto-merged.
-- **Overrides.** An npm override or a Cargo `[patch]` must have an entry in `.github/dependency-overrides.yml` in the same commit, and is removed, with its entry, once upstream no longer needs it. The file lists no overrides today.
+- **Overrides.** Add one only when nothing else fixes an advisory. Give the advisory, first fixed version, and parent dependency in its pull request. Dependabot leaves overrides in place. The central dependency process handles their removal.
 - **Pins.** Manifests use exact versions, and the workflows pin actions by commit hash. Dependabot handles npm and GitHub Actions updates. Apply Cargo security fixes and version bumps directly in the workspace, following the same timing rules. Hosted Cargo Dependabot requires member manifests in Git, and Moon generates ours on disk ([Cargo manifests](architecture.md#cargo-manifests)).
 
 ## Branch rules
