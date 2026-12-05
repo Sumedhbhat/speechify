@@ -208,15 +208,25 @@ def judge(section, now_platform, before_platform, metric):
     return change(value, old[2], kind, floor, apart, spread(rounds_now, rounds_before, kind))
 
 
-def spread(now, before, kind):
+def width(values, kind):
     if kind not in ("time", "rate"):
-        return 0
-    widths = []
-    for values in (now, before):
-        fastest = sorted(values or [], reverse=kind == "rate")[:FASTEST]
-        if len(fastest) > 1 and min(fastest) > 0:
-            widths.append(max(fastest) / min(fastest) - 1)
-    return max(widths, default=0)
+        return None
+    fastest = sorted(values or [], reverse=kind == "rate")[:FASTEST]
+    if len(fastest) < 2 or min(fastest) <= 0:
+        return None
+    return max(fastest) / min(fastest) - 1
+
+
+def spread(now, before, kind):
+    return max((w for w in (width(now, kind), width(before, kind)) if w is not None), default=0)
+
+
+def with_spread(text, platform, metric, kind):
+    w = width((platform or {}).get("round_values", {}).get(metric), kind)
+    if w is None:
+        return text
+    shown = "<1%" if 0 < w < 0.005 else f"{w * 100:.0f}%"
+    return f"{text}, spread {shown}"
 
 
 def confirmed(section, now_platform, before_platform, metric):
@@ -254,17 +264,19 @@ def metric_table(section, current, baseline, flags, ref="main"):
                 cells.append("—")
                 continue
             _, _, value, show, kind, floor, *basis = now
+            shown = with_spread(show(value), current[key], metric, kind)
             if old and list(old[6:]) != basis:
-                cells.append(f"{show(value)} ({ref}: {old[3](old[2])})")
+                cells.append(f"{shown} ({ref}: {with_spread(old[3](old[2]), baseline.get(key), metric, kind)})")
                 continue
             text, flag = confirmed(section, current[key], baseline.get(key), metric)
             if flag == "worse":
                 flags.append(f"{name} on {label}")
             if old and baseline.get(key) is not current[key]:
                 change_text = f", {text.strip()[1:-1]}" if text else ""
-                cells.append(f"{show(value)} ({ref}: {old[3](old[2])}{change_text})")
+                before = with_spread(old[3](old[2]), baseline.get(key), metric, kind)
+                cells.append(f"{shown} ({ref}: {before}{change_text})")
             else:
-                cells.append(show(value) + text)
+                cells.append(shown + text)
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
 
