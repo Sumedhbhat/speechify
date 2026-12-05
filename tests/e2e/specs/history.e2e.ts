@@ -1,7 +1,7 @@
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { deferred, expect, test } from "../support/test.ts";
-import { addTestDictations, emitDesktopEvent, entry } from "../support/ui.ts";
+import { addTestDictations, deliverDesktopReply, emitDesktopEvent, entry } from "../support/ui.ts";
 
 test.describe("History", () => {
   test("shows the seeded dictations with their apps and flags", async ({ page }) => {
@@ -177,33 +177,43 @@ test.describe("History", () => {
       audio,
     );
 
-    const playback = { started: 0, paused: 0 };
+    const playback = { durations: [] as number[], paused: 0 };
     await page.exposeFunction(
       "observePlayback",
-      (event: "started" | "paused") => playback[event]++,
+      (event: "started" | "paused", duration?: number) => {
+        if (event === "started") playback.durations.push(duration!);
+        else playback.paused += 1;
+      },
     );
     await page.evaluate(() => {
-      const OriginalAudio = window.Audio;
-      const observe = (window as Window & { observePlayback?: (event: string) => void })
-        .observePlayback;
-      window.Audio = class extends OriginalAudio {
-        constructor(url?: string) {
-          super(url);
-          this.addEventListener("playing", () => observe?.("started"));
-          this.addEventListener("pause", () => observe?.("paused"));
+      const observe = (
+        window as Window & {
+          observePlayback?: (event: "started" | "paused", duration?: number) => Promise<void>;
         }
+      ).observePlayback!;
+      const playing = new WeakSet<HTMLMediaElement>();
+      // Chromium decodes the real recording without opening the CI runner's audio output.
+      HTMLMediaElement.prototype.play = async function () {
+        const response = await fetch(this.currentSrc || this.src);
+        const context = new OfflineAudioContext(1, 1, 16_000);
+        const recording = await context.decodeAudioData(await response.arrayBuffer());
+        playing.add(this);
+        await observe("started", recording.duration);
+      };
+      HTMLMediaElement.prototype.pause = function () {
+        if (playing.delete(this)) void observe("paused");
       };
     });
 
     const play = entry(page, "get hub").getByRole("button", { name: "Play recording" });
     await play.click();
-    await expect.poll(() => playback.started).toBe(1);
+    await expect.poll(() => playback.durations).toEqual([11]);
     await play.click();
-    await expect.poll(() => playback).toEqual({ started: 2, paused: 1 });
+    await expect.poll(() => playback).toEqual({ durations: [11, 11], paused: 1 });
 
     await writeFile(audio, "an unreadable recording");
     await play.click();
-    await expect(page.getByRole("alert")).toContainText(/source|format/i);
+    await expect(page.getByRole("alert")).toContainText(/decode audio data/i);
     await rm(audio);
     await play.click();
     await expect(page.getByText("This recording is no longer available.")).toBeVisible();
@@ -258,6 +268,52 @@ testDelayedEdit(
     delayedEdit.finish();
     await expect(entry(page, "The first dictation has been corrected.")).toBeVisible();
     await expect(editor).toHaveValue("A different, still open draft.");
+  },
+);
+
+const lateCorrection = test.extend<{
+  correction: { pending: ReturnType<typeof deferred<{ value: [] }>>; submitted: boolean };
+}>({
+  correction: async ({}, use) => use({ pending: deferred(), submitted: false }),
+  mockCommand: async ({ correction }, use) => {
+    await use({
+      reply(command) {
+        if (command !== "edit_dictation") return;
+        correction.submitted = true;
+        return correction.pending.promise;
+      },
+    });
+  },
+});
+
+lateCorrection(
+  "History can delete a dictation with a save in flight and show new arrivals",
+  async ({ page, correction }) => {
+    const row = entry(page, "get hub");
+    await row.getByRole("button", { name: "Edit" }).click();
+    const editor = page.getByRole("textbox", { name: "Corrected text" });
+    await editor.fill("A correction being saved.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => correction.submitted).toBe(true);
+
+    const arrival = "A dictation arrived while editing.";
+    await addTestDictations(page, [{ text: arrival }]);
+    await expect(entry(page, arrival)).toHaveCount(0);
+    await page
+      .getByRole("listitem")
+      .filter({ has: editor })
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+    await expect(entry(page, arrival)).toBeVisible();
+    await expect(editor).toHaveCount(0);
+    await deliverDesktopReply(page, "edit_dictation", () =>
+      correction.pending.resolve({ value: [] }),
+    );
+    await expect(page.getByRole("alert")).toHaveCount(0);
+
+    await page.reload();
+    await expect(entry(page, arrival)).toBeVisible();
+    await expect(row).toHaveCount(0);
   },
 );
 

@@ -27,6 +27,7 @@ interface TestDictation extends Partial<
 
 declare global {
   interface Window {
+    speechifyTestReplyCount(command: string, text?: string): number;
     emitSpeechifyTestEvent(name: string, payload: unknown): Promise<void>;
     invokeSpeechifyTest(command: "get_settings"): Promise<{ value: Settings } | { error: string }>;
     invokeSpeechifyTest(
@@ -42,6 +43,22 @@ declare global {
       args: { search: string; limit: number; offset: number },
     ): Promise<{ value: Dictation[] } | { error: string }>;
   }
+}
+
+export async function deliverDesktopReply(
+  page: Page,
+  command: string,
+  release: () => void,
+  text?: string,
+): Promise<void> {
+  const count = () =>
+    page.evaluate(({ command, text }) => window.speechifyTestReplyCount(command, text), {
+      command,
+      text,
+    });
+  const before = await count();
+  release();
+  await expect.poll(count).toBeGreaterThan(before);
 }
 
 export async function addTestDictations(page: Page, entries: TestDictation[]): Promise<void> {

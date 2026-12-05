@@ -84,10 +84,10 @@ testDownload.describe("Models", () => {
 });
 
 const testModelSetup = test.extend<{
-  modelServer: { reachable: boolean; pulled: boolean };
+  modelServer: { reachable: boolean; pulled: boolean; pullRequests: unknown[] };
   speechModel: { inUse: boolean };
 }>({
-  modelServer: async ({}, use) => use({ reachable: true, pulled: false }),
+  modelServer: async ({}, use) => use({ reachable: true, pulled: false, pullRequests: [] }),
   speechModel: async ({}, use) => use({ inUse: true }),
   mockCommand: async ({ modelServer, speechModel }, use) => {
     let installed = true;
@@ -139,7 +139,7 @@ const testModelSetup = test.extend<{
               },
             };
           case "pull_rewrite_model":
-            expect(args.model).toBe("example-cleanup");
+            modelServer.pullRequests.push(args.model);
             return { value: null };
         }
       },
@@ -186,6 +186,7 @@ testModelSetup.describe("Model setup", () => {
       await expect(download).toBeEnabled();
       await model.fill("example-cleanup");
       await download.click();
+      await expect.poll(() => modelServer.pullRequests).toEqual(["example-cleanup"]);
       await expect(page.getByText("Starting", { exact: true })).toBeVisible();
       await emitDesktopEvent(page, "rewrite-progress", {
         id: "example-cleanup",
@@ -208,6 +209,9 @@ testModelSetup.describe("Model setup", () => {
       await expect(page.getByRole("progressbar")).toHaveCount(0);
       await expect(download).toBeEnabled();
       await download.click();
+      await expect
+        .poll(() => modelServer.pullRequests)
+        .toEqual(["example-cleanup", "example-cleanup"]);
       await expect(page.getByRole("progressbar")).toBeVisible();
       modelServer.pulled = true;
       await emitDesktopEvent(page, "rewrite-progress", {

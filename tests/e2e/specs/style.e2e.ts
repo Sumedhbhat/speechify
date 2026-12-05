@@ -1,5 +1,5 @@
 import { deferred, expect, test } from "../support/test.ts";
-import { openPage, waitForSavedSettings } from "../support/ui.ts";
+import { deliverDesktopReply, openPage, waitForSavedSettings } from "../support/ui.ts";
 
 test.describe("Style", () => {
   test("remembers the message tone, number format and clean-up level", async ({ page }) => {
@@ -96,8 +96,19 @@ delayedPreview(
       .toEqual(["a slow successful preview", "a slow failed preview"]);
     await says.fill("open the jason file");
     await expect(output).toHaveText("Open the JSON file.");
-    oldPreviews.success.resolve({ value: "Old result" });
-    oldPreviews.failure.resolve({ error: "Old connection error" });
+    await deliverDesktopReply(
+      page,
+      "try_format",
+      () => oldPreviews.success.resolve({ value: "Old result" }),
+      "a slow successful preview",
+    );
+    await expect(output).toHaveText("Open the JSON file.");
+    await deliverDesktopReply(
+      page,
+      "try_format",
+      () => oldPreviews.failure.resolve({ error: "Old connection error" }),
+      "a slow failed preview",
+    );
     await expect(output).toHaveText("Open the JSON file.");
   },
 );

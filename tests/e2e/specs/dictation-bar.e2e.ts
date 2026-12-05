@@ -1,11 +1,16 @@
 import { deferred, expect, test } from "../support/test.ts";
-import { emitDesktopEvent } from "../support/ui.ts";
+import { deliverDesktopReply, emitDesktopEvent } from "../support/ui.ts";
 
 const testBar = test.extend<{
-  barRequests: { actions: unknown[]; hitRegions: unknown[]; failNextHit: boolean };
+  barRequests: {
+    actions: unknown[];
+    hitRegions: unknown[];
+    rejectNextHit?: ReturnType<typeof deferred<{ error: string }>>;
+    rejectedIndex?: number;
+  };
 }>({
   entryPoint: "/bar.html",
-  barRequests: async ({}, use) => use({ actions: [], hitRegions: [], failNextHit: false }),
+  barRequests: async ({}, use) => use({ actions: [], hitRegions: [] }),
   mockCommand: async ({ barRequests }, use) => {
     await use({
       reply(command, args) {
@@ -15,9 +20,11 @@ const testBar = test.extend<{
         }
         if (command === "bar_hit") {
           barRequests.hitRegions.push(args.rects);
-          if (barRequests.failNextHit) {
-            barRequests.failNextHit = false;
-            return { error: "Could not register the bar's click targets." };
+          if (barRequests.rejectNextHit) {
+            const reply = barRequests.rejectNextHit.promise;
+            barRequests.rejectedIndex = barRequests.hitRegions.length - 1;
+            delete barRequests.rejectNextHit;
+            return reply;
           }
           return { value: null };
         }
@@ -114,16 +121,18 @@ testBar.describe("Dictation bar", () => {
     await expect(page.getByText("Listening for a command", { exact: true })).toBeAttached();
     await expect(page.getByRole("button", { name: "Finish dictation" })).toHaveCount(0);
 
-    const bars = page.locator(".wave-bar");
+    const bar = page.locator(".wave-bar").first();
+    const height = () => bar.evaluate((element) => element.getBoundingClientRect().height);
     await page.clock.runFor(20);
-    const idleHeight = (await bars.first().boundingBox())!.height;
+    const idleHeight = await height();
     await emitDesktopEvent(page, "level", 1);
     await page.clock.runFor(32);
-    const heights = await bars.evaluateAll((elements) =>
-      elements.map((element) => element.getBoundingClientRect().height),
-    );
-    expect(heights[0]).toBeGreaterThan(idleHeight);
-    expect(heights[0]).toBeCloseTo(heights.at(-1)!, 2);
+    const speakingHeight = await height();
+    expect(speakingHeight).toBeGreaterThan(idleHeight);
+    await page.clock.runFor(120);
+    await emitDesktopEvent(page, "level", 1);
+    await page.clock.runFor(32);
+    expect(await height()).toBeCloseTo(speakingHeight, 2);
 
     await emitDesktopEvent(page, "bar", { state: "done", words: 1 });
     await expect(page.getByText("1 word", { exact: true }).first()).toBeVisible();
@@ -135,18 +144,22 @@ testBar.describe("Dictation bar", () => {
     "retries registering the same click targets after a desktop error",
     async ({ page, barRequests }) => {
       await expect.poll(() => barRequests.hitRegions.length).toBeGreaterThan(0);
-      barRequests.failNextHit = true;
+      const failed = deferred<{ error: string }>();
+      barRequests.rejectNextHit = failed;
       await page.setViewportSize({ width: 1000, height: 600 });
-      await expect.poll(() => barRequests.failNextHit).toBe(false);
-      const failed = barRequests.hitRegions.at(-1);
-      await expect
-        .poll(async () => {
-          await page.evaluate(() => window.dispatchEvent(new Event("resize")));
-          return barRequests.hitRegions.filter(
-            (rects) => JSON.stringify(rects) === JSON.stringify(failed),
-          ).length;
-        })
-        .toBeGreaterThanOrEqual(2);
+      await expect.poll(() => barRequests.rejectedIndex).toBeDefined();
+      const rejectedIndex = barRequests.rejectedIndex!;
+      const bounds = await page.getByRole("button", { name: "Click to dictate" }).boundingBox();
+      expect(bounds).not.toBeNull();
+      const { x, y, width, height } = bounds!;
+      const target = [[x, y, width, height].map(Math.round)];
+      expect(barRequests.hitRegions[rejectedIndex]).toEqual(target);
+      await deliverDesktopReply(page, "bar_hit", () =>
+        failed.resolve({ error: "Could not register the bar's click targets." }),
+      );
+      await expect.poll(() => barRequests.hitRegions.slice(rejectedIndex + 1)).toEqual([]);
+      await emitDesktopEvent(page, "bar", { state: "idle" });
+      await expect.poll(() => barRequests.hitRegions.slice(rejectedIndex + 1)).toEqual([target]);
     },
   );
 });
@@ -194,14 +207,22 @@ testClipboard.describe("Dictation recovery", () => {
 });
 
 const delayedCopy = test.extend<{
-  clipboard: { pending: ReturnType<typeof deferred<void>>; text: string | undefined };
+  clipboard: {
+    pending: ReturnType<typeof deferred<void>>;
+    text: string | undefined;
+    actions: unknown[];
+  };
 }>({
   entryPoint: "/bar.html",
-  clipboard: async ({}, use) => use({ pending: deferred<void>(), text: undefined }),
+  clipboard: async ({}, use) => use({ pending: deferred<void>(), text: undefined, actions: [] }),
   mockCommand: async ({ clipboard }, use) => {
     await use({
       async reply(command, args) {
-        if (command === "bar_hit" || command === "bar_action") return { value: null };
+        if (command === "bar_hit") return { value: null };
+        if (command === "bar_action") {
+          clipboard.actions.push(args.action);
+          return { value: null };
+        }
         if (command !== "copy_text") return;
         clipboard.text = String(args.text);
         await clipboard.pending.promise;
@@ -221,9 +242,10 @@ delayedCopy(
     await card.getByRole("button", { name: "Copy" }).click();
     await expect.poll(() => clipboard.text).toBe("First transcript");
     await emitDesktopEvent(page, "bar", { state: "card", text: "Newer transcript", message: "" });
-    clipboard.pending.resolve();
+    await deliverDesktopReply(page, "copy_text", clipboard.pending.resolve, "First transcript");
     await page.clock.runFor(1_100);
     await expect(card.getByText("Newer transcript", { exact: true })).toBeVisible();
     await expect(card.getByRole("button", { name: "Copy", exact: true })).toBeEnabled();
+    expect(clipboard.actions).toEqual([]);
   },
 );

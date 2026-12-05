@@ -180,7 +180,15 @@ test("Preferences remain saved if the window cannot apply a theme change", async
       },
     });
   });
-  await theme.selectOption("dark");
+  await Promise.all([
+    page.waitForEvent(
+      "console",
+      (message) =>
+        message.type() === "error" &&
+        message.text().includes("The window could not apply its appearance."),
+    ),
+    theme.selectOption("dark"),
+  ]);
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(theme).toHaveValue("dark");
   await waitForSavedSettings(page, { theme: "dark" });
@@ -190,11 +198,11 @@ test("Preferences remain saved if the window cannot apply a theme change", async
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 
-const testDesktopMaintenance = test.extend({
-  mockCommand: async ({}, use) => {
+const testDesktopMaintenance = test.extend<{ installAttempt: { count: number } }>({
+  installAttempt: async ({}, use) => use({ count: 0 }),
+  mockCommand: async ({ installAttempt }, use) => {
     let exports = 0;
     let checks = 0;
-    let installs = 0;
     await use({
       reply(command) {
         switch (command) {
@@ -209,7 +217,9 @@ const testDesktopMaintenance = test.extend({
             if (checks === 1) return { error: "Update server unavailable." };
             return { value: checks === 2 ? null : { version: "0.2.0", notes: "A new release" } };
           case "install_update":
-            return ++installs === 1 ? { error: "The update did not download." } : { value: null };
+            return ++installAttempt.count === 1
+              ? { error: "The update did not download." }
+              : { value: null };
         }
       },
     });
@@ -229,20 +239,24 @@ testDesktopMaintenance.describe("Desktop maintenance", () => {
     },
   );
 
-  testDesktopMaintenance("recovers from failed update checks and installs", async ({ page }) => {
-    await openPage(page, "Settings");
-    await expect(page.getByText("Update server unavailable.")).toBeVisible();
-    await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByText("Speechify is up to date.")).toBeVisible();
-    await page.getByRole("button", { name: "Check again" }).click();
-    await expect(page.getByText("Speechify 0.2.0 is available.")).toBeVisible();
-    await page.getByRole("button", { name: "Install and restart" }).click();
-    await expect(page.getByText("The update did not download.")).toBeVisible();
-    await page.getByRole("button", { name: "Try again" }).click();
-    await expect(
-      page.getByText("Installing the update. Speechify will restart by itself."),
-    ).toBeVisible();
-  });
+  testDesktopMaintenance(
+    "recovers from failed update checks and installs",
+    async ({ page, installAttempt }) => {
+      await openPage(page, "Settings");
+      await expect(page.getByText("Update server unavailable.")).toBeVisible();
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(page.getByText("Speechify is up to date.")).toBeVisible();
+      await page.getByRole("button", { name: "Check again" }).click();
+      await expect(page.getByText("Speechify 0.2.0 is available.")).toBeVisible();
+      await page.getByRole("button", { name: "Install and restart" }).click();
+      await expect(page.getByText("The update did not download.")).toBeVisible();
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect.poll(() => installAttempt.count).toBe(2);
+      await expect(
+        page.getByText("Installing the update. Speechify will restart by itself."),
+      ).toBeVisible();
+    },
+  );
 });
 
 test.describe("Settings save errors", () => {

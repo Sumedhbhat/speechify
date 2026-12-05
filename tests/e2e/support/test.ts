@@ -68,8 +68,15 @@ export const test = base.extend<{
           "invokeSpeechifyTest",
           async (command: string, args: Record<string, unknown> = {}) => {
             if (!acceptingCommands) throw new Error("The test library is closed.");
-            const override = mockCommand.reply(command, args);
-            const mocked = override instanceof Promise ? await override : override;
+            let mocked: Reply | undefined;
+            try {
+              mocked = await mockCommand.reply(command, args);
+            } catch (error) {
+              failures.push(
+                `${command}: ${error instanceof Error ? error.message : String(error)}`,
+              );
+              throw error;
+            }
             if (mocked) return mocked;
             if (!acceptingCommands) throw new Error("The test library is closed.");
             const reply = pending.then(async () => {

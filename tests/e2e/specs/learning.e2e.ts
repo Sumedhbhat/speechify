@@ -136,19 +136,25 @@ testCompletedReview.describe("Review results", () => {
   );
 });
 
-test.describe("Nightly review", () => {
-  test.use({
-    mockCommand: {
+const testNightlyReview = test.extend<{ reviewRequest: { started: boolean } }>({
+  reviewRequest: async ({}, use) => use({ started: false }),
+  mockCommand: async ({ reviewRequest }, use) => {
+    await use({
       reply(command) {
         if (command === "teacher_status") {
           return { value: { running: false, last_run: null, report: null, waiting: 4 } };
         }
-        if (command === "run_teacher") return { value: null };
+        if (command === "run_teacher") {
+          reviewRequest.started = true;
+          return { value: null };
+        }
       },
-    },
-  });
+    });
+  },
+});
 
-  test("saves the schedule and restores it after reopening", async ({ page }) => {
+testNightlyReview.describe("Nightly review", () => {
+  testNightlyReview("saves the schedule and restores it after reopening", async ({ page }) => {
     await openPage(page, "Learning");
     const enabled = page.getByLabel("Review every night");
     const startTime = page.getByLabel("Start at");
@@ -173,18 +179,22 @@ test.describe("Nightly review", () => {
     await expect(threshold).toHaveValue("3");
   });
 
-  test("shows a failed review and makes Review now available again", async ({ page }) => {
-    await openPage(page, "Learning");
-    await expect(page.getByText("No report yet", { exact: true })).toBeVisible();
-    const review = page.getByRole("button", { name: "Review now" });
-    await review.click();
-    await expect(page.getByRole("button", { name: "Reviewing…" })).toBeDisabled();
-    const error = "The nightly review model could not be loaded.";
-    await emitDesktopEvent(page, "teacher-finished", { report: null, error });
-    await expect(page.getByText(error, { exact: true })).toBeVisible();
-    await expect(review).toBeEnabled();
-    await expect(page.getByText("No report yet", { exact: true })).toBeVisible();
-  });
+  testNightlyReview(
+    "shows a failed review and makes Review now available again",
+    async ({ page, reviewRequest }) => {
+      await openPage(page, "Learning");
+      await expect(page.getByText("No report yet", { exact: true })).toBeVisible();
+      const review = page.getByRole("button", { name: "Review now" });
+      await review.click();
+      await expect.poll(() => reviewRequest.started).toBe(true);
+      await expect(page.getByRole("button", { name: "Reviewing…" })).toBeDisabled();
+      const error = "The nightly review model could not be loaded.";
+      await emitDesktopEvent(page, "teacher-finished", { report: null, error });
+      await expect(page.getByText(error, { exact: true })).toBeVisible();
+      await expect(review).toBeEnabled();
+      await expect(page.getByText("No report yet", { exact: true })).toBeVisible();
+    },
+  );
 });
 
 test.describe("Nightly review startup", () => {

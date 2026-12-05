@@ -295,7 +295,7 @@ export function createHistory({ api, events }: PageDependencies) {
   function stopEdit(item: Dictation): void {
     editing = null;
     session += 1;
-    redrawRow(item);
+    if (rows.has(item.id)) redrawRow(item);
     if (stale) {
       stale = false;
       void loadHistoryWithError(true);
@@ -349,8 +349,9 @@ export function createHistory({ api, events }: PageDependencies) {
   async function remove(item: Dictation): Promise<void> {
     try {
       await api.deleteDictations([item.id]);
-      items = items.filter((other) => other !== item);
+      items = items.filter((other) => other.id !== item.id);
       render();
+      if (editing === item.id) stopEdit(item);
     } catch (error) {
       toast(errorText(error), "error");
     }

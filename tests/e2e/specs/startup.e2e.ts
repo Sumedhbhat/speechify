@@ -1,5 +1,5 @@
-import { expect, test } from "../support/test.ts";
-import { openPage } from "../support/ui.ts";
+import { deferred, expect, test } from "../support/test.ts";
+import { deliverDesktopReply, openPage } from "../support/ui.ts";
 
 const interruptedStartup = test.extend({
   mockCommand: async ({}, use) => {
@@ -61,15 +61,13 @@ const delayedDictionary = test.extend<{
   };
 }>({
   pendingDictionary: async ({}, use) => {
-    let markRequested!: () => void;
-    let fail!: (reply: { error: string }) => void;
-    const requested = new Promise<void>((resolve) => (markRequested = resolve));
-    const reply = new Promise<{ error: string }>((resolve) => (fail = resolve));
+    const requested = deferred<void>();
+    const reply = deferred<{ error: string }>();
     await use({
-      requested,
-      reject: () => fail({ error: "Could not load the dictionary." }),
-      markRequested,
-      reply,
+      requested: requested.promise,
+      reject: () => reply.resolve({ error: "Could not load the dictionary." }),
+      markRequested: requested.resolve,
+      reply: reply.promise,
     });
   },
   mockCommand: async ({ pendingDictionary }, use) => {
@@ -89,8 +87,10 @@ delayedDictionary(
     await openPage(page, "Dictionary");
     await pendingDictionary.requested;
     await openPage(page, "Notes");
-    pendingDictionary.reject();
-    await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Standup");
+    const noteTitle = page.getByRole("textbox", { name: "Title" });
+    await expect(noteTitle).toHaveValue("Standup");
+    await deliverDesktopReply(page, "dictionary", pendingDictionary.reject);
+    await expect(noteTitle).toHaveValue("Standup");
     await expect(page.getByText("This page did not load", { exact: true })).toHaveCount(0);
   },
 );

@@ -31,8 +31,17 @@ export default defineConfig(
               (_, entry: string) => `<script type="module">
                 import { mockIPC } from "@tauri-apps/api/mocks";
                 import { emit } from "@tauri-apps/api/event";
+                const delivered = [];
+                window.speechifyTestReplyCount = (command, text) => delivered.filter(
+                  ([name, input]) => name === command && (text === undefined || text === input),
+                ).length;
+                const delivery = new MessageChannel();
+                delivery.port1.onmessage = ({ data }) => delivered.push(data);
                 mockIPC(async (command, args) => {
                   const reply = await window.invokeSpeechifyTest(command, args);
+                  // The application handles the IPC promise at the microtask checkpoint.
+                  // Post to a separate browser task so tests can wait for that checkpoint.
+                  delivery.port2.postMessage([command, args?.text]);
                   if ("error" in reply) throw reply.error;
                   return reply.value;
                 }, { shouldMockEvents: true });
