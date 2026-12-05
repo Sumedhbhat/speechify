@@ -211,20 +211,19 @@ impl Engines for Models {
         self.load_everyday(settings)?;
         let rewrite = &settings.rewrite;
         let key = format!(
-            "{}|{}|{}|{}",
-            rewrite.url, rewrite.key, rewrite.model, rewrite.timeout_ms
+            "{}|{}|{}|{}|{:?}",
+            rewrite.url,
+            rewrite.key,
+            rewrite.model,
+            rewrite.timeout_ms,
+            rewrite.thinking_tokens()
         );
         if !rewrite.enabled {
             self.chat = None;
         } else if self.chat.as_ref().is_none_or(|(built, _)| *built != key) {
-            self.chat = Some((
-                key,
-                chat(
-                    settings,
-                    &rewrite.model,
-                    Duration::from_millis(rewrite.timeout_ms.max(500)),
-                ),
-            ));
+            let timeout = Duration::from_millis(rewrite.timeout_ms.max(500));
+            let model = chat(settings, &rewrite.model, timeout).0;
+            self.chat = Some((key, DiagnosedChat(model.thinking(rewrite.thinking_tokens()))));
         }
         let recognizer = self
             .everyday
