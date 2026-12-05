@@ -142,7 +142,7 @@ pub fn review(
             report.skipped += 1;
             continue;
         };
-        let trimmed = crate::asr::isolate(recognizer, &samples)?;
+        let trimmed = crate::pipeline::teacher::isolate_speech(recognizer, &samples)?;
         if trimmed.samples.is_empty() {
             store.skip_review(dictation.id, clock)?;
             report.skipped += 1;

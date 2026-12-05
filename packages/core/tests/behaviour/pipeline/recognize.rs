@@ -2,7 +2,7 @@ use crate::asr::Talker;
 use speechify_core::asr::{Fixed, Shared};
 use speechify_core::asr::{Hint, Recognizer};
 use speechify_core::audio::tone;
-use speechify_core::live::*;
+use speechify_core::pipeline::recognize::*;
 use speechify_core::trace::Stage;
 use speechify_core::Result;
 use std::ops::Range;

@@ -1,8 +1,8 @@
 use super::blocks::join_blocks;
 use crate::format;
 use crate::job::Job;
-use crate::live::Live;
 use crate::pipeline::compose::{conclude, services, Composed, Destination, Piece};
+use crate::pipeline::recognize::Live;
 use crate::pipeline::record::{self, StepRun};
 use crate::pipeline::text::steps::press_enter::PRESS_ENTER;
 use crate::pipeline::text::{clean_part, dictation_steps, Cleaned, Part, Where};

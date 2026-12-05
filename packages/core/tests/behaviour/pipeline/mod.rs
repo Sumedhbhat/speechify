@@ -1,9 +1,11 @@
+mod recognize;
+
 use speechify_core::asr::Fixed;
 use speechify_core::asr::Hint;
 use speechify_core::audio::tone;
 use speechify_core::context::{Category, Target};
-use speechify_core::live::Live;
 use speechify_core::llm::Scripted;
+use speechify_core::pipeline::recognize::Live;
 use speechify_core::pipeline::*;
 use speechify_core::settings::{Cleanup, Settings, Style};
 use speechify_core::store::{Clock, Dictation, Store};
