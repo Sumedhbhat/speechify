@@ -3,8 +3,26 @@ import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
+import type { Status } from "../../../packages/ui/src/shared/api.ts";
 
 export { expect };
+
+export function desktopStatus(changes: Partial<Status>): Status {
+  return {
+    version: "0.1.0",
+    platform: "linux",
+    wayland: false,
+    shortcuts: true,
+    updates: false,
+    speech_ready: true,
+    speech_device: "CPU",
+    speech_error: "",
+    rewrite_reachable: false,
+    rewrite_models: [],
+    microphones: [],
+    ...changes,
+  };
+}
 
 const execute = promisify(execFile);
 const root = resolve(import.meta.dirname, "../../..");

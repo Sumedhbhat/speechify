@@ -5,6 +5,8 @@ import { expect } from "./test.ts";
 interface DesktopEvents {
   bar: Bar;
   "model-progress": Progress;
+  "rewrite-progress": Progress;
+  "history-changed": null;
   "teacher-finished": { report: TeacherReport | null; error: string };
 }
 

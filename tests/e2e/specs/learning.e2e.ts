@@ -1,3 +1,4 @@
+import type { TeacherReport } from "../../../packages/ui/src/shared/api.ts";
 import { expect, test } from "../support/test.ts";
 import { emitDesktopEvent, entry, openPage, tryFormat, word } from "../support/ui.ts";
 
@@ -38,6 +39,62 @@ test.describe("Learning", () => {
       await expect(page.locator(".try-output")).toHaveText("Send it to GitHub.");
     });
   });
+});
+
+const completedReport = {
+  reviewed: 4,
+  skipped: 0,
+  average_wer: 0.25,
+  learned: [{ from: "post gress", to: "Postgres" }],
+  pending: 0,
+  examples: 2,
+} satisfies TeacherReport;
+
+const testCompletedReview = test.extend({
+  mockCommand: async ({}, use) => {
+    let finished = false;
+    let exported = false;
+    await use({
+      reply(command) {
+        switch (command) {
+          case "teacher_status":
+            return {
+              value: finished
+                ? { running: false, last_run: 1_764_860_400, report: completedReport, waiting: 0 }
+                : { running: false, last_run: null, report: null, waiting: 4 },
+            };
+          case "run_teacher":
+            finished = true;
+            return { value: null };
+          case "export_training":
+            if (exported) return { value: "/Downloads/speechify-training.jsonl" };
+            exported = true;
+            return { error: "Could not export training data." };
+        }
+      },
+    });
+  },
+});
+
+testCompletedReview.describe("Review results", () => {
+  testCompletedReview(
+    "shows learned corrections when a review finishes and confirms the training export",
+    async ({ page }) => {
+      await openPage(page, "Learning");
+      await expect(page.getByText("4 dictations waiting.", { exact: false })).toBeVisible();
+      await page.getByRole("button", { name: "Review now" }).click();
+      await expect(page.getByRole("button", { name: "Reviewing…" })).toBeDisabled();
+      await emitDesktopEvent(page, "teacher-finished", { error: "", report: completedReport });
+      await expect(page.getByText("Review finished: 4 dictations checked")).toBeVisible();
+      await expect(page.getByText("75%", { exact: true })).toBeVisible();
+      await expect(page.getByText("post gress → Postgres")).toBeVisible();
+      const exportButton = page.getByRole("button", { name: "Export training data" });
+      await exportButton.click();
+      await expect(page.getByRole("alert")).toHaveText("Could not export training data.");
+      await exportButton.click();
+      await expect(page.getByText("/Downloads/speechify-training.jsonl")).toBeVisible();
+    },
+  );
 });
 
 test.describe("Nightly review", () => {

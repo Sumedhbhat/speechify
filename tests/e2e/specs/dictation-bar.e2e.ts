@@ -62,3 +62,45 @@ test.describe("Dictation bar", () => {
     await start.click();
   });
 });
+
+const testClipboard = test.extend({
+  entryPoint: "/bar.html",
+  mockCommand: async ({}, use) => {
+    let failed = false;
+    await use({
+      reply(command, args) {
+        if (command === "bar_hit" || command === "bar_action") return { value: null };
+        if (command !== "copy_text") return;
+        expect(args.text).toBe("Copy this exact transcript.");
+        if (!failed) {
+          failed = true;
+          return { error: "The clipboard was busy." };
+        }
+        return { value: null };
+      },
+    });
+  },
+});
+
+testClipboard.describe("Dictation recovery", () => {
+  testClipboard(
+    "keeps fallback text when copying fails and closes the card after a retry",
+    async ({ page }) => {
+      await expect(page.getByRole("button", { name: "Click to dictate" })).toBeVisible();
+      await emitDesktopEvent(page, "bar", {
+        state: "card",
+        text: "Copy this exact transcript.",
+        message: "Speechify could not paste into the focused app.",
+      });
+      const card = page.getByRole("dialog", { name: "Dictated text" });
+      const copy = card.getByRole("button", { name: "Copy", exact: true });
+      await expect(card.getByText("Speechify could not paste into the focused app.")).toBeVisible();
+      await copy.click();
+      await expect(card.getByText("The clipboard was busy.")).toBeVisible();
+      await expect(card.getByText("Copy this exact transcript.")).toBeVisible();
+      await copy.click();
+      await expect(card.getByRole("button", { name: "Copied" })).toBeVisible();
+      await expect(card).toHaveCount(0);
+    },
+  );
+});

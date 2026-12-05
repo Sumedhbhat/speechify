@@ -1,4 +1,4 @@
-import { expect, test } from "../support/test.ts";
+import { desktopStatus, expect, test } from "../support/test.ts";
 import { openPage, tryFormat } from "../support/ui.ts";
 
 test.describe("Settings", () => {
@@ -33,6 +33,132 @@ test.describe("Settings", () => {
         "The color of this organization is blue.",
       );
     });
+  });
+});
+
+test.describe("Dictation preferences", () => {
+  test.use({
+    mockCommand: {
+      reply(command) {
+        if (command === "get_status")
+          return { value: desktopStatus({ microphones: ["Desk mic"] }) };
+        if (command === "pause_shortcuts") return { value: null };
+      },
+    },
+  });
+
+  test("records a double tap, cancels a replacement, and clears the shortcut", async ({ page }) => {
+    await openPage(page, "Settings");
+    const shortcut = page
+      .locator(".field")
+      .filter({ has: page.getByText("Hands-free", { exact: true }) });
+    const record = shortcut.getByRole("button", { name: "Hands-free", exact: true });
+    const keys = shortcut.locator(".shortcut-keys");
+    await record.click();
+    await expect(keys).toHaveText("Listening…");
+    await page.keyboard.press("Alt+F8");
+    await page.keyboard.press("Alt+F8");
+    await expect(keys).toHaveText(/Alt.*F8.*twice/);
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+    await page.reload();
+    await openPage(page, "Settings");
+    await expect(keys).toHaveText(/Alt.*F8.*twice/);
+    await record.click();
+    await page.getByLabel("Microphone").focus();
+    await expect(keys).toHaveText(/Alt.*F8.*twice/);
+    await shortcut.getByRole("button", { name: "Clear Hands-free" }).click();
+    await expect(keys).toHaveText("Off");
+  });
+
+  test("keeps input, feedback and recording preferences after reopening", async ({ page }) => {
+    await openPage(page, "Settings");
+    const microphone = page.getByLabel("Microphone");
+    const language = page.getByLabel("Language", { exact: true });
+    const retention = page.getByLabel("History", { exact: true });
+    const changed: { name: string; checked: boolean }[] = [];
+    await microphone.selectOption("Desk mic");
+    await language.selectOption("hi");
+    await retention.selectOption("day");
+    for (const name of [
+      "Say “press enter” to send",
+      "Learn from my corrections",
+      "Play sounds",
+      "Mute other audio",
+      "Always show the bar",
+      "Open at login",
+      "Keep recordings",
+    ]) {
+      const control = page.getByRole("switch", { name, exact: true });
+      const checked = !(await control.isChecked());
+      await control.setChecked(checked);
+      changed.push({ name, checked });
+    }
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+    await page.reload();
+    await openPage(page, "Settings");
+    await expect(microphone).toHaveValue("Desk mic");
+    await expect(language).toHaveValue("hi");
+    await expect(retention).toHaveValue("day");
+    for (const { name, checked } of changed) {
+      await expect(page.getByRole("switch", { name, exact: true })).toBeChecked({ checked });
+    }
+  });
+});
+
+const testDesktopMaintenance = test.extend({
+  mockCommand: async ({}, use) => {
+    let exports = 0;
+    let checks = 0;
+    let installs = 0;
+    await use({
+      reply(command) {
+        switch (command) {
+          case "get_status":
+            return { value: desktopStatus({ updates: true }) };
+          case "export_diagnostics":
+            return ++exports === 1
+              ? { error: "Could not save diagnostics." }
+              : { value: "/Downloads/speechify-diagnostics.zip" };
+          case "check_update":
+            checks += 1;
+            if (checks === 1) return { error: "Update server unavailable." };
+            return { value: checks === 2 ? null : { version: "0.2.0", notes: "A new release" } };
+          case "install_update":
+            return ++installs === 1 ? { error: "The update did not download." } : { value: null };
+        }
+      },
+    });
+  },
+});
+
+testDesktopMaintenance.describe("Desktop maintenance", () => {
+  testDesktopMaintenance(
+    "shows where diagnostics were exported after a failed attempt",
+    async ({ page }) => {
+      await openPage(page, "Settings");
+      const download = page.getByRole("button", { name: "Download diagnostics" });
+      await download.click();
+      await expect(page.getByText("Could not save diagnostics.")).toBeVisible();
+      await download.click();
+      await expect(page.getByText("/Downloads/speechify-diagnostics.zip")).toBeVisible();
+    },
+  );
+
+  testDesktopMaintenance("recovers from failed update checks and installs", async ({ page }) => {
+    await openPage(page, "Settings");
+    await expect(page.getByText("Update server unavailable.")).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText("Speechify is up to date.")).toBeVisible();
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByText("Speechify 0.2.0 is available.")).toBeVisible();
+    await page.getByRole("button", { name: "Install and restart" }).click();
+    await expect(page.getByText("The update did not download.")).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(
+      page.getByText("Installing the update. Speechify will restart by itself."),
+    ).toBeVisible();
   });
 });
 
