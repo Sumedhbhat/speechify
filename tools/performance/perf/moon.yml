@@ -19,13 +19,14 @@ project:
 
 tasks:
   lint:
-    script: "cargo fmt -p speechify-perf --check && cargo clippy -p speechify-perf --all-targets --locked -- -D warnings"
+    script: "cargo fmt -p speechify-perf --check && cargo clippy -p speechify-perf --all-targets --locked -- -D warnings && ast-grep scan --error tools/performance/perf && ast-grep test --skip-snapshot-tests"
     inputs:
       - "**/*"
       - "project://^?filter=**/*&filter=!**/*.md"
       - "group://rust"
       - "group://workspace"
       - "/rustfmt.toml"
+      - "group://lint-rules"
   test:
     command: "cargo test -p speechify-perf --locked"
     inputs:
@@ -33,9 +34,8 @@ tasks:
       - "project://^?filter=**/*&filter=!**/*.md"
       - "group://rust"
       - "group://workspace"
-      - "$SPEECHIFY_REQUIRE_NATIVE"
   test-report:
-    script: 'python3 -m unittest discover -s tools/performance/perf -p "test_*.py" && python3 -m unittest discover -s tools/ci -p "test_*.py" && node --test "tools/ci/*.test.mjs"'
+    script: 'python3 -m unittest discover -s tools/performance/perf -p "test_*.py" && python3 -m unittest discover -s tools/ci -p "test_*.py"'
     inputs:
       - "**/*"
       - "group://workspace"

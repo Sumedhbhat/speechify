@@ -14,7 +14,8 @@ speechify/
     performance/
       perf/                   perf         speechify-perf         the performance gate: speed of the default models and the cleanup scenarios
       bench/                  bench        speechify-bench        offline evaluation of the engine on recorded clips
-    ci/                       plan.mjs (what CI runs), cargo-manifests.mjs (writes each crate's Cargo.toml), check-graph.mjs (Cargo and moon dependency parity)
+    ci/                       cargo-manifests.mjs (writes each crate's Cargo.toml), check-graph.mjs (Cargo and moon dependency parity), same-build.py (compares two perf builds)
+    lint/                     ast-grep rules and their tests (sgconfig.yml at the root points here)
   tests/
     e2e/                      e2e          speechify-e2e          end-to-end tests: seeds a scratch library, then drives the real app through WebDriver
   scripts/                    fetch-native.py, coverage.sh, Linux bootstrap helpers
@@ -85,11 +86,11 @@ Hosted Cargo Dependabot requires member manifests in Git. Apply Cargo updates di
 | `os` | `lint`, `test` | `packages/os/` changes, or the shared Rust files |
 | `desktop` | `lint`, `test`, `build` | anything it is built from: `desktop/`, `application`, `core`, `os`, or the `ui` build |
 | `ui` | `lint`, `test`, `build`, `coverage` | `packages/ui/`, `package.json` or `package-lock.json` changes |
-| `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `tools/performance/perf/` or `packages/core/` changes, or the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone, nor for a root `Cargo.toml` pin that neither uses |
+| `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `tools/performance/perf/` or `packages/core/` changes, or the root `Cargo.toml`, the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone |
 | `bench` | `lint`, `test` | `tools/performance/bench/` or `packages/core/` changes |
 | `e2e` | `lint`, `test`, `run` | `run` drives the built app, so it runs when `tests/e2e/` or anything the app is built from changes: `desktop/`, `packages/ui/`, `packages/os/`, `application`, `core`, or the shared Rust and npm files. `lint` and `test` cover the specs and the seeder |
 
-`measure` is the performance gate. It leaves `Cargo.lock` out of Moon's inputs. What a crate uses is in its `moon.yml`, so changes to `packages/core/moon.yml` reach the gate. The root `Cargo.toml` is also an input. When it changes, `tools/ci/plan.mjs` asks Moon again with only the other changed files. If those files leave the gate unaffected, the planner checks whether the root manifest changed only pins unused by `perf` and its Moon dependencies, including all dependency kinds and targets. If the diff also changes `Cargo.lock`, the planner compares all locked packages reachable from the performance crate, including transitive dependencies. It skips measurement only when that graph is unchanged, and falls back to Moon's selection if it cannot compare the inputs. When every changed file is code built into `perf`, the Test job also skips measurement on each platform where the pull request's `perf` binary is the same as the base's; see [the performance gate](testing.md#performance-and-cleanup-scenarios). Other tasks still use the whole root manifest, and a lockfile-only change still runs every Rust test.
+`measure` is the performance gate. It leaves `Cargo.lock` out of Moon's inputs. What a crate uses is in its `moon.yml`, so changes to `packages/core/moon.yml` reach the gate. The root `Cargo.toml` is also an input, so any edit to it, including a pin `perf` does not use, runs the gate. On a platform where the pull request's `perf` binary is the same as the base's, only the pull request's build is measured; see [the performance gate](testing.md#performance-and-cleanup-scenarios). A lockfile-only change still runs every Rust test.
 
 The CI and moon setup means `.moon/`, `tools/ci/` and `.github/workflows/ci.yml`. A change there reaches every task. A change only to `docs/` or a top-level Markdown file reaches none.
 

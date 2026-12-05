@@ -18,7 +18,6 @@ COMMENT_LIMIT = 60_000
 FAILURE_ROWS = 40
 CELL_CHARS = 300
 TEMPLATE = Path(__file__).with_name("perf_comment.md")
-UNCHANGED = Path(__file__).with_name("perf_comment_unchanged.md")
 
 
 def load_platforms(directory, skip=(), keep=None):
@@ -416,22 +415,7 @@ def labels(keys):
     return ", ".join(label for key, label in PLATFORMS if key in keys)
 
 
-def unchanged(baseline_doc, run_url, head_sha, not_measured):
-    values = {
-        "commit": head_sha[:7] or "this branch",
-        "ref": (baseline_doc or {}).get("ref") or "main",
-        "sha": ((baseline_doc or {}).get("head_sha") or "")[:7],
-        "platforms": labels(not_measured),
-        "run": f"[Run]({run_url})" if run_url else "",
-    }
-    return Template(UNCHANGED.read_text(encoding="utf-8")).substitute(values).strip("\n") + "\n"
-
-
-def render(
-    current, baseline_doc, run_url, limit=None, with_json=True, head_sha="", same_build=(), not_measured=()
-):
-    if not current and {key for key, _ in PLATFORMS} <= set(not_measured):
-        return unchanged(baseline_doc, run_url, head_sha, not_measured)
+def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha="", same_build=()):
     baseline = dict((baseline_doc or {}).get("platforms", {}))
     alike = [key for key in same_build if key in current] if baseline_doc else []
     for key in alike:
@@ -460,13 +444,8 @@ def render(
             f" Not compared on {', '.join(uncompared)}: `{ref}` could not be built or measured there, "
             "or wrote results in another format."
         )
-    missing = [label for key, label in PLATFORMS if key not in current and key not in not_measured]
+    missing = [label for key, label in PLATFORMS if key not in current]
     notes = []
-    if not_measured:
-        notes.append(
-            f"Not measured on {labels(not_measured)}: this branch changes only code built into `perf`, "
-            f"and its build there is the same as `{ref}`'s, so it performs the same."
-        )
     if alike:
         notes.append(
             f"On {labels(alike)} this branch's `perf` build is the same as `{ref}`'s, so `{ref}` was not run again there: "
@@ -562,9 +541,9 @@ def render(
     return "\n".join(lines).strip("\n") + "\n"
 
 
-def comment(current, baseline_doc, run_url, head_sha="", same_build=(), not_measured=()):
+def comment(current, baseline_doc, run_url, head_sha="", same_build=()):
     for limit, with_json in ((FAILURE_ROWS, True), (FAILURE_ROWS, False), (0, False)):
-        body = render(current, baseline_doc, run_url, limit, with_json, head_sha, same_build, not_measured)
+        body = render(current, baseline_doc, run_url, limit, with_json, head_sha, same_build)
         if len(body) <= COMMENT_LIMIT:
             break
     return body
@@ -585,14 +564,12 @@ def main():
     parser.add_argument("--out-md", required=True)
     parser.add_argument("--out-summary")
     parser.add_argument("--same-build", default="")
-    parser.add_argument("--not-measured", default="")
     parser.add_argument("--measured")
     arguments = parser.parse_args()
     same_build = arguments.same_build.split()
-    not_measured = arguments.not_measured.split()
     kept = None if arguments.measured is None else set(arguments.measured.split())
-    skip = set(not_measured) | ({key for key, _ in PLATFORMS} - kept if kept is not None else set())
-    sides = load_platforms(arguments.results, skip, None if kept is None else kept - set(not_measured))
+    skip = {key for key, _ in PLATFORMS} - kept if kept is not None else set()
+    sides = load_platforms(arguments.results, skip, kept)
     current = sides["head"]
     missing = [label for key, label in PLATFORMS if key not in current]
     if arguments.complete and missing:
@@ -611,7 +588,7 @@ def main():
     }
     Path(arguments.out_json).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     Path(arguments.out_md).write_text(
-        comment(current, baseline, arguments.run_url, arguments.head_sha, same_build, not_measured), encoding="utf-8"
+        comment(current, baseline, arguments.run_url, arguments.head_sha, same_build), encoding="utf-8"
     )
     if arguments.out_summary:
         Path(arguments.out_summary).write_text(
@@ -621,7 +598,6 @@ def main():
                 arguments.run_url,
                 head_sha=arguments.head_sha,
                 same_build=same_build,
-                not_measured=not_measured,
             ),
             encoding="utf-8",
         )
