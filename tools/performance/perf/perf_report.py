@@ -441,7 +441,7 @@ def render(current, baseline_doc, run_url, head_sha="", same_build=()):
     if measured:
         comparison = (
             f"Compared with `{ref}` at `{sha}`, measured in the same job on the same runner as this branch, "
-            f"taking turns over {rounds} round{'' if rounds == 1 else 's'} each. A faster or slower runner slows both alike, so the difference is the code."
+            f"taking turns over {rounds} round{'' if rounds == 1 else 's'} each. A faster or slower runner slows both alike, so the runner's speed drops out of the comparison."
         )
     elif alike:
         comparison = f"Compared with `{ref}` at `{sha}`."
