@@ -6,6 +6,7 @@ use crate::Result;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const MS: usize = RATE as usize / 1000;
 /// Pieces are at least this long: the recogniser does better with some context.
 pub const MIN_PIECE_MS: usize = 3_000;
@@ -515,6 +516,7 @@ fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic
 /// Where the last whole sentence in `text` after byte `from` ends: just
 /// after its full stop, question or exclamation mark, once the next word
 /// has begun, so the sentence cannot still be going on.
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn sentences_end(text: &str, from: usize) -> Option<usize> {
     let tail = text.get(from..)?;
     let bytes = tail.as_bytes();
@@ -524,6 +526,18 @@ fn sentences_end(text: &str, from: usize) -> Option<usize> {
         .map(|i| from + i)
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/live.rs"]
-mod tests;
+#[cfg(feature = "fakes")]
+impl Live {
+    pub fn spans(&self) -> &[Timed] {
+        &self.spans
+    }
+    pub fn last_pause_check_samples(&self) -> usize {
+        self.last_pause_check_samples
+    }
+    pub fn forget_last_pause_check(&mut self) {
+        self.last_pause_check_samples = 0;
+    }
+    pub fn has_pending_recognition(&self) -> bool {
+        self.pending_recognition.is_some()
+    }
+}

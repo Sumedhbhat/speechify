@@ -181,7 +181,3 @@ pub fn apply(text: &str, spelling: Spelling, edits: &mut Edits) -> String {
     edits.spellings += count;
     corrected.into_owned()
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/spelling.rs"]
-mod tests;

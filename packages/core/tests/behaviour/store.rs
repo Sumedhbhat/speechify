@@ -1,5 +1,9 @@
-use super::*;
-use crate::testing::dictation;
+use rusqlite::Connection;
+use speechify_core::context::{Category, Rule};
+use speechify_core::format::Replacement;
+use speechify_core::settings::{Retention, Settings};
+use speechify_core::store::*;
+use speechify_core::testing::dictation;
 
 const NOW: Clock = Clock {
     now: 1_800_000_000,
@@ -28,7 +32,7 @@ fn settings_and_rules_round_trip_and_survive_corruption() {
 
 #[test]
 fn opens_a_file_and_reports_a_bad_path() {
-    let dir = crate::testing::temp_dir("store");
+    let dir = speechify_core::testing::temp_dir("store");
     let path = dir.join("flow.db");
     Store::open(&path).unwrap().set("a", "b").unwrap();
     assert_eq!(Store::open(&path).unwrap().get("a").as_deref(), Some("b"));
@@ -43,7 +47,7 @@ fn opens_a_file_and_reports_a_bad_path() {
 
 #[test]
 fn a_dictation_keeps_its_timing_trace() {
-    use crate::trace::{Detail, Span, Stage};
+    use speechify_core::trace::{Detail, Span, Stage};
     let store = Store::memory();
     let trace = vec![
         Span {
@@ -74,7 +78,7 @@ fn a_dictation_keeps_its_timing_trace() {
 
 #[test]
 fn dictations_that_never_reach_history_keep_their_trace() {
-    use crate::trace::{Span, Stage};
+    use speechify_core::trace::{Span, Stage};
     let store = Store::memory();
     let trace = vec![Span {
         stage: Stage::Speech,
@@ -451,14 +455,14 @@ fn failed_bulk_delete_rolls_back_and_preserves_audio_references() {
             ..dictation("b", "Notes", 2)
         })
         .unwrap();
-    store.conn.execute_batch("CREATE TRIGGER fail_delete BEFORE DELETE ON dictations WHEN OLD.text = 'b' BEGIN SELECT RAISE(ABORT, 'blocked'); END;").unwrap();
+    store.connection().execute_batch("CREATE TRIGGER fail_delete BEFORE DELETE ON dictations WHEN OLD.text = 'b' BEGIN SELECT RAISE(ABORT, 'blocked'); END;").unwrap();
     assert!(store
         .delete_dictations(Some(&[first, second]))
         .unwrap_err()
         .contains("blocked"));
     assert_eq!(store.all().unwrap().len(), 2);
     assert_eq!(store.dictation(first).unwrap().audio, "a.wav");
-    store.conn.execute_batch("DROP TRIGGER fail_delete").unwrap();
+    store.connection().execute_batch("DROP TRIGGER fail_delete").unwrap();
     assert_eq!(store.delete_dictations(None).unwrap(), vec!["a.wav", "b.wav"]);
     assert!(store.all().unwrap().is_empty());
 }

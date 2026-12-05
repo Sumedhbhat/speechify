@@ -1,6 +1,7 @@
 use crate::Result;
 
 pub const RATE: u32 = 16_000;
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const FRAME: usize = 320;
 pub const MIN_SPEECH_MS: u64 = 160;
 
@@ -73,6 +74,7 @@ impl Resampler {
     }
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn rms(frame: &[f32]) -> f32 {
     if frame.is_empty() {
         return 0.0;
@@ -284,7 +286,3 @@ pub fn chime(kind: Chime, rate: u32) -> Vec<f32> {
 pub fn tone(ms: usize, amplitude: f32) -> Vec<f32> {
     (0..ms * 16).map(|i| (i as f32 * 0.05).sin() * amplitude).collect()
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/audio.rs"]
-mod tests;

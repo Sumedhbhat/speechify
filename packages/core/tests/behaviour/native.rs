@@ -1,5 +1,9 @@
-use super::*;
+use speechify_core::asr::{Hint, Recognizer, Streamed, NOT_STREAMING};
+use speechify_core::native::*;
 use std::path::PathBuf;
+use std::ptr;
+use std::sync::atomic::AtomicBool;
+use std::sync::OnceLock;
 
 /// The runtime and a tiny model, when the environment provides them
 /// (`scripts/test-native.sh` and CI do). Set SPEECHIFY_REQUIRE_NATIVE=1
@@ -45,7 +49,7 @@ fn transcribes_speech_on_the_cpu() {
     assert!(engine.device().starts_with("cpu"), "{}", engine.device());
     assert_eq!(engine.name(), model.file_stem().unwrap().to_string_lossy());
     assert!(engine.supports_vocabulary());
-    let audio = crate::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
+    let audio = speechify_core::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
     let terms = vec!["Americans".to_string()];
     let text = engine
         .transcribe(
@@ -83,7 +87,7 @@ fn transcribes_speech_on_the_cpu() {
         .err()
         .unwrap()
         .contains("missing"));
-    let junk = crate::testing::temp_dir("native").join("junk.gguf");
+    let junk = speechify_core::testing::temp_dir("native").join("junk.gguf");
     std::fs::write(&junk, b"not a model").unwrap();
     assert!(Engine::open(&runtime, &junk, "cpu").is_err());
 }
@@ -92,8 +96,8 @@ fn transcribes_speech_on_the_cpu() {
 fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
     let Some((runtime, model)) = fixture() else { return };
     let mut detector = Detector::open(&runtime, &runtime.join(DETECTOR_FILE), "cpu").unwrap();
-    let speech = crate::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
-    let how = crate::audio::DETECTION;
+    let speech = speechify_core::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
+    let how = speechify_core::audio::DETECTION;
     let regions = detector.speech(&speech, &how).unwrap();
     assert!(!regions.is_empty() && regions.iter().all(|r| r.start < r.end && r.end <= speech.len()));
     assert!(detector.speech(&vec![0.0; 32_000], &how).unwrap().is_empty());
@@ -107,9 +111,9 @@ fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
     let mut plain = Engine::open(&runtime, &model, "cpu").unwrap();
     assert!(plain.detect(&speech, 0.35).is_none());
     let mut engine = engine.with_detector(detector);
-    let hiss = crate::testing::hiss(speech.len(), 0.0005);
+    let hiss = speechify_core::testing::hiss(speech.len(), 0.0005);
     let quiet: Vec<f32> = speech.iter().zip(&hiss).map(|(s, n)| s * 0.003 + n).collect();
-    let found = crate::asr::isolate(&mut engine, &quiet).unwrap();
+    let found = speechify_core::asr::isolate(&mut engine, &quiet).unwrap();
     assert!(found.speech_ms > 6000, "only {} ms of speech found", found.speech_ms);
     let hint = Hint {
         language: "en",
@@ -118,8 +122,11 @@ fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
     };
     let text = engine.transcribe(&found.samples, &hint).unwrap().to_lowercase();
     assert!(text.contains("what your country can do for you"), "{text}");
-    assert!(crate::asr::isolate(&mut engine, &hiss).unwrap().samples.is_empty());
-    let by_loudness = crate::audio::trim(&quiet).speech_ms;
+    assert!(speechify_core::asr::isolate(&mut engine, &hiss)
+        .unwrap()
+        .samples
+        .is_empty());
+    let by_loudness = speechify_core::audio::trim(&quiet).speech_ms;
     assert!(
         by_loudness * 3 < found.speech_ms * 2,
         "{by_loudness} vs {} ms",
@@ -135,7 +142,7 @@ fn lists_the_devices_a_model_can_run_on() {
     assert!(
         listed
             .iter()
-            .any(|device| device.class == crate::catalog::DeviceClass::Cpu),
+            .any(|device| device.class == speechify_core::catalog::DeviceClass::Cpu),
         "{listed:?}"
     );
     assert!(listed.iter().all(|device| !device.kind.is_empty()));
@@ -166,7 +173,7 @@ fn a_transducer_model_reports_how_sure_it_was_of_each_word() {
         .map(PathBuf::from)
         .expect("token model fixture");
     let mut engine = Engine::open(&runtime, &path, "cpu").unwrap();
-    let speech = crate::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
+    let speech = speechify_core::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
     let text = engine
         .transcribe(
             &speech,
@@ -210,7 +217,7 @@ fn a_streaming_model_recognises_speech_as_it_comes() {
     };
     assert!(engine.stream_start(&hindi, &stop).unwrap_err().contains("language"));
 
-    let speech = crate::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
+    let speech = speechify_core::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
     engine.stream_start(&english, &stop).unwrap();
     let mut seen = Streamed::default();
     for chunk in speech.chunks(8000) {
@@ -239,7 +246,7 @@ fn a_streaming_model_recognises_speech_as_it_comes() {
 
 #[test]
 fn a_missing_runtime_is_reported() {
-    let dir = crate::testing::temp_dir("no-runtime");
+    let dir = speechify_core::testing::temp_dir("no-runtime");
     let error = unsafe { load_runtime(&dir, MASK_CPU) }.err().unwrap();
     assert!(error.starts_with("The speech runtime is not installed"), "{error}");
     std::fs::write(dir.join(LIBRARY), b"junk").unwrap();
@@ -250,13 +257,13 @@ fn a_missing_runtime_is_reported() {
 #[test]
 fn runtime_loading_recovers_before_backend_initialization() {
     let Some((dir, _)) = fixture() else { return };
-    let missing = crate::testing::temp_dir("runtime-retry");
+    let missing = speechify_core::testing::temp_dir("runtime-retry");
     let cache = OnceLock::new();
     assert!(runtime(&cache, &missing, MASK_CPU)
         .err()
         .unwrap()
         .contains("not installed"));
-    assert_eq!(runtime(&cache, &dir, MASK_CPU).unwrap().mask, MASK_CPU);
+    assert_eq!(runtime(&cache, &dir, MASK_CPU).unwrap().mask(), MASK_CPU);
     assert!(runtime(&cache, &missing, MASK_CPU).is_ok());
     let failed = OnceLock::new();
     failed.set(Err("backend initialization failed".into())).ok().unwrap();
@@ -270,7 +277,7 @@ fn runtime_loading_recovers_before_backend_initialization() {
 fn explicit_unsupported_languages_fail_without_transcription() {
     let Some((runtime, model)) = fixture() else { return };
     let mut engine = Engine::open(&runtime, &model, "cpu").unwrap();
-    assert!(engine.languages.contains(&"en".into()));
+    assert!(engine.languages_mut().contains(&"en".into()));
     assert!(engine
         .transcribe(
             &[0.0; 16000],
@@ -282,7 +289,7 @@ fn explicit_unsupported_languages_fail_without_transcription() {
         )
         .unwrap_err()
         .contains("language"));
-    engine.languages.clear();
+    engine.languages_mut().clear();
     assert!(engine
         .transcribe(
             &[0.0; 16000],

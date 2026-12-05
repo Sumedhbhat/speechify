@@ -1,5 +1,9 @@
-use super::*;
-use crate::testing::{Reply, Server};
+use speechify_core::asr::*;
+use speechify_core::testing::{Reply, Server};
+use speechify_core::Result;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub(crate) struct Talker {
     pub settles: Vec<Result<String>>,
@@ -33,7 +37,7 @@ impl Recognizer for Talker {
         "talker"
     }
     fn detect(&mut self, audio: &[f32], _: f64) -> Option<Result<Vec<std::ops::Range<usize>>>> {
-        self.detects.then(|| Ok(crate::testing::sounding(audio)))
+        self.detects.then(|| Ok(speechify_core::testing::sounding(audio)))
     }
     fn streams(&self) -> bool {
         true
@@ -111,27 +115,30 @@ impl Recognizer for Detecting {
 
 #[test]
 fn isolate_uses_the_detector_and_falls_back_to_loudness() {
-    let speech = crate::audio::tone(1000, 0.01);
+    let speech = speechify_core::audio::tone(1000, 0.01);
     let mut found = Detecting(vec![Some(Ok(std::iter::once(4000..8000).collect()))]);
     let trimmed = isolate(&mut found, &speech).unwrap();
     assert_eq!((trimmed.speech_ms, trimmed.samples.len()), (250, 12_000));
     assert!(trimmed.samples.iter().any(|sample| sample.abs() > 0.2));
     assert_eq!(found.transcribe(&trimmed.samples, &Hint::default()).unwrap(), "12000");
     assert_eq!(found.name(), "detecting");
-    assert_eq!(isolate(&mut found, &speech).unwrap(), crate::audio::trim(&speech));
+    assert_eq!(
+        isolate(&mut found, &speech).unwrap(),
+        speechify_core::audio::trim(&speech)
+    );
     let mut broken = Detecting(vec![Some(Err("The voice detector failed".into()))]);
     assert_eq!(isolate(&mut broken, &speech).unwrap_err(), "The voice detector failed");
     let mut untouched = Detecting(vec![Some(Err("must not run".into()))]);
     assert_eq!(
         isolate(&mut untouched, &[0.0; 16_000]).unwrap(),
-        crate::audio::Trimmed::default()
+        speechify_core::audio::Trimmed::default()
     );
 }
 
 #[test]
 fn a_soft_whisper_gets_a_second_look_at_a_lower_threshold() {
     let mut soft = vec![0.0005; 8000];
-    soft.extend(crate::audio::tone(1000, 0.02));
+    soft.extend(speechify_core::audio::tone(1000, 0.02));
     soft.extend(vec![0.0005; 8000]);
     let mut second_look = Detecting(vec![
         Some(Ok(vec![])),
@@ -144,7 +151,7 @@ fn a_soft_whisper_gets_a_second_look_at_a_lower_threshold() {
     assert!(isolate(&mut nothing, &soft).unwrap().samples.is_empty());
     let mut gone = Detecting(vec![Some(Ok(vec![]))]);
     assert!(isolate(&mut gone, &soft).unwrap().samples.is_empty());
-    let steady = crate::audio::tone(1000, 0.01);
+    let steady = speechify_core::audio::tone(1000, 0.01);
     let mut untouched = Detecting(vec![Some(Ok(vec![])), Some(Err("must not run".into()))]);
     assert!(isolate(&mut untouched, &steady).unwrap().samples.is_empty());
 }

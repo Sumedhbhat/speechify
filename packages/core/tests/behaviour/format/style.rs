@@ -1,4 +1,5 @@
-use super::*;
+use speechify_core::format::style::*;
+use speechify_core::settings::Style;
 
 #[test]
 fn formal_closes_sentences_only() {

@@ -8,6 +8,8 @@ project:
       package:
         name: speechify-core
         description: "Platform-independent dictation logic: formatting, sessions, storage, insights and learning"
+      dev-features:
+        core: ["fakes"]
       dependencies:
         serde: { features: ["derive"] }
         serde_json: {}
@@ -16,8 +18,9 @@ project:
         ureq: { features: ["json"] }
         sha2: {}
         libloading: {}
+        visibility: { optional: true }
       features:
-        fakes: []
+        fakes: ["dep:visibility"]
 
 tasks:
   lint:

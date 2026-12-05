@@ -1,4 +1,4 @@
-use super::*;
+use speechify_core::format::spoken::*;
 
 #[test]
 fn line_commands_become_breaks() {

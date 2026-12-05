@@ -1,4 +1,4 @@
-use super::*;
+use speechify_core::settings::*;
 
 #[test]
 fn partial_files_fill_in_defaults() {

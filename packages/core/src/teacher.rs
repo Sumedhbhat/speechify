@@ -256,7 +256,3 @@ pub fn export(dictations: &[Dictation]) -> String {
     }
     output
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/teacher.rs"]
-mod tests;

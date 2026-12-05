@@ -65,7 +65,3 @@ pub fn apply_style(text: &str, style: Style) -> String {
         },
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/style.rs"]
-mod tests;

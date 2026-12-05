@@ -32,6 +32,7 @@ const WEAK_TAIL: usize = 4;
 /// one sentence each, further and further back), another unambiguous marker
 /// within reach of the start, or any marker as the very first words.
 /// Fillers do not count as words.
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(crate) fn reaches_back(text: &str) -> bool {
     let words: Vec<String> = text
         .split_whitespace()
@@ -212,7 +213,3 @@ fn correct(words: &[String], at: usize, len: usize, kind: Kind) -> Option<Vec<St
     fixed.extend_from_slice(rest);
     Some(fixed)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/backtrack.rs"]
-mod tests;

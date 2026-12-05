@@ -1,4 +1,4 @@
-use super::*;
+use speechify_core::format::tidy::*;
 
 #[test]
 fn collapses_spaces_but_keeps_lines() {
