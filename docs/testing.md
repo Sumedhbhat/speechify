@@ -107,6 +107,14 @@ npx playwright show-report .build/e2e/report              # inspect a completed 
 
 Open a test's trace from its HTML report. Local headless runs write raw traces under `.build/e2e/results/`. UI Mode keeps its traces under `.build/e2e/ui-results/`, so you can keep inspecting them during a headless run. For CI runs, unzip the `e2e-report-<platform>-<attempt>` artifact and pass the extracted report directory to `playwright show-report`.
 
+To watch the browser run one test at a time, set `SPEECHIFY_E2E_SLOW=1` and pass `--headed`.
+
+```bash
+SPEECHIFY_E2E_SLOW=1 npm run e2e -- --headed
+```
+
+Slow mode adds a 300 ms pause after browser actions so clicks and typing are easier to follow. Add `--grep 'Model setup'` to watch a smaller group. For CI or an agent without a display, set the same environment variable, omit `--headed`, and open the test trace from the HTML report.
+
 ### Browser line coverage
 
 The Linux Test job records production TypeScript coverage from Playwright traces. For a pull request, Diff Cover compares the LCOV report with the PR base and requires every added or modified executable line in `packages/ui/src/` to run in a Playwright case. Declarations and test files are excluded. NYC registers executable lines even in files Chromium never loads, so a new untested source file can fail the check. The CI step summary names missed lines. Download `typescript-e2e-coverage-<attempt>` for the full file-by-file `index.html` report and the PR's `diff.html`.
