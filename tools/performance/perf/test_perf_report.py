@@ -268,6 +268,20 @@ class Comment(unittest.TestCase):
         self.assertTrue(body.startswith("## Performance for `this branch`\n\n| |"))
         self.assertNotIn("Full report", body)
 
+    def test_the_comment_keeps_error_rates_to_a_tenth_of_a_point(self):
+        current = everywhere()
+        for p in current.values():
+            p["transcription"]["wer"] = 0.014
+        body = perf_report.comment(current, doc(everywhere()), "")
+        self.assertIn("| Words wrong | 1.4% (+1.4 pts) |", body)
+
+    def test_the_comment_shows_mains_spread_when_this_branch_has_none(self):
+        current = everywhere()
+        base = everywhere()
+        base["linux"]["round_values"] = {"time_ms": [1000.0, 1050.0, 1100.0]}
+        body = perf_report.comment(current, doc(base), "")
+        self.assertIn("1000 ms (+0%), spread 10%", body)
+
     def test_a_comment_without_results_says_so(self):
         body = perf_report.comment({}, doc(everywhere()), "")
         self.assertIn("| No results from any platform |", body)

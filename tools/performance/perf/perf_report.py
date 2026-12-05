@@ -224,7 +224,7 @@ def spread(now, before, kind):
     return max((w for w in (width(now, kind), width(before, kind)) if w is not None), default=0)
 
 
-def percent(w):
+def spread_percent(w):
     return "<1%" if 0 < w < 0.005 else f"{w * 100:.0f}%"
 
 
@@ -234,7 +234,7 @@ def rounds_of(platform, metric):
 
 def with_spread(text, platform, metric, kind):
     w = width(rounds_of(platform, metric), kind)
-    return text if w is None else f"{text}, spread {percent(w)}"
+    return text if w is None else f"{text}, spread {spread_percent(w)}"
 
 
 def confirmed(section, now_platform, before_platform, metric):
@@ -284,9 +284,9 @@ def metric_table(section, current, baseline, flags, ref="main", short=False):
                 continue
             diff = difference(value, old[2], kind) + {"worse": " ⚠️", "better": " 🟢", None: ""}[flag]
             if short:
-                noise = width(rounds_of(current[key], metric), kind) is not None
-                both = spread(rounds_of(current[key], metric), rounds_of(baseline.get(key), metric), kind)
-                cells.append(f"{show(value)} ({diff})" + (f", spread {percent(both)}" if noise else ""))
+                widths = [width(rounds_of(side, metric), kind) for side in (current[key], baseline.get(key))]
+                both = max((w for w in widths if w is not None), default=None)
+                cells.append(f"{show(value)} ({diff})" + ("" if both is None else f", spread {spread_percent(both)}"))
             elif baseline.get(key) is not current[key]:
                 before = with_spread(old[3](old[2]), baseline.get(key), metric, kind)
                 cells.append(f"{shown} ({ref}: {before}, {diff})")
