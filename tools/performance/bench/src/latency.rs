@@ -12,9 +12,9 @@ use speechify_core::{
     catalog,
     context::Category,
     diff,
-    live::{Cuts, Live},
     llm::{Chat, Rewriter},
     native::{Detector, Engine, DETECTOR_FILE},
+    pipeline::recognize::{Cuts, Live},
     pipeline::{self, Destination, Draft, Outcome, Request, RewriteCircuit},
     store::Store,
     Result,
@@ -29,7 +29,7 @@ fn env_ms(name: &str, default: usize) -> usize {
 }
 
 fn cuts() -> Cuts {
-    use speechify_core::live::*;
+    use speechify_core::pipeline::recognize::*;
     Cuts {
         min_piece: env_ms("LIVE_MIN_PIECE_MS", MIN_PIECE_MS) * 16,
         pause: env_ms("LIVE_PAUSE_MS", PAUSE_MS) * 16,
