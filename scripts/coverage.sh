@@ -12,15 +12,7 @@ rust() {
   others="$(printf '%s\n' core application os bench perf desktop | grep -vx "$dir" | paste -sd'|')"
   ignore="$ignore|/($others)/src/"
   cargo llvm-cov --package "$package" --locked --ignore-filename-regex "$ignore" --lcov --output-path "coverage/$dir.lcov"
-  cargo llvm-cov report --package "$package" --ignore-filename-regex "$ignore" | tail -n 40
-
-  local missed
-  missed="$(awk -F'[:,]' '/^SF:/ { file = substr($0, 4) } /^DA:/ && $3 == 0 { print file ":" $2 }' "coverage/$dir.lcov")"
-  if [ -n "$missed" ]; then
-    echo "Lines in $dir never run by a test:" >&2
-    echo "$missed" >&2
-    exit 1
-  fi
+  cargo llvm-cov report --package "$package" --ignore-filename-regex "$ignore" --show-missing-lines --fail-uncovered-lines 0
   echo "$dir: every line is covered."
 }
 

@@ -15,6 +15,7 @@ concurrency:
 
 env:
   SPEECHIFY_REQUIRE_NATIVE: '1'
+  BASE_SHA: ${{ github.event.pull_request.base.sha }}
   TEST_MODEL_URL: https://huggingface.co/handy-computer/whisper-tiny.en-gguf/resolve/9dd46e00ef0577e354e658c07b3ac5580e9cd211/whisper-tiny.en-Q8_0.gguf
   TEST_MODEL_SHA256: e8c9b73c06344307d8b346e07fbe93dd88d894627854bcff31523f1ce44394fa
   TEST_TOKEN_MODEL_URL: https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/1c3f0d5378fdd358905cc410a93ed9e64f52d170/parakeet-tdt_ctc-110m-Q4_K_M.gguf
@@ -39,12 +40,10 @@ jobs:
       run:
         shell: bash
     outputs: &test-outputs
-      measure: ${{ steps.plan.outputs.measure }}
-      coverage: ${{ steps.plan.outputs.coverage }}
-      coverage_tasks: ${{ steps.plan.outputs.coverage_tasks }}
+      measure: ${{ steps.affected.outputs.measure }}
+      coverage: ${{ steps.affected.outputs.coverage }}
       main_sha: ${{ steps.main.outputs.sha }}
       same_build: ${{ steps.same.outputs.same }}
-      skip_measure: ${{ steps.same.outputs.skip }}
     steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,61 +67,65 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install Node packages
         run: npm ci
-      - name: Plan the tasks this change affects
-        id: plan
+      - name: Find the tasks this change reaches
+        id: affected
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          GIT_REF: ${{ github.ref }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: node tools/ci/plan.mjs
+          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            tasks="$(npx moon query affected "$BASE_SHA:HEAD" --downstream deep < /dev/null | jq -r '(.tasks // {}) | keys[]')"
+            measure=false
+            if grep -qx 'perf:measure' <<<"$tasks"; then measure=true; fi
+          else
+            tasks="$(npx moon query tasks < /dev/null | jq -r '.tasks | to_entries[] | .key as $p | .value | keys[] | "\($p):\(.)"')"
+            measure="$ON_MAIN"
+          fi
+          pick() { grep -E ":($1)\$" <<<"$tasks" | paste -sd' ' - || true; }
+          {
+            echo "lint=$(pick 'lint|test-report')"
+            echo "test=$(pick 'test|build')"
+            echo "e2e=$(pick run)"
+            echo "coverage=$(pick coverage)"
+            echo "measure=$measure"
+          } >> "$GITHUB_OUTPUT"
       - name: Install Linux build prerequisites
-        if: runner.os == 'Linux' && (steps.plan.outputs.lint == 'true' || steps.plan.outputs.test == 'true' || steps.plan.outputs.measure == 'true')
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libx11-dev libxtst-dev libxi-dev
       - name: Install the pinned Rust toolchain
-        if: steps.plan.outputs.lint == 'true' || steps.plan.outputs.test == 'true' || steps.plan.outputs.e2e == 'true' || steps.plan.outputs.measure == 'true'
         run: cargo --version
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: steps.plan.outputs.fixtures == 'true'
         with:
           path: .build/models
           key: test-models-${{ env.TEST_MODEL_SHA256 }}-${{ env.TEST_TOKEN_MODEL_SHA256 }}-${{ env.TEST_STREAM_MODEL_SHA256 }}
-      - name: Fetch the speech runtime and the test model
-        if: steps.plan.outputs.fixtures == 'true'
+      - name: Fetch the speech runtime and the test models
         run: bash scripts/fetch-test-fixtures.sh "${{ matrix.python }}"
-      - name: Fetch the speech runtime the app bundles
-        if: steps.plan.outputs.fixtures != 'true' && steps.plan.outputs.native == 'true'
-        run: ${{ matrix.python }} scripts/fetch-native.py
       - name: Check the project graph matches Cargo
-        if: runner.os == 'Linux' && steps.plan.outputs.lint == 'true'
+        if: runner.os == 'Linux'
         run: node tools/ci/check-graph.mjs
-      - name: Keep tests out of source files
-        if: runner.os == 'Linux' && steps.plan.outputs.lint == 'true'
-        run: node tools/ci/check-tests.mjs
       - name: Formatting and lints
-        if: runner.os == 'Linux' && steps.plan.outputs.lint == 'true'
-        run: npx moon run ${{ steps.plan.outputs.lint_tasks }}
+        if: runner.os == 'Linux' && steps.affected.outputs.lint != ''
+        run: npx moon run ${{ steps.affected.outputs.lint }}
       - name: Tests and builds
-        if: steps.plan.outputs.test == 'true'
+        if: steps.affected.outputs.test != ''
         run: |
-          if [ -f .build/test-env.sh ]; then source .build/test-env.sh; fi
-          npx moon run ${{ steps.plan.outputs.test_tasks }}
+          source .build/test-env.sh
+          npx moon run ${{ steps.affected.outputs.test }}
       - name: Install Chromium system libraries
-        if: runner.os == 'Linux' && steps.plan.outputs.e2e == 'true'
+        if: runner.os == 'Linux' && steps.affected.outputs.e2e != ''
         run: npx playwright install-deps chromium
       - name: Run Playwright browser tests
-        if: steps.plan.outputs.e2e == 'true'
-        run: npx moon run ${{ steps.plan.outputs.e2e_tasks }}
+        if: steps.affected.outputs.e2e != ''
+        run: npx moon run ${{ steps.affected.outputs.e2e }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.plan.outputs.e2e == 'true'
+        if: always() && steps.affected.outputs.e2e != ''
         with:
           name: e2e-report-${{ matrix.platform }}-${{ github.run_attempt }}
           path: .build/e2e/report
           retention-days: 14
       - name: Build the performance binary
-        if: steps.plan.outputs.measure == 'true'
+        if: steps.affected.outputs.measure == 'true'
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C link-arg=/Brepro
         run: |
@@ -131,7 +134,7 @@ jobs:
           cp "target/release/perf${{ matrix.exe }}" .build/perf-bin/head/
       - name: Find the commit on main to compare with
         id: main
-        if: steps.plan.outputs.measure == 'true' && github.event_name == 'pull_request'
+        if: steps.affected.outputs.measure == 'true' && github.event_name == 'pull_request'
         run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: main-cache
@@ -155,21 +158,14 @@ jobs:
       - name: Compare the two performance builds
         id: same
         if: steps.main.outputs.sha
-        env:
-          COMPILED_ONLY: ${{ steps.plan.outputs.compiled_only }}
         run: |
           if "${{ matrix.python }}" tools/ci/same-build.py ".build/perf-bin/head/perf${{ matrix.exe }}" ".build/perf-bin/main/perf${{ matrix.exe }}"; then
             echo "same=true" >> "$GITHUB_OUTPUT"
             touch .build/perf-bin/same
-            if [ "$COMPILED_ONLY" = true ]; then
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              echo "Performance gate: **not measured on ${{ matrix.platform }}**. This branch changes only code built into \`perf\`, and its build is the same as main's." >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "The \`perf\` build is the same as main's on ${{ matrix.platform }}; it is measured because files it reads at run time changed." >> "$GITHUB_STEP_SUMMARY"
-            fi
+            echo "The \`perf\` build is the same as main's on ${{ matrix.platform }}, so only this branch's build is measured." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.plan.outputs.measure == 'true'
+        if: steps.affected.outputs.measure == 'true'
         with:
           name: perf-bin-${{ matrix.platform }}
           path: .build/perf-bin
@@ -211,7 +207,7 @@ jobs:
   measure-linux:
     name: &measure-name Measure (${{ matrix.platform }})
     needs: test-linux
-    if: ${{ !cancelled() && needs.test-linux.result == 'success' && needs.test-linux.outputs.measure == 'true' && needs.test-linux.outputs.skip_measure != 'true' }}
+    if: ${{ !cancelled() && needs.test-linux.result == 'success' && needs.test-linux.outputs.measure == 'true' }}
     continue-on-error: &measure-optional ${{ github.event_name != 'pull_request' }}
     runs-on: *runner
     timeout-minutes: 60
@@ -278,7 +274,7 @@ jobs:
   measure-macos:
     name: *measure-name
     needs: test-macos
-    if: ${{ !cancelled() && needs.test-macos.result == 'success' && needs.test-macos.outputs.measure == 'true' && needs.test-macos.outputs.skip_measure != 'true' }}
+    if: ${{ !cancelled() && needs.test-macos.result == 'success' && needs.test-macos.outputs.measure == 'true' }}
     continue-on-error: *measure-optional
     runs-on: *runner
     timeout-minutes: 60
@@ -291,7 +287,7 @@ jobs:
   measure-windows:
     name: *measure-name
     needs: test-windows
-    if: ${{ !cancelled() && needs.test-windows.result == 'success' && needs.test-windows.outputs.measure == 'true' && needs.test-windows.outputs.skip_measure != 'true' }}
+    if: ${{ !cancelled() && needs.test-windows.result == 'success' && needs.test-windows.outputs.measure == 'true' }}
     continue-on-error: *measure-optional
     runs-on: *runner
     timeout-minutes: 60
@@ -313,31 +309,31 @@ jobs:
           RESULTS: ${{ needs.test-linux.result }} ${{ needs.test-macos.result }} ${{ needs.test-windows.result }}
         run: test "$RESULTS" = "success success success"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.test-linux.outputs.coverage == 'true'
+        if: needs.test-linux.outputs.coverage != ''
         with:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: needs.test-linux.outputs.coverage == 'true'
+        if: needs.test-linux.outputs.coverage != ''
         with:
           node-version: '24.21.0'
           cache: npm
           cache-dependency-path: package-lock.json
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: needs.test-linux.outputs.coverage == 'true'
+        if: needs.test-linux.outputs.coverage != ''
         with:
           path: .build/models
           key: test-models-${{ env.TEST_MODEL_SHA256 }}-${{ env.TEST_TOKEN_MODEL_SHA256 }}-${{ env.TEST_STREAM_MODEL_SHA256 }}
       - name: Install coverage tools
-        if: needs.test-linux.outputs.coverage == 'true'
+        if: needs.test-linux.outputs.coverage != ''
         run: |
           cargo install cargo-llvm-cov --version 0.9.1 --locked
           npm ci
       - name: Require full coverage of the engine, the application and the interface
-        if: needs.test-linux.outputs.coverage == 'true'
-        run: npx moon run ${{ needs.test-linux.outputs.coverage_tasks }}
+        if: needs.test-linux.outputs.coverage != ''
+        run: npx moon run ${{ needs.test-linux.outputs.coverage }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && needs.test-linux.outputs.coverage == 'true'
+        if: always() && needs.test-linux.outputs.coverage != ''
         with:
           name: coverage
           path: coverage/
@@ -365,10 +361,6 @@ jobs:
             ${{ needs.test-linux.outputs.same_build == 'true' && 'linux' || '' }}
             ${{ needs.test-macos.outputs.same_build == 'true' && 'macos' || '' }}
             ${{ needs.test-windows.outputs.same_build == 'true' && 'windows' || '' }}
-          not-measured: >-
-            ${{ needs.test-linux.outputs.skip_measure == 'true' && 'linux' || '' }}
-            ${{ needs.test-macos.outputs.skip_measure == 'true' && 'macos' || '' }}
-            ${{ needs.test-windows.outputs.skip_measure == 'true' && 'windows' || '' }}
           measured: >-
             ${{ needs.measure-linux.result == 'success' && 'linux' || '' }}
             ${{ needs.measure-macos.result == 'success' && 'macos' || '' }}

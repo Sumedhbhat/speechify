@@ -22,7 +22,7 @@ project:
 
 tasks:
   lint:
-    script: "cargo fmt -p speechify --check && cargo clippy -p speechify --all-targets --all-features --locked -- -D warnings"
+    script: "cargo fmt -p speechify --check && cargo clippy -p speechify --all-targets --all-features --locked -- -D warnings && ast-grep scan --error desktop && ast-grep test --skip-snapshot-tests"
     deps: ["ui:build"]
     inputs:
       - "**/*"
@@ -31,6 +31,7 @@ tasks:
       - "group://workspace"
       - "group://native"
       - "/rustfmt.toml"
+      - "group://lint-rules"
   test:
     command: "cargo test -p speechify --locked"
     deps: ["ui:build"]
@@ -40,7 +41,6 @@ tasks:
       - "group://rust"
       - "group://workspace"
       - "group://native"
-      - "$SPEECHIFY_REQUIRE_NATIVE"
   build:
     command: "cargo build -p speechify --locked"
     deps: ["ui:build"]
