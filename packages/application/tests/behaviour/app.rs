@@ -1,8 +1,19 @@
-use super::*;
-use crate::hotkey::Bind;
+use speechify_application::app::{app_name, matches_configured_speech_model, targets_share_application};
+use speechify_application::app::{Bar, Controller, Engines, Focus, Platform};
+use speechify_application::hotkey::{Bind, SETTLE_MS};
+use speechify_application::session::{Event, WARN_MS};
+use speechify_application::Result;
+use speechify_core::asr::Recognizer;
 use speechify_core::asr::{Fixed, Shared};
 use speechify_core::audio::tone;
+use speechify_core::audio::Chime;
+use speechify_core::context::{restore_delay_ms, Os, PasteKeys, Target};
+use speechify_core::llm::Rewriter;
 use speechify_core::llm::{Scripted, Sharing};
+use speechify_core::settings::{Retention, Settings};
+use speechify_core::store::{self, Clock, Store};
+use speechify_core::teacher;
+use speechify_core::trace::Stage;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -159,7 +170,7 @@ fn app(heard: &[&str]) -> Controller<Fake, Models> {
 
 #[test]
 fn the_library_plans_the_first_run_then_builds_the_controller() {
-    let library = crate::library::tests::library("first-run");
+    let library = crate::library::library("first-run");
     let models = || Models {
         asr: Fixed::new(&[]),
         llm: None,
@@ -178,7 +189,7 @@ fn the_library_plans_the_first_run_then_builds_the_controller() {
     assert!(!first.settings().rewrite.enabled, "no graphics card: rules only");
     assert_eq!(first.settings().rewrite.url, "http://127.0.0.1:11434");
     assert_eq!(first.settings().rewrite.model, "qwen3:1.7b");
-    assert!(first.store.get("first_run_plan").is_some());
+    assert!(first.store().get("first_run_plan").is_some());
 
     let mut settings = library.settings();
     settings.sounds = false;
@@ -189,42 +200,42 @@ fn the_library_plans_the_first_run_then_builds_the_controller() {
     assert_eq!(again.settings().rewrite.url, settings.rewrite.url);
     assert_eq!(probes.get(), 1, "only the first start probes devices");
 
-    let library = crate::library::tests::with_missing_data_dir(library);
+    let library = crate::library::with_missing_data_dir(library);
     assert!(library.controller(Fake::default(), models(), probe).is_err());
 }
 
 fn dictate(app: &mut Controller<Fake, Models>) {
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 2000;
+    app.platform_mut().now += 2000;
     app.handle(Event::Up(Bind::PushToTalk));
 }
 
 fn set(app: &mut Controller<Fake, Models>, change: impl Fn(&mut Settings)) {
-    let mut settings = app.store.settings();
+    let mut settings = app.store().settings();
     change(&mut settings);
-    app.store.save_settings(&settings).unwrap();
+    app.store().save_settings(&settings).unwrap();
 }
 
 #[test]
 fn speech_is_recognised_while_the_user_is_still_talking() {
     let mut app = app(&["first part", "and the second part"]);
     app.engines.asr.detects = true;
-    app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
+    app.platform_mut().audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 5000;
+    app.platform_mut().now += 5000;
     app.handle(Event::Tick);
     assert_eq!(app.engines.asr.heard.len(), 1);
     assert_eq!(app.engines.asr.heard[0].0, 4000 * 16 + 4800);
-    app.platform.now += 2000;
+    app.platform_mut().now += 2000;
     app.handle(Event::Up(Bind::PushToTalk));
     assert_eq!(app.engines.asr.heard.len(), 2);
     assert_eq!(app.engines.asr.heard[1].3, "first part");
     assert_eq!(
-        app.platform.log.last().unwrap(),
+        app.platform().log.last().unwrap(),
         "paste:First part and the second part. |Standard|usual delay"
     );
-    assert_eq!(app.platform.saved[0].split(':').nth(1), Some("112000"));
-    assert_eq!(app.store.last().unwrap().speech_ms, 6000);
+    assert_eq!(app.platform().saved[0].split(':').nth(1), Some("112000"));
+    assert_eq!(app.store().last().unwrap().speech_ms, 6000);
 }
 
 #[test]
@@ -244,19 +255,19 @@ fn long_dictations_are_cleaned_up_while_the_user_is_still_talking() {
         Ok("Shorter.".into()),
     ]));
     let audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
-    app.platform.audio = audio.clone();
+    app.platform_mut().audio = audio.clone();
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 5000;
+    app.platform_mut().now += 5000;
     app.handle(Event::Tick);
     assert_eq!(app.engines.llm.as_ref().unwrap().seen.borrow().len(), 1);
-    app.platform.now += 2000;
+    app.platform_mut().now += 2000;
     app.handle(Event::Up(Bind::PushToTalk));
     assert_eq!(
-        app.platform.log.last().unwrap(),
+        app.platform().log.last().unwrap(),
         "paste:The plan is simple. That is all for this week. |Standard|usual delay"
     );
     app.handle(Event::Down(Bind::Command));
-    app.platform.now += 5000;
+    app.platform_mut().now += 5000;
     app.handle(Event::Tick);
     assert_eq!(app.engines.asr.heard.len(), 3);
     assert_eq!(app.engines.llm.as_ref().unwrap().seen.borrow().len(), 2);
@@ -276,7 +287,7 @@ fn a_release_or_a_cancel_never_waits_for_work_in_the_background() {
         Ok("That is all for this week.".into()),
     ]);
     app.engines.sharing = Some(llm.clone());
-    app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
+    app.platform_mut().audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
     let tick_until = |app: &mut Controller<Fake, Models>, done: &dyn Fn(&Controller<Fake, Models>) -> bool| {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !done(app) {
@@ -288,15 +299,17 @@ fn a_release_or_a_cancel_never_waits_for_work_in_the_background() {
 
     let held = gate.lock().unwrap();
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 5000;
+    app.platform_mut().now += 5000;
     app.handle(Event::Tick);
     app.handle(Event::Down(Bind::Cancel));
     app.handle(Event::Released);
-    assert!(matches!(app.platform.bars.last(), Some(Bar::Notice { message, .. }) if message == "Dictation cancelled"));
+    assert!(
+        matches!(app.platform().bars.last(), Some(Bar::Notice { message, .. }) if message == "Dictation cancelled")
+    );
     drop(held);
 
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 5000;
+    app.platform_mut().now += 5000;
     let model = llm.0.clone();
     let (ready, started) = std::sync::mpsc::channel();
     let holder = std::thread::spawn(move || {
@@ -305,16 +318,16 @@ fn a_release_or_a_cancel_never_waits_for_work_in_the_background() {
         std::thread::sleep(Duration::from_millis(100));
     });
     started.recv().unwrap();
-    tick_until(&mut app, &|app| app.draft.cleaning());
-    app.platform.now += 2000;
+    tick_until(&mut app, &|app| app.draft().cleaning());
+    app.platform_mut().now += 2000;
     app.handle(Event::Up(Bind::PushToTalk));
     holder.join().unwrap();
     assert_eq!(
-        app.platform.log.last().unwrap(),
+        app.platform().log.last().unwrap(),
         "paste:The plan is simple. That is all for this week. |Standard|usual delay"
     );
     assert_eq!(llm.seen().len(), 2);
-    let trace = app.store.last().unwrap().trace;
+    let trace = app.store().last().unwrap().trace;
     let settle = trace.iter().find(|span| span.stage == Stage::Settle).unwrap();
     assert!(settle.at_ms >= 0);
     assert_eq!(trace.iter().filter(|span| span.stage == Stage::Model).count(), 2);
@@ -341,8 +354,8 @@ fn the_first_recording_goes_by_the_last_saved_dictation() {
         },
         store,
     );
-    assert_eq!(fresh.last_piece_recognition_ms, 30_000);
-    assert_eq!(std::mem::take(&mut app.last_piece_recognition_ms), 0);
+    assert_eq!(fresh.last_piece_recognition_ms(), 30_000);
+    assert_eq!(std::mem::take(app.last_piece_recognition_ms_mut()), 0);
     let mut speech = speechify_core::settings::Settings::default().speech;
     assert!(matches_configured_speech_model(
         "parakeet-unified-en-0.6b-Q8_0",
@@ -360,31 +373,31 @@ fn a_slow_recogniser_makes_the_next_recordings_pieces_longer() {
     let mut app = app(&["slow", "next"]);
     app.engines.asr.detects = true;
     dictate(&mut app);
-    app.last_piece_recognition_ms = app.last_piece_recognition_ms.max(30_000);
-    app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
+    *app.last_piece_recognition_ms_mut() = app.last_piece_recognition_ms().max(30_000);
+    app.platform_mut().audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 5000;
+    app.platform_mut().now += 5000;
     app.handle(Event::Tick);
     assert_eq!(app.engines.asr.heard.len(), 1);
-    app.platform.now += 2000;
+    app.platform_mut().now += 2000;
     app.handle(Event::Up(Bind::PushToTalk));
     assert_eq!(app.engines.asr.heard.len(), 2);
-    assert!(app.last_piece_recognition_ms < 30_000);
-    app.last_piece_recognition_ms = 30_000;
+    assert!(app.last_piece_recognition_ms() < 30_000);
+    *app.last_piece_recognition_ms_mut() = 30_000;
     set(&mut app, |s| s.speech.device = "cpu".into());
     app.engines.asr.answers = vec![Ok("faster".into())];
     app.handle(Event::Down(Bind::PushToTalk));
-    assert_eq!(app.last_piece_recognition_ms, 0);
+    assert_eq!(app.last_piece_recognition_ms(), 0);
 }
 
 #[test]
 fn listening_early_never_gets_in_the_way() {
     let mut app = app(&["cancelled words", "all of it"]);
     app.engines.asr.detects = true;
-    app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
+    app.platform_mut().audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
     app.engines.broken = Some("loading".into());
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 5000;
+    app.platform_mut().now += 5000;
     app.handle(Event::Tick);
     assert!(app.engines.asr.heard.is_empty());
     app.engines.broken = None;
@@ -392,37 +405,37 @@ fn listening_early_never_gets_in_the_way() {
     assert_eq!(app.engines.asr.heard.len(), 1);
     app.handle(Event::Down(Bind::Cancel));
     app.handle(Event::Released);
-    app.platform.audio = tone(3000, 0.3);
+    app.platform_mut().audio = tone(3000, 0.3);
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 3000;
+    app.platform_mut().now += 3000;
     app.handle(Event::Up(Bind::PushToTalk));
     assert_eq!(app.engines.asr.heard.len(), 2);
     assert_eq!(app.engines.asr.heard[1].3, "");
-    assert_eq!(app.store.last().unwrap().raw, "all of it");
+    assert_eq!(app.store().last().unwrap().raw, "all of it");
     app.handle(Event::Tick);
     assert_eq!(app.engines.asr.heard.len(), 2);
     app.engines.asr.detects = false;
     app.engines.asr.answers = vec![Ok("once".into())];
-    app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000]].concat();
+    app.platform_mut().audio = [tone(4000, 0.3), vec![0.0; 16_000]].concat();
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 5000;
+    app.platform_mut().now += 5000;
     app.handle(Event::Tick);
-    assert!(!app.draft.live.listening());
-    app.platform.now += 1000;
+    assert!(!app.draft().live.listening());
+    app.platform_mut().now += 1000;
     app.handle(Event::Tick);
     app.handle(Event::Up(Bind::PushToTalk));
-    assert_eq!(app.store.last().unwrap().raw, "once");
+    assert_eq!(app.store().last().unwrap().raw, "once");
 }
 
 #[test]
 fn a_modifier_only_press_chimes_as_soon_as_it_settles() {
     let mut app = app(&[]);
     set(&mut app, |s| s.mute_while_dictating = true);
-    app.platform.now += 1000;
-    app.handle_with_input_age(Event::Down(Bind::PushToTalk), crate::hotkey::SETTLE_MS);
-    assert_eq!(app.platform.log, vec!["start:", "mute:true", "chime:Start"]);
+    app.platform_mut().now += 1000;
+    app.handle_with_input_age(Event::Down(Bind::PushToTalk), SETTLE_MS);
+    assert_eq!(app.platform().log, vec!["start:", "mute:true", "chime:Start"]);
     assert_eq!(
-        app.platform.bars,
+        app.platform().bars,
         vec![Bar::Listening {
             command: false,
             locked: false
@@ -437,14 +450,14 @@ fn a_modifier_only_hands_free_press_chimes_once_it_settles() {
     set(&mut app, |s| s.hotkeys.hands_free = "Right Ctrl".into());
     app.handle(Event::Down(Bind::HandsFree));
     app.handle(Event::Up(Bind::HandsFree));
-    app.platform.now += crate::hotkey::SETTLE_MS - 1;
+    app.platform_mut().now += SETTLE_MS - 1;
     app.handle(Event::Tick);
-    assert_eq!(app.platform.log, vec!["start:"]);
-    app.platform.now += 1;
+    assert_eq!(app.platform().log, vec!["start:"]);
+    app.platform_mut().now += 1;
     app.handle(Event::Tick);
-    assert_eq!(app.platform.log, vec!["start:", "chime:Start"]);
+    assert_eq!(app.platform().log, vec!["start:", "chime:Start"]);
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Listening {
             command: false,
             locked: true
@@ -457,11 +470,11 @@ fn a_modifier_only_hands_free_press_chimes_once_it_settles() {
 fn a_tap_is_timed_from_its_keys_not_from_when_it_was_handled() {
     let mut app = app(&[]);
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 700;
+    app.platform_mut().now += 700;
     app.handle_with_input_age(Event::Up(Bind::PushToTalk), 600);
-    assert_eq!(app.platform.log, vec!["start:"]);
+    assert_eq!(app.platform().log, vec!["start:"]);
     app.handle_with_input_age(Event::Down(Bind::PushToTalk), 450);
-    assert_eq!(app.platform.log, vec!["start:", "chime:Start"]);
+    assert_eq!(app.platform().log, vec!["start:", "chime:Start"]);
 }
 
 #[test]
@@ -469,14 +482,14 @@ fn a_tap_stays_quiet_and_a_double_tap_chimes_at_once() {
     let mut app = app(&[]);
     app.handle(Event::Down(Bind::PushToTalk));
     app.handle(Event::Up(Bind::PushToTalk));
-    app.platform.now += crate::hotkey::SETTLE_MS;
+    app.platform_mut().now += SETTLE_MS;
     app.handle(Event::Tick);
-    assert_eq!(app.platform.log, vec!["start:"]);
-    assert!(app.platform.bars.is_empty());
+    assert_eq!(app.platform().log, vec!["start:"]);
+    assert!(app.platform().bars.is_empty());
     app.handle(Event::Down(Bind::PushToTalk));
-    assert_eq!(app.platform.log, vec!["start:", "chime:Start"]);
+    assert_eq!(app.platform().log, vec!["start:", "chime:Start"]);
     assert_eq!(
-        app.platform.bars,
+        app.platform().bars,
         vec![Bar::Listening {
             command: false,
             locked: true
@@ -489,7 +502,7 @@ fn hold_speak_release_pastes_and_records() {
     let mut app = app(&["hello team the build is green"]);
     dictate(&mut app);
     assert_eq!(
-        app.platform.log,
+        app.platform().log,
         vec![
             "start:",
             "chime:Start",
@@ -499,7 +512,7 @@ fn hold_speak_release_pastes_and_records() {
         ]
     );
     assert_eq!(
-        app.platform.bars,
+        app.platform().bars,
         vec![
             Bar::Listening {
                 command: false,
@@ -511,13 +524,13 @@ fn hold_speak_release_pastes_and_records() {
     );
     assert_eq!(app.engines.warmed, 1);
     assert!(app.is_idle());
-    let saved = app.store.last().unwrap();
+    let saved = app.store().last().unwrap();
     assert_eq!(
         (saved.app.as_str(), saved.outcome, saved.words),
         ("Slack", store::Outcome::Pasted, 6)
     );
     assert!(saved.audio.ends_with(".wav"));
-    assert_eq!(app.platform.saved.len(), 1);
+    assert_eq!(app.platform().saved.len(), 1);
     let steps: Vec<Stage> = saved
         .trace
         .iter()
@@ -533,31 +546,31 @@ fn hold_speak_release_pastes_and_records() {
 #[test]
 fn with_no_text_field_the_bar_offers_the_text_to_copy() {
     let mut app = app(&["note to self buy milk", "second try works"]);
-    app.platform.focus = Some(Focus::NotEditable);
+    app.platform_mut().focus = Some(Focus::NotEditable);
     dictate(&mut app);
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Card {
             text: "Note to self buy milk.".into(),
             message: "Select a text box first, then dictate".into()
         }
     );
-    assert!(!app.platform.log.iter().any(|entry| entry.starts_with("paste")));
-    assert_eq!(app.store.last().unwrap().outcome, store::Outcome::Copied);
+    assert!(!app.platform().log.iter().any(|entry| entry.starts_with("paste")));
+    assert_eq!(app.store().last().unwrap().outcome, store::Outcome::Copied);
 
-    app.platform.focus = Some(Focus::Unknown);
+    app.platform_mut().focus = Some(Focus::Unknown);
     app.handle(Event::Down(Bind::PasteLast));
     app.handle(Event::Released);
     assert_eq!(
-        app.platform.log.last().unwrap(),
+        app.platform().log.last().unwrap(),
         "paste:Note to self buy milk.|Standard|usual delay"
     );
-    assert_eq!(app.store.last().unwrap().outcome, store::Outcome::Pasted);
+    assert_eq!(app.store().last().unwrap().outcome, store::Outcome::Pasted);
 
-    app.platform.paste_error = Some("The clipboard is busy".into());
+    app.platform_mut().paste_error = Some("The clipboard is busy".into());
     dictate(&mut app);
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Card {
             text: "Second try works.".into(),
             message: "The clipboard is busy".into()
@@ -569,22 +582,22 @@ fn with_no_text_field_the_bar_offers_the_text_to_copy() {
 fn text_is_not_typed_into_an_app_the_user_switched_to() {
     let mut app = app(&["meeting moved to four", "second note here"]);
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 2000;
-    app.platform.switched_to = Some(("WhatsApp", "whatsapp.exe"));
+    app.platform_mut().now += 2000;
+    app.platform_mut().switched_to = Some(("WhatsApp", "whatsapp.exe"));
     app.handle(Event::Up(Bind::PushToTalk));
-    assert!(!app.platform.log.iter().any(|entry| entry.starts_with("paste")));
+    assert!(!app.platform().log.iter().any(|entry| entry.starts_with("paste")));
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Card {
             text: "Meeting moved to four.".into(),
             message: "You switched away from Slack, so this was not typed".into()
         }
     );
-    assert_eq!(app.store.last().unwrap().outcome, store::Outcome::Copied);
+    assert_eq!(app.store().last().unwrap().outcome, store::Outcome::Copied);
     app.handle(Event::Down(Bind::PasteLast));
     app.handle(Event::Released);
     assert!(app
-        .platform
+        .platform()
         .log
         .last()
         .unwrap()
@@ -620,14 +633,14 @@ fn apps_are_matched_by_process_or_by_name() {
 fn paste_and_copy_last_use_the_corrected_text() {
     let mut app = app(&["see you at for"]);
     dictate(&mut app);
-    let last = app.store.last().unwrap();
-    app.store.set_edited(last.id, "See you at four.").unwrap();
+    let last = app.store().last().unwrap();
+    app.store().set_edited(last.id, "See you at four.").unwrap();
     app.handle(Event::Down(Bind::PasteLast));
     app.handle(Event::Released);
-    assert!(app.platform.log.last().unwrap().starts_with("paste:See you at four."));
+    assert!(app.platform().log.last().unwrap().starts_with("paste:See you at four."));
     app.handle(Event::Down(Bind::CopyLast));
     app.handle(Event::Released);
-    assert_eq!(app.platform.log.last().unwrap(), "copy:See you at four.");
+    assert_eq!(app.platform().log.last().unwrap(), "copy:See you at four.");
 }
 
 #[test]
@@ -639,14 +652,14 @@ fn retention_applies_without_waiting_for_a_dictation() {
         text: "old".into(),
         ..store::Dictation::default()
     };
-    app.store.add_dictation(&old).unwrap();
+    app.store().add_dictation(&old).unwrap();
     assert!(!app.apply_retention());
-    assert_eq!(app.store.all().unwrap().len(), 1);
+    assert_eq!(app.store().all().unwrap().len(), 1);
     set(&mut app, |s| s.retention = Retention::Day);
     assert!(app.apply_retention());
-    assert!(app.store.all().unwrap().is_empty());
+    assert!(app.store().all().unwrap().is_empty());
     assert!(!app.apply_retention());
-    assert!(app.platform.log.contains(&"delete:old.wav".to_string()));
+    assert!(app.platform().log.contains(&"delete:old.wav".to_string()));
 }
 
 #[test]
@@ -656,18 +669,18 @@ fn copy_and_paste_last_with_and_without_history() {
     app.handle(Event::Released);
     app.handle(Event::Down(Bind::PasteLast));
     app.handle(Event::Released);
-    let messages: Vec<String> = app.platform.bars.iter().map(|bar| format!("{bar:?}")).collect();
+    let messages: Vec<String> = app.platform().bars.iter().map(|bar| format!("{bar:?}")).collect();
     assert!(messages[0].contains("Nothing to copy yet") && messages[1].contains("Nothing to paste yet"));
     dictate(&mut app);
     app.handle(Event::Down(Bind::CopyLast));
     app.handle(Event::Released);
-    assert_eq!(app.platform.log.last().unwrap(), "copy:First words spoken here.");
-    assert!(format!("{:?}", app.platform.bars.last().unwrap()).contains("Copied your last dictation"));
-    app.platform.copy_error = Some("The clipboard is busy".into());
+    assert_eq!(app.platform().log.last().unwrap(), "copy:First words spoken here.");
+    assert!(format!("{:?}", app.platform().bars.last().unwrap()).contains("Copied your last dictation"));
+    app.platform_mut().copy_error = Some("The clipboard is busy".into());
     app.handle(Event::Down(Bind::CopyLast));
     app.handle(Event::Released);
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Notice {
             message: "The clipboard is busy".into(),
             error: true,
@@ -680,14 +693,14 @@ fn copy_and_paste_last_with_and_without_history() {
 fn cancel_then_undo_transcribes_the_kept_recording() {
     let mut app = app(&["this was nearly lost"]);
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 900;
+    app.platform_mut().now += 900;
     app.handle(Event::Tick);
     app.handle(Event::Down(Bind::Cancel));
-    let cancelled = &app.store.attempts(1).unwrap()[0];
+    let cancelled = &app.store().attempts(1).unwrap()[0];
     assert_eq!(cancelled.ending, store::Ending::Cancelled);
     assert_eq!(cancelled.trace.last().unwrap().stage, Stage::Stop);
     assert_eq!(
-        app.platform.bars[1..],
+        app.platform().bars[1..],
         [
             Bar::Idle,
             Bar::Notice {
@@ -697,43 +710,43 @@ fn cancel_then_undo_transcribes_the_kept_recording() {
             }
         ]
     );
-    assert!(app.store.last().is_none());
+    assert!(app.store().last().is_none());
     app.handle(Event::Undo);
     assert!(app
-        .platform
+        .platform()
         .log
         .last()
         .unwrap()
         .starts_with("paste:This was nearly lost."));
     assert!(app.is_idle());
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 100;
+    app.platform_mut().now += 100;
     app.handle(Event::Up(Bind::PushToTalk));
-    app.platform.now += 600;
+    app.platform_mut().now += 600;
     app.handle(Event::Tick);
-    let before = app.platform.log.len();
+    let before = app.platform().log.len();
     app.handle(Event::Undo);
-    assert_eq!(app.platform.log.len(), before);
-    assert_eq!(app.store.attempts(10).unwrap().len(), 1);
+    assert_eq!(app.platform().log.len(), before);
+    assert_eq!(app.store().attempts(10).unwrap().len(), 1);
 }
 
 #[test]
 fn silence_noise_and_failures_are_explained() {
     let mut app = app(&["[BLANK_AUDIO]"]);
-    app.platform.audio = vec![0.0; 32_000];
+    app.platform_mut().audio = vec![0.0; 32_000];
     dictate(&mut app);
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Notice {
             message: "No speech heard. Is your microphone muted?".into(),
             error: true,
             undo: false
         }
     );
-    app.platform.audio = tone(2000, 0.3);
+    app.platform_mut().audio = tone(2000, 0.3);
     dictate(&mut app);
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Notice {
             message: "Didn't catch that".into(),
             error: false,
@@ -744,15 +757,15 @@ fn silence_noise_and_failures_are_explained() {
     app.engines.broken = Some("The speech model is still downloading".into());
     dictate(&mut app);
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Notice {
             message: "The speech model is still downloading".into(),
             error: true,
             undo: true
         }
     );
-    assert_eq!(app.platform.log.last().unwrap(), "chime:Error");
-    let attempts = app.store.attempts(10).unwrap();
+    assert_eq!(app.platform().log.last().unwrap(), "chime:Error");
+    let attempts = app.store().attempts(10).unwrap();
     let endings: Vec<store::Ending> = attempts.iter().map(|attempt| attempt.ending).collect();
     assert_eq!(
         endings,
@@ -767,12 +780,17 @@ fn silence_noise_and_failures_are_explained() {
     app.engines.broken = None;
     app.engines.asr = Fixed::new(&["now it works fine"]);
     app.handle(Event::Undo);
-    assert!(app.platform.log.last().unwrap().starts_with("paste:Now it works fine."));
+    assert!(app
+        .platform()
+        .log
+        .last()
+        .unwrap()
+        .starts_with("paste:Now it works fine."));
 
-    app.platform.mic_error = Some("No microphone found".into());
+    app.platform_mut().mic_error = Some("No microphone found".into());
     app.handle(Event::Down(Bind::PushToTalk));
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Notice {
             message: "No microphone found".into(),
             error: true,
@@ -794,7 +812,7 @@ fn settings_shape_the_session() {
     });
     dictate(&mut app);
     assert_eq!(
-        app.platform.log,
+        app.platform().log,
         vec![
             "start:USB Mic",
             "mute:true",
@@ -804,19 +822,19 @@ fn settings_shape_the_session() {
             "enter"
         ]
     );
-    assert_eq!(app.store.last().unwrap().audio, "");
+    assert_eq!(app.store().last().unwrap().audio, "");
 
     app.engines.asr = Fixed::new(&["press enter", "quiet one"]);
     dictate(&mut app);
-    assert_eq!(app.platform.log.last().unwrap(), "enter");
-    assert!(!app.platform.log[6..].iter().any(|entry| entry.starts_with("paste")));
+    assert_eq!(app.platform().log.last().unwrap(), "enter");
+    assert!(!app.platform().log[6..].iter().any(|entry| entry.starts_with("paste")));
 
     set(&mut app, |s| s.retention = Retention::Never);
     dictate(&mut app);
-    assert!(app.store.all().unwrap().is_empty());
-    app.platform.audio = vec![0.0; 32_000];
+    assert!(app.store().all().unwrap().is_empty());
+    app.platform_mut().audio = vec![0.0; 32_000];
     dictate(&mut app);
-    assert!(app.store.attempts(10).unwrap().is_empty());
+    assert!(app.store().attempts(10).unwrap().is_empty());
 }
 
 #[test]
@@ -828,8 +846,8 @@ fn retention_removes_old_recordings_and_survives_a_full_disk() {
         text: "old".into(),
         ..store::Dictation::default()
     };
-    app.store.add_dictation(&old).unwrap();
-    app.store
+    app.store().add_dictation(&old).unwrap();
+    app.store()
         .add_attempt(&store::Attempt {
             created_at: 1_700_000_000,
             ..store::Attempt::default()
@@ -837,11 +855,11 @@ fn retention_removes_old_recordings_and_survives_a_full_disk() {
         .unwrap();
     set(&mut app, |s| s.retention = Retention::Day);
     dictate(&mut app);
-    assert!(app.platform.log.contains(&"delete:old.wav".to_string()));
-    assert!(app.store.attempts(10).unwrap().is_empty());
-    app.platform.save_fails = true;
+    assert!(app.platform().log.contains(&"delete:old.wav".to_string()));
+    assert!(app.store().attempts(10).unwrap().is_empty());
+    app.platform_mut().save_fails = true;
     dictate(&mut app);
-    assert_eq!(app.store.last().unwrap().audio, "");
+    assert_eq!(app.store().last().unwrap().audio, "");
 }
 
 #[test]
@@ -849,19 +867,19 @@ fn hands_free_notices_and_limits() {
     let mut app = app(&["long talk"]);
     app.handle(Event::BarClick);
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Listening {
             command: false,
             locked: true
         }
     );
-    app.platform.now += crate::session::WARN_MS;
+    app.platform_mut().now += WARN_MS;
     app.handle(Event::Tick);
-    assert!(format!("{:?}", app.platform.bars.last().unwrap()).contains("One minute left"));
-    app.platform.now += 60_000;
+    assert!(format!("{:?}", app.platform().bars.last().unwrap()).contains("One minute left"));
+    app.platform_mut().now += 60_000;
     app.handle(Event::Tick);
     assert!(app
-        .platform
+        .platform()
         .bars
         .iter()
         .any(|bar| format!("{bar:?}").contains("20-minute limit")));
@@ -873,25 +891,25 @@ fn command_mode_sends_the_selection_to_the_model() {
     let mut app = app(&["make it formal"]);
     app.engines.llm = Some(Scripted::new(vec![Ok("Selected words, formally.".into())]));
     app.handle(Event::Down(Bind::Command));
-    app.platform.now += 400;
+    app.platform_mut().now += 400;
     app.handle(Event::Tick);
     assert_eq!(
-        app.platform.bars.last().unwrap(),
+        app.platform().bars.last().unwrap(),
         &Bar::Listening {
             command: true,
             locked: false
         }
     );
-    app.platform.now += 1100;
+    app.platform_mut().now += 1100;
     app.handle(Event::Up(Bind::Command));
     assert_eq!(
-        app.platform.log.last().unwrap(),
+        app.platform().log.last().unwrap(),
         "paste:Selected words, formally.|Standard|usual delay"
     );
     assert!(app.engines.llm.as_ref().unwrap().seen.borrow()[0]
         .1
         .contains("selected words"));
-    assert!(app.store.last().unwrap().command);
+    assert!(app.store().last().unwrap().command);
 }
 
 #[test]
@@ -913,29 +931,29 @@ fn controller_skips_a_failing_rewriter_and_resets_on_settings_changes() {
     let retry = app.rewrite_retry_at_ms().unwrap();
     dictate(&mut app);
     assert_eq!(app.engines.llm.as_ref().unwrap().seen.borrow().len(), 2);
-    assert!(!app.store.last().unwrap().rewritten);
-    app.platform.now = retry;
+    assert!(!app.store().last().unwrap().rewritten);
+    app.platform_mut().now = retry;
     assert_eq!(app.rewrite_retry_at_ms(), None);
     dictate(&mut app);
-    assert!(app.store.last().unwrap().rewritten);
+    assert!(app.store().last().unwrap().rewritten);
     dictate(&mut app);
     dictate(&mut app);
     assert!(app.rewrite_retry_at_ms().is_some());
     set(&mut app, |s| s.rewrite.model = "replacement model".into());
     dictate(&mut app);
-    assert!(app.store.last().unwrap().rewritten);
+    assert!(app.store().last().unwrap().rewritten);
     assert_eq!(app.rewrite_retry_at_ms(), None);
 }
 
 #[test]
 fn busy_notice_reaches_the_bar() {
     let mut app = app(&[]);
-    app.session.handle(Event::Down(Bind::HandsFree), 0);
-    app.session.handle(Event::BarClick, 5000);
-    app.platform.now = 6000;
+    app.session_mut().handle(Event::Down(Bind::HandsFree), 0);
+    app.session_mut().handle(Event::BarClick, 5000);
+    app.platform_mut().now = 6000;
     app.handle(Event::Down(Bind::PushToTalk));
     assert_eq!(
-        app.platform.bars,
+        app.platform().bars,
         vec![Bar::Notice {
             message: "Still working on your last dictation".into(),
             error: false,
@@ -955,8 +973,12 @@ fn the_nightly_review_runs_when_due() {
     let report = app.review_if_due(false, &|| true).unwrap().unwrap();
     assert_eq!(report.reviewed, 2);
     assert_eq!(report.learned.len(), 1);
-    assert_eq!(app.store.dictionary().unwrap()[0].term, "Sumedh");
-    assert!(app.store.get("teacher_last_report").unwrap().contains("\"reviewed\":2"));
+    assert_eq!(app.store().dictionary().unwrap()[0].term, "Sumedh");
+    assert!(app
+        .store()
+        .get("teacher_last_report")
+        .unwrap()
+        .contains("\"reviewed\":2"));
     assert!(app.review_if_due(false, &|| true).is_none());
     assert_eq!(
         app.review_if_due(true, &|| true).unwrap().unwrap(),
@@ -977,15 +999,15 @@ fn the_nightly_review_runs_when_due() {
 #[test]
 fn command_retry_uses_the_original_selection() {
     let mut app = app(&["make it formal", "make it formal"]);
-    app.platform.selected = Some("the original selection".into());
+    app.platform_mut().selected = Some("the original selection".into());
     app.engines.llm = Some(Scripted::new(vec![
         Err("server unavailable".into()),
         Ok("Original selection, formally.".into()),
     ]));
     app.handle(Event::Down(Bind::Command));
-    app.platform.now += 1500;
+    app.platform_mut().now += 1500;
     app.handle(Event::Up(Bind::Command));
-    app.platform.selected = Some("different selected words".into());
+    app.platform_mut().selected = Some("different selected words".into());
     app.handle(Event::Undo);
     let seen = app.engines.llm.as_ref().unwrap().seen.borrow();
     assert_eq!(seen.len(), 2);
@@ -993,21 +1015,21 @@ fn command_retry_uses_the_original_selection() {
         assert!(user.contains("the original selection"));
         assert!(!user.contains("different selected words"));
     }
-    assert_eq!(app.platform.selection_reads, 1);
-    assert_eq!(app.store.last().unwrap().text, "Original selection, formally.");
+    assert_eq!(app.platform().selection_reads, 1);
+    assert_eq!(app.store().last().unwrap().text, "Original selection, formally.");
 }
 
 #[test]
 fn cancelled_commands_keep_the_selection_for_undo() {
     let mut app = app(&["make it formal"]);
     app.engines.llm = Some(Scripted::new(vec![Ok("Original selection, formally.".into())]));
-    app.platform.selected = Some("original selection".into());
+    app.platform_mut().selected = Some("original selection".into());
     app.handle(Event::Down(Bind::Command));
-    app.platform.now += 1000;
+    app.platform_mut().now += 1000;
     app.handle(Event::BarCancel);
-    app.platform.selected = Some(String::new());
+    app.platform_mut().selected = Some(String::new());
     app.handle(Event::Undo);
-    assert_eq!(app.platform.selection_reads, 1);
+    assert_eq!(app.platform().selection_reads, 1);
     assert!(app.engines.llm.as_ref().unwrap().seen.borrow()[0]
         .1
         .contains("original selection"));
@@ -1016,14 +1038,14 @@ fn cancelled_commands_keep_the_selection_for_undo() {
 #[test]
 fn retrying_a_silent_recording_keeps_what_is_known_of_the_recognisers_speed() {
     let mut app = app(&[]);
-    app.platform.audio = vec![0.0; 32_000];
+    app.platform_mut().audio = vec![0.0; 32_000];
     app.handle(Event::Down(Bind::PushToTalk));
-    app.platform.now += 2000;
-    app.last_piece_recognition_ms = 5000;
+    app.platform_mut().now += 2000;
+    *app.last_piece_recognition_ms_mut() = 5000;
     app.handle(Event::BarCancel);
     app.handle(Event::Undo);
     assert!(app.engines.asr.heard.is_empty());
-    assert_eq!(app.last_piece_recognition_ms, 5000);
+    assert_eq!(app.last_piece_recognition_ms(), 5000);
 }
 
 #[test]
@@ -1031,21 +1053,21 @@ fn failed_history_insert_deletes_audio_and_preserves_delivery_status() {
     for pasted in [true, false] {
         let mut app = app(&["please save these dictated words"]);
         let path = speechify_core::testing::temp_dir("failed-history").join("history.db");
-        app.store = Store::open(&path).unwrap();
+        *app.store_mut() = Store::open(&path).unwrap();
         let db = rusqlite::Connection::open(&path).unwrap();
         db.execute_batch(
             "CREATE TRIGGER fail_insert BEFORE INSERT ON dictations BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
         )
         .unwrap();
         if !pasted {
-            app.platform.focus = Some(Focus::NotEditable);
+            app.platform_mut().focus = Some(Focus::NotEditable);
         }
         dictate(&mut app);
-        assert!(app.store.all().unwrap().is_empty());
-        assert_eq!(app.platform.saved.len(), 1);
-        let name = app.platform.saved[0].split(':').next().unwrap();
-        assert!(app.platform.log.contains(&format!("delete:{name}")));
-        let bar = app.platform.bars.last().unwrap();
+        assert!(app.store().all().unwrap().is_empty());
+        assert_eq!(app.platform().saved.len(), 1);
+        let name = app.platform().saved[0].split(':').next().unwrap();
+        assert!(app.platform().log.contains(&format!("delete:{name}")));
+        let bar = app.platform().bars.last().unwrap();
         if pasted {
             assert!(matches!(bar, Bar::Notice { message, error: true, undo: false }
                     if message.contains("Text pasted") && message.contains("disk full")));
@@ -1060,12 +1082,12 @@ fn failed_history_insert_deletes_audio_and_preserves_delivery_status() {
 fn never_retention_prunes_existing_history_and_recordings() {
     let mut app = app(&["previous recording", "private recording"]);
     dictate(&mut app);
-    let audio = app.store.last().unwrap().audio;
+    let audio = app.store().last().unwrap().audio;
     set(&mut app, |s| s.retention = Retention::Never);
     dictate(&mut app);
-    assert!(app.store.all().unwrap().is_empty());
-    assert!(app.platform.log.contains(&format!("delete:{audio}")));
-    assert_eq!(app.platform.saved.len(), 1);
+    assert!(app.store().all().unwrap().is_empty());
+    assert!(app.platform().log.contains(&format!("delete:{audio}")));
+    assert_eq!(app.platform().saved.len(), 1);
 }
 
 #[test]
@@ -1085,8 +1107,8 @@ fn interrupted_teacher_review_remains_due_the_same_day() {
         .unwrap()
         .unwrap();
     assert_eq!(first.reviewed, 1);
-    assert!(app.store.get("teacher_last_run").is_none());
-    assert_eq!(app.store.pending_review(10).unwrap().len(), 1);
+    assert!(app.store().get("teacher_last_run").is_none());
+    assert_eq!(app.store().pending_review(10).unwrap().len(), 1);
     assert_eq!(app.review_if_due(false, &|| true).unwrap().unwrap().reviewed, 1);
-    assert!(app.store.get("teacher_last_run").is_some());
+    assert!(app.store().get("teacher_last_run").is_some());
 }

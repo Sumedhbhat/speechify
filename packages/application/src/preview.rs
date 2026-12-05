@@ -30,7 +30,3 @@ impl Library {
             .unwrap_or_default()
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/preview.rs"]
-mod tests;

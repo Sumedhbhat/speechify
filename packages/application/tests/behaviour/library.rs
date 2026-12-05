@@ -1,5 +1,6 @@
-use super::*;
+use speechify_application::library::{Library, Rule};
 use speechify_core::context::Category;
+use speechify_core::store::Clock;
 
 pub fn clock() -> Clock {
     Clock {
@@ -13,7 +14,7 @@ pub fn library(name: &str) -> Library {
 }
 
 pub fn with_missing_data_dir(mut library: Library) -> Library {
-    library.data_dir = library.data_dir.join("missing");
+    library.set_data_dir(library.data_dir().join("missing"));
     library
 }
 

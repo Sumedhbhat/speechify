@@ -40,7 +40,3 @@ impl Library {
         Ok(insights::compute(&dictations, self.now()))
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/history.rs"]
-mod tests;

@@ -1,4 +1,4 @@
-use crate::library::tests::{clock, library};
+use crate::library::{clock, library};
 use speechify_core::testing::dictation;
 
 #[test]

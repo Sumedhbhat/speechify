@@ -102,6 +102,7 @@ impl Key {
         })
     }
 
+    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     fn name(self) -> String {
         match self {
             Key::Char(c) => c.to_string(),
@@ -435,6 +436,9 @@ impl Tracker {
     }
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/hotkey.rs"]
-mod tests;
+#[cfg(feature = "fakes")]
+impl Shortcut {
+    pub fn double(&self) -> bool {
+        self.double
+    }
+}

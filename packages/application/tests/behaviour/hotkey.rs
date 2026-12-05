@@ -1,5 +1,7 @@
-use super::*;
+use speechify_application::hotkey::{Bind, Chord, Edge, Key, Shortcut, Tracker, SETTLE_MS};
+use speechify_application::session::TAP_MS;
 use speechify_core::settings::Hotkeys;
+use std::collections::BTreeSet;
 use Key::*;
 
 fn keys(list: &[Key]) -> BTreeSet<Key> {
@@ -25,7 +27,11 @@ fn right_shift() -> Hotkeys {
     }
 }
 
-impl Tracker {
+trait Edges {
+    fn edges(&mut self, pressed: &BTreeSet<Key>, now: u64) -> Vec<Edge>;
+}
+
+impl Edges for Tracker {
     fn edges(&mut self, pressed: &BTreeSet<Key>, now: u64) -> Vec<Edge> {
         self.update(pressed, now).into_iter().map(|(edge, _)| edge).collect()
     }
@@ -330,12 +336,12 @@ fn double_right_shift() -> Hotkeys {
 fn parses_a_double_tap() {
     for text in ["Right Shift x2", " right shift X2 ", "Right Shift  x2"] {
         let shortcut = Shortcut::parse(text).unwrap();
-        assert!(shortcut.double, "{text}");
+        assert!(shortcut.double(), "{text}");
         assert_eq!(shortcut.to_string(), "Right Shift x2", "{text}");
     }
     assert_eq!(Shortcut::parse("Ctrl+Win x2").unwrap().to_string(), "Ctrl+Meta x2");
     let single = Shortcut::parse("Alt+Shift+Z").unwrap();
-    assert!(!single.double);
+    assert!(!single.double());
     assert_eq!(single.to_string(), "Alt+Shift+Z");
     assert_eq!(
         Shortcut::parse("Right Shiftx2").unwrap_err(),

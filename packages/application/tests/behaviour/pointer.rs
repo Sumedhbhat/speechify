@@ -1,4 +1,4 @@
-use super::*;
+use speechify_application::pointer::{over, Area, Change, Seen, Tracker};
 
 const HANDLE: Area = [82.0, 34.0, 56.0, 10.0];
 

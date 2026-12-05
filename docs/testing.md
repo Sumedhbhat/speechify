@@ -30,18 +30,18 @@ npx vitest                                 # watch mode
 
 ## Where tests live
 
-Tests never sit in source files. There are two layouts while the stack is being rewritten, and `core` has moved to the second:
+Tests never sit in source files. There are two layouts while the stack is being rewritten, and `core` and `application` have moved to the second:
 
-**Behaviour tests (`core`).** `packages/core/tests/behaviour/` is one Cargo integration test target. `main.rs` declares one module per file, and the files mirror `src/`: the tests for `packages/core/src/format/numbers.rs` are in `packages/core/tests/behaviour/format/numbers.rs`. Integration tests compile `core` the way `application` does, so they reach only what is public. That is the point: a test breaks when behaviour changes, not when a private function is renamed or a file is split. All of a crate's tests share one target because each file in `tests/` would otherwise be its own binary linking the whole crate.
+**Behaviour tests (`core`, `application`).** `packages/core/tests/behaviour/` and `packages/application/tests/behaviour/` are each one Cargo integration test target. `main.rs` declares one module per file, and the files mirror `src/`: the tests for `packages/core/src/format/numbers.rs` are in `packages/core/tests/behaviour/format/numbers.rs`. Integration tests compile the crate the way its users do, so they reach only what is public. That is the point: a test breaks when behaviour changes, not when a private function is renamed or a file is split. All of a crate's tests share one target because each file in `tests/` would otherwise be its own binary linking the whole crate.
 
 They still need two things outside the public API:
 
-- **Fakes.** `core` lists itself as a dev-dependency with its `fakes` feature on (`dev-features: { core: ["fakes"] }` in `packages/core/moon.yml`), so `Fixed`, `Scripted` and `packages/core/src/testing.rs` are built for the tests.
-- **Internals some tests still reach.** A private item a test calls carries `#[cfg_attr(feature = "fakes", visibility::make(pub))]` ([`visibility`](https://crates.io/crates/visibility)): public in test builds, private in the app. A private field a test reads gets an accessor in a `#[cfg(feature = "fakes")] impl` block at the end of its file. `grep -rn 'visibility::make\|cfg(feature = "fakes")' packages/core/src` lists every such dependency; the rewrite should make that list shorter, never longer.
+- **Fakes.** Each crate lists itself as a dev-dependency with its `fakes` feature on (`dev-features: { core: ["fakes"] }` in `packages/core/moon.yml`, `application: ["fakes"]` in `packages/application/moon.yml`), so `Fixed`, `Scripted`, `packages/core/src/testing.rs` and the test-only accessors are built for the tests.
+- **Internals some tests still reach.** A private item a test calls carries `#[cfg_attr(feature = "fakes", visibility::make(pub))]` ([`visibility`](https://crates.io/crates/visibility)): public in test builds, private in the app. A private field a test reads gets an accessor in a `#[cfg(feature = "fakes")] impl` block at the end of its file. `grep -rn 'visibility::make\|cfg(feature = "fakes")' packages/core/src packages/application/src` lists every such dependency; the rewrite should make that list shorter, never longer.
 
 Test-only helpers shared by several test files are `pub(crate)` items in a test file (for example `Talker` in `packages/core/tests/behaviour/asr.rs`), or in `packages/core/src/testing.rs` when `application`'s tests need them too.
 
-**Child-module tests (`application`, `os`, `desktop`, `perf`, `bench`).** These are in the crate's `tests/unit/` folder, mirroring `src/`, and the source file ends with the only line that points at them:
+**Child-module tests (`os`, `desktop`, `perf`, `bench`).** These are in the crate's `tests/unit/` folder, mirroring `src/`, and the source file ends with the only line that points at them:
 
 ```rust
 #[cfg(test)]

@@ -1,5 +1,6 @@
-use super::*;
+use speechify_application::insights::{compute, date};
 use speechify_core::context::Category;
+use speechify_core::store::{Clock, Dictation, Outcome};
 use speechify_core::testing::dictation;
 
 const DAY: i64 = 20_467;

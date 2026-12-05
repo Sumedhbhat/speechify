@@ -129,6 +129,7 @@ impl Download {
         self.run_with(|progress| catalog::download(dir, &model, progress), report);
     }
 
+    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     fn run_with(
         self,
         fetch: impl FnOnce(&mut dyn FnMut(u64, u64) -> bool) -> Result<PathBuf>,
@@ -220,6 +221,31 @@ impl Pull {
     }
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/models.rs"]
-mod tests;
+#[cfg(feature = "fakes")]
+impl SpeechModel {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn installed(&self) -> bool {
+        self.installed
+    }
+    pub fn active(&self) -> bool {
+        self.active
+    }
+    pub fn teacher(&self) -> bool {
+        self.teacher
+    }
+}
+
+#[cfg(feature = "fakes")]
+impl Progress {
+    pub fn new(id: &str, done: u64, total: u64, finished: bool, error: &str) -> Progress {
+        Progress {
+            id: id.into(),
+            done,
+            total,
+            finished,
+            error: error.into(),
+        }
+    }
+}

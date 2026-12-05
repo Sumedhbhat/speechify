@@ -11,15 +11,19 @@ project:
         description: "The use cases behind the desktop: dictation, review, history, vocabulary, settings and models, reached through the platform and engine contracts"
       dev-features:
         core: ["fakes"]
+        application: ["fakes"]
       dependencies:
         serde: { features: ["derive"] }
         serde_json: {}
+        visibility: { optional: true }
+      features:
+        fakes: ["dep:visibility"]
       dev-dependencies:
         rusqlite: { features: ["bundled"] }
 
 tasks:
   lint:
-    script: "cargo fmt -p speechify-application --check && cargo clippy -p speechify-application --all-targets --locked -- -D warnings && ast-grep scan --error packages/application && ast-grep test --skip-snapshot-tests"
+    script: "cargo fmt -p speechify-application --check && cargo clippy -p speechify-application --all-targets --all-features --locked -- -D warnings && ast-grep scan --error packages/application && ast-grep test --skip-snapshot-tests"
     inputs:
       - "**/*"
       - "project://^?filter=**/*&filter=!**/*.md"

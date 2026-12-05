@@ -1,5 +1,6 @@
-use super::*;
-use crate::library::tests::{clock, library};
+use crate::library::{clock, library};
+use speechify_application::review::{finished, save_report};
+use speechify_core::teacher::Report;
 use speechify_core::testing::dictation;
 
 #[test]
@@ -7,7 +8,12 @@ fn status_reads_what_the_last_review_left() {
     let library = library("review-status");
     let empty = library.review_status(false);
     assert_eq!(
-        (empty.running, empty.last_run, empty.report.is_none(), empty.waiting),
+        (
+            empty.running(),
+            empty.last_run(),
+            empty.report().is_none(),
+            empty.waiting()
+        ),
         (false, None, true, 0)
     );
 
@@ -24,10 +30,10 @@ fn status_reads_what_the_last_review_left() {
         },
     );
     let status = library.review_status(true);
-    assert!(status.running);
-    assert_eq!(status.last_run, Some(42));
-    assert_eq!(status.report.unwrap().reviewed, 3);
-    assert_eq!(status.waiting, 1);
+    assert!(status.running());
+    assert_eq!(status.last_run(), Some(42));
+    assert_eq!(status.report().unwrap().reviewed, 3);
+    assert_eq!(status.waiting(), 1);
     assert_eq!(
         serde_json::to_value(library.review_status(false)).unwrap()["last_run"],
         serde_json::json!(42)

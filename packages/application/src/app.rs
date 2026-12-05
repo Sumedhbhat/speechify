@@ -59,6 +59,7 @@ pub trait Engines {
     fn warm(&mut self, settings: &Settings);
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn targets_share_application(focused: &Target, recorded: &Target) -> bool {
     if !focused.process.is_empty() && !recorded.process.is_empty() {
         focused.process.eq_ignore_ascii_case(&recorded.process)
@@ -67,6 +68,7 @@ fn targets_share_application(focused: &Target, recorded: &Target) -> bool {
     }
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn matches_configured_speech_model(recorded_model: &str, speech_settings: &speechify_core::settings::Speech) -> bool {
     if speech_settings.remote_url.trim().is_empty() {
         let local_model = speechify_core::catalog::dictation();
@@ -76,6 +78,7 @@ fn matches_configured_speech_model(recorded_model: &str, speech_settings: &speec
     }
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn app_name(target: &Target) -> &str {
     if target.app.is_empty() {
         "that app"
@@ -107,6 +110,7 @@ pub struct Controller<P: Platform, E: Engines> {
 }
 
 impl<P: Platform, E: Engines> Controller<P, E> {
+    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     pub(crate) fn new(platform: P, engines: E, store: Store) -> Self {
         let rewrite_settings = store.settings().rewrite;
         // Until a piece has been timed, the last dictation says how slow the
@@ -593,6 +597,30 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     }
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/app.rs"]
-mod tests;
+#[cfg(feature = "fakes")]
+impl<P: Platform, E: Engines> Controller<P, E> {
+    pub fn platform(&self) -> &P {
+        &self.platform
+    }
+    pub fn platform_mut(&mut self) -> &mut P {
+        &mut self.platform
+    }
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+    pub fn store_mut(&mut self) -> &mut Store {
+        &mut self.store
+    }
+    pub fn draft(&self) -> &Draft {
+        &self.draft
+    }
+    pub fn session_mut(&mut self) -> &mut Session {
+        &mut self.session
+    }
+    pub fn last_piece_recognition_ms(&self) -> u64 {
+        self.last_piece_recognition_ms
+    }
+    pub fn last_piece_recognition_ms_mut(&mut self) -> &mut u64 {
+        &mut self.last_piece_recognition_ms
+    }
+}

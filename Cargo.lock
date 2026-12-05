@@ -4590,7 +4590,9 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "speechify-application",
  "speechify-core",
+ "visibility",
 ]
 
 [[package]]

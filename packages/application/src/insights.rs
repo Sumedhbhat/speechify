@@ -58,6 +58,7 @@ fn local_day(dictation: &Dictation) -> i64 {
 }
 
 /// Days since the epoch to a calendar date (Howard Hinnant's algorithm).
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn date(day: i64) -> String {
     let shifted_day = day + 719_468;
     let era = shifted_day.div_euclid(146_097);
@@ -105,6 +106,7 @@ fn percentile(sorted: &[u32], fraction: f64) -> u32 {
     sorted[((sorted.len() - 1) as f64 * fraction).round() as usize]
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(crate) fn compute(dictations: &[Dictation], clock: Clock) -> Insights {
     let today = (clock.now + clock.offset_min as i64 * 60).div_euclid(86_400);
     let delivered_dictations: Vec<&Dictation> = dictations
@@ -192,7 +194,3 @@ pub(crate) fn compute(dictations: &[Dictation], clock: Clock) -> Insights {
         (!scores.is_empty()).then(|| (1.0 - scores.iter().sum::<f64>() / scores.len() as f64).clamp(0.0, 1.0));
     insights
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/insights.rs"]
-mod tests;

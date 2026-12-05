@@ -1,4 +1,4 @@
-use crate::library::tests::{library, with_missing_data_dir};
+use crate::library::{library, with_missing_data_dir};
 
 #[test]
 fn formats_with_the_users_settings() {

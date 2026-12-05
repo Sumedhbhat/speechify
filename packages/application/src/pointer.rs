@@ -58,7 +58,3 @@ impl Tracker {
         })
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/pointer.rs"]
-mod tests;

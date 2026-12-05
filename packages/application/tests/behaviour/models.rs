@@ -1,15 +1,11 @@
-use super::*;
-use crate::library::tests::library;
+use crate::library::library;
+use speechify_application::models::{pull_rewrite_model, rewrite_status, Downloads, Progress};
+use speechify_core::catalog;
+use speechify_core::settings::Settings;
 use speechify_core::testing::{Reply, Server};
 
 fn progress(id: &str, done: u64, total: u64, finished: bool, error: &str) -> Progress {
-    Progress {
-        id: id.into(),
-        done,
-        total,
-        finished,
-        error: error.into(),
-    }
+    Progress::new(id, done, total, finished, error)
 }
 
 #[test]
@@ -22,13 +18,13 @@ fn lists_the_catalog_with_what_is_installed() {
         .set_len(dictation.bytes)
         .unwrap();
     let models = library.speech_models();
-    let active = models.iter().find(|model| model.active).unwrap();
+    let active = models.iter().find(|model| model.active()).unwrap();
     assert_eq!(
-        (active.id.as_str(), active.installed, active.teacher),
+        (active.id(), active.installed(), active.teacher()),
         (dictation.id.as_str(), true, false)
     );
-    let teacher = models.iter().find(|model| model.teacher).unwrap();
-    assert!(!teacher.installed && !teacher.active);
+    let teacher = models.iter().find(|model| model.teacher()).unwrap();
+    assert!(!teacher.installed() && !teacher.active());
     let json = serde_json::to_value(&models[0]).unwrap();
     for field in [
         "id",
