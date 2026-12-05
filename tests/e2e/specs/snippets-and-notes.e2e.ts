@@ -1,62 +1,74 @@
-import { $, $$, browser, expect } from "@wdio/globals";
-import { openPage, tryFormat, typeInto } from "../support/ui.ts";
+import type { Page } from "@playwright/test";
+import { expect, test } from "../support/test.ts";
+import { openPage, tryFormat } from "../support/ui.ts";
 
-const snippet = (trigger: string) =>
-  $(`//li[contains(@class, "item")][.//strong[.=${JSON.stringify(`“${trigger}”`)}]]`);
+function snippet(page: Page, trigger: string) {
+  return page.locator(".item").filter({ hasText: `“${trigger}”` });
+}
 
-describe("Snippets", () => {
-  before(async () => {
-    await openPage("snippets");
-  });
+test.describe("Snippets", () => {
+  test.beforeEach(async ({ page }) => openPage(page, "Snippets"));
 
-  it("shows the seeded snippet", async () => {
-    await expect(snippet("my address").$(".expansion")).toHaveText(
+  test("shows the seeded snippet", async ({ page }) => {
+    await expect(snippet(page, "my address").locator(".expansion")).toHaveText(
       "42 Lake View Road, Bengaluru 560001",
     );
   });
 
-  it("adds, edits and deletes a snippet", async () => {
-    await typeInto("#snippet-trigger", "my email");
-    await typeInto("#snippet-expansion", "me@example.com");
-    await $("button=Add snippet").click();
-    await expect(snippet("my email").$(".expansion")).toHaveText("me@example.com");
+  test("adds, edits, deletes and expands snippets", async ({ page }) => {
+    const expansion = page.getByLabel("Type this");
+    await test.step("Add an email snippet", async () => {
+      await page.getByLabel("When I say").fill("my email");
+      await expansion.fill("me@example.com");
+      await page.getByRole("button", { name: "Add snippet" }).click();
+      await expect(snippet(page, "my email").locator(".expansion")).toHaveText("me@example.com");
+    });
 
-    await $('[aria-label="Edit my email"]').click();
-    await expect($("h2=Edit snippet")).toBeDisplayed();
-    await typeInto("#snippet-expansion", "hello@example.com");
-    await $("button=Save changes").click();
-    await expect(snippet("my email").$(".expansion")).toHaveText("hello@example.com");
+    await test.step("Edit the email snippet and delete the address snippet", async () => {
+      await page.getByRole("button", { name: "Edit my email" }).click();
+      await expect(page.getByRole("heading", { name: "Edit snippet" })).toBeVisible();
+      await expansion.fill("hello@example.com");
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await expect(snippet(page, "my email").locator(".expansion")).toHaveText("hello@example.com");
 
-    await $('[aria-label="Delete my address"]').click();
-    await expect(snippet("my address")).not.toBeExisting();
-  });
+      await page.getByRole("button", { name: "Delete my address" }).click();
+      await expect(snippet(page, "my address")).toHaveCount(0);
+    });
 
-  it("expands a snippet when it types", async () => {
-    await tryFormat("send the invite to my email");
-    await expect($(".try-output")).toHaveText("Send the invite to hello@example.com.");
+    await test.step("Expand the edited snippet in the Style preview", async () => {
+      await tryFormat(page, "send the invite to my email");
+      await expect(page.locator(".try-output")).toHaveText("Send the invite to hello@example.com.");
+    });
   });
 });
 
-describe("Notes", () => {
-  before(async () => {
-    await openPage("notes");
+test.describe("Notes", () => {
+  test.beforeEach(async ({ page }) => openPage(page, "Notes"));
+
+  test("opens the seeded note", async ({ page }) => {
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Standup");
+    await expect(page.getByLabel("Note", { exact: true })).toHaveValue(
+      "Shipped the e2e tests. Next: release notes.",
+    );
   });
 
-  it("opens the seeded note", async () => {
-    await expect($(".note-title")).toHaveValue("Standup");
-    await expect($(".note-body")).toHaveValue("Shipped the e2e tests. Next: release notes.");
-  });
+  test("saves a new note as it is typed and restores it after reopening", async ({ page }) => {
+    const title = page.getByLabel("Title", { exact: true });
+    const body = page.getByLabel("Note", { exact: true });
+    await test.step("Write a groceries note and wait for autosave", async () => {
+      await page.getByRole("button", { name: "New note" }).click();
+      await expect(page.locator(".note-state")).toHaveText("New note");
+      await title.fill("Groceries");
+      await body.fill("Milk, eggs and coffee");
+      await expect(page.locator(".note-state")).toHaveText("Saved");
+      await expect(page.locator(".note-link")).toHaveCount(2);
+    });
 
-  it("saves a new note as it is typed, across a restart", async () => {
-    await $('[aria-label="New note"]').click();
-    await typeInto(".note-title", "Groceries");
-    await typeInto(".note-body", "Milk, eggs and coffee");
-    await expect($(".note-state")).toHaveText("Saved");
-    await expect($$(".note-link")).toBeElementsArrayOfSize(2);
-
-    await browser.restartApp();
-    await openPage("notes");
-    await $(`//button[contains(@class, "note-link")][.//span[.="Groceries"]]`).click();
-    await expect($(".note-body")).toHaveValue("Milk, eggs and coffee");
+    await test.step("Reload and open the saved groceries note", async () => {
+      await page.reload();
+      await openPage(page, "Notes");
+      await page.locator(".note-link").filter({ hasText: "Groceries" }).click();
+      await expect(body).toHaveValue("Milk, eggs and coffee");
+    });
   });
 });

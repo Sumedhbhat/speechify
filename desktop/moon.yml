@@ -19,9 +19,6 @@ project:
         serde: { features: ["derive"] }
         serde_json: {}
         chrono: { features: ["clock"] }
-        tauri-plugin-wdio-webdriver: { optional: true }
-      features:
-        e2e: ["dep:tauri-plugin-wdio-webdriver", "tauri/custom-protocol"]
 
 tasks:
   lint:

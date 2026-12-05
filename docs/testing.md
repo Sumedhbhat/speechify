@@ -10,7 +10,7 @@ npm test                              # interface tests (Vitest, jsdom)
 bash scripts/coverage.sh              # the coverage gate: core, application and ui
 bash scripts/coverage.sh application  # one part of it
 npx moon run :lint :test :build --affected --downstream deep   # only what your uncommitted changes reach
-npm run e2e                           # the real app on seeded data, driven through its interface (see End-to-end tests)
+npm run e2e:ui                        # choose and watch Playwright scenarios (see End-to-end tests)
 ```
 
 On Windows run the script under Git Bash and pass `python`: `bash scripts/fetch-test-fixtures.sh python`.
@@ -47,8 +47,8 @@ That keeps each test file a child module of the code it tests, so it can reach p
 - **`packages/core/`**: unit tests in `packages/core/tests/unit/`, one file per module. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`packages/core/src/testing.rs`). The SQLite store runs in memory.
 - **`packages/application/`**: `session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `app.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature. The interface's operations (`library.rs`, `history.rs`, `review.rs`, `models.rs`, `preview.rs`) run against a database in a scratch folder, and the language model server and download progress against `core`'s local test server and a fake fetch.
 - **`packages/ui/`**: Vitest with jsdom. `packages/ui/tests/fakes.ts` provides a fake `api` and fake events, so each page and the bar are tested as DOM without Tauri.
-- **`packages/os/` and `desktop/`**: compiled and linted, and not unit tested. They drive real devices and windows. Their logic is kept small on purpose. Only pure helpers (such as the key-name mapping in `packages/os/src/keys.rs`) have tests. The end-to-end tests run the `desktop` binary with its commands, windows and database.
-- **`tests/e2e/`**: the real app on mock data, driven through its interface. See [End-to-end tests](#end-to-end-tests).
+- **`packages/os/` and `desktop/`**: compiled and linted, and not unit tested. They drive real devices and windows. Their logic is kept small on purpose. Only pure helpers (such as the key-name mapping in `packages/os/src/keys.rs`) have tests.
+- **`tests/e2e/`**: the Speechify interface in Chromium with a seeded SQLite library per test. See [End-to-end tests](#end-to-end-tests).
 
 ## The coverage gate
 
@@ -76,7 +76,7 @@ moon decides what each run checks. The first step of every Test job, `tools/ci/p
 - **Test (ubuntu-24.04, macos-15, windows-2025)** plans with Moon, which enforces layers and tags when it builds the project graph. It fetches the runtime and test models only if `core:test` will run, then runs the affected `test` and `build` tasks. On Linux, `tools/ci/check-graph.mjs` verifies that Moon's `dependsOn` entries match the local Cargo dependencies in the crate manifests that `npm ci` generated. Linux also runs the affected `lint` and `test-report` tasks, including Rust formatting and Clippy, Prettier, and the report's Python tests. A pull request that only edits `docs/` passes without building anything.
 - **Tauri full coverage gate**: runs only after every Test job passed, then runs the affected `coverage` tasks (`scripts/coverage.sh core`, `application`, and the `ui` Vitest run) and uploads `coverage/` for 14 days.
 
-When `e2e:run` is affected, each Test job then builds the app with its `e2e` feature, runs the end-to-end tests and uploads their replay as the `e2e-replay-<platform>-<attempt>` artifact, whether they pass or fail. On Linux they run under Xvfb.
+The npm postinstall hook installs Playwright Chromium. When `e2e:run` is affected, each Test job runs the browser tests and uploads the HTML report with its traces as `e2e-report-<platform>-<attempt>`, even if a test fails. The Linux job also installs Chromium's system libraries before running the suite.
 
 These three job names are required checks, so they always run; a job with nothing to do passes.
 
@@ -86,30 +86,30 @@ A new pull request run cancels the one it supersedes. Release runs always finish
 
 ## End-to-end tests
 
-`tests/e2e/` starts the real Speechify binary, with its Rust backend, its built interface and its SQLite database, on a library seeded with mock data. WebdriverIO then uses the app the way a person would: it opens pages, types, clicks, restarts the app and checks what is on screen. One spec file gets one app and one fresh library.
+Run these commands from the repo root on a fresh checkout. Use the Node and Rust versions in the [build guide](building.md).
 
+```bash
+npm ci
+npm run e2e:ui
 ```
-npm run e2e                                                              # build the app and the seeder, then run every spec
-npx wdio run tests/e2e/wdio.conf.ts --spec tests/e2e/specs/learning.e2e.ts   # one spec, once they are built
-E2E_SLOW_MS=800 npx wdio run tests/e2e/wdio.conf.ts                      # wait 0.8 s after each step, to watch it live
+
+Playwright UI Mode lists cases under History, Dictionary, Learning, Snippets, Notes and Settings. Use the play button next to a case or group, or run the whole suite from the toolbar. The test tree shows which cases are running, passed, failed or have yet to run. Select a test to see its named steps. Select an action or assertion to inspect its locator, before-and-after page snapshots, click target and timing. The filmstrip shows screenshots of the run.
+
+`npm ci` installs Chromium automatically. On Linux, use `npx playwright install-deps chromium` if Chromium needs system libraries. The browser tests run without a Speechify desktop window, speech runtime or model downloads.
+
+```bash
+npm run e2e                                             # run all cases headlessly
+npm run e2e -- --grep Learning                           # run one feature headlessly
+npx playwright show-report .build/e2e/report              # inspect a completed headless run
 ```
 
-`npm run e2e` is `npx moon run e2e:run`. Running `wdio` directly skips the build, so rerun `npm run e2e` after changing Rust or interface code. Set `CARGO_TARGET_DIR` if your builds go somewhere other than `target/`.
-
-On a desktop the app's window opens and you can watch the run. On Linux without a display, WebdriverIO starts Xvfb (`xvfb-run` must be installed). Linux needs the same WebKitGTK packages as any build.
-
-### The replay
-
-Every run writes `.build/e2e/replay/index.html`. Open it in a browser. It lists every test, and any failed hook, and for each one every click, every typed text and every assertion, with a screenshot of the app taken after that step. Play steps through them like a video. The arrow keys move one step. A failed test opens on the step that failed, with the error above it and a link to the app log when one exists. In CI, download the `e2e-replay-<platform>-<attempt>` artifact, unzip it and open `replay/index.html`.
+Open a test's trace from its HTML report. Local headless runs write raw traces under `.build/e2e/results/`. UI Mode keeps its traces under `.build/e2e/ui-results/`, so you can keep inspecting them during a headless run. For CI runs, unzip the `e2e-report-<platform>-<attempt>` artifact and pass the extracted report directory to `playwright show-report`.
 
 ### How it works
 
-- `cargo build -p speechify --features e2e --profile e2e` builds a test app. It embeds the built interface, as a release does, and serves WebDriver from inside the app ([`tauri-plugin-wdio-webdriver`](https://crates.io/crates/tauri-plugin-wdio-webdriver)) on `127.0.0.1`, on the port in `TAURI_WEBDRIVER_PORT`. It keeps its database and log in `SPEECHIFY_E2E_DATA_DIR` and refuses to start without it. Its identifier is `org.sumedhbhat.speechify.e2e` (set by `desktop/build.rs`), so any folder Tauri derives is never an installed Speechify's, and its windows are incognito with their WebView data folder inside the run's folder, so WebView2, WebKitGTK and WKWebView keep nothing elsewhere. It does not take the single-instance lock, does not read the keyboard (so your shortcuts never reach it), and does not change launch at login. `speechify --version` ends in `(e2e)`. The Cargo profile puts it in `target/e2e/speechify`, so normal builds and end-to-end tests have separate executables. Before the first spec the runner checks a copy's version and puts it in `.build/e2e/bin/` only if it says `(e2e)`. If that check fails, the replay shows the error. Builds without the feature contain none of this.
-- Before each spec, `seed` (`tests/e2e/src/main.rs`) writes `tests/e2e/fixtures/library.json` into `.build/e2e/runs/<spec>/data` through the app's own storage code. The app starts with its config, cache and WebView folders under that run's folder too, so it never touches an installed Speechify. `browser.restartApp()` restarts it on the same data, to check what survives a restart. If the app fails to start, or starts but WebDriver cannot open a session, the runner stops it and the replay shows a failed "Start Speechify" step with the reason.
-- In the fixture, `settings` and each dictation overlay the app's own defaults, so they list only what matters. A field the app does not store is an error, not silently dropped. Each dictation needs `minutes_ago`. `cargo test -p speechify-e2e` (`tests/e2e/tests/unit/seed.rs`) seeds the fixture into a scratch folder, so a change to the storage types that breaks the fixture fails without starting the app.
-- Specs are `tests/e2e/specs/*.e2e.ts`. `tests/e2e/support/ui.ts` has the shared steps: `openPage`, `field` (a control by its label), `entry` (a History row by its text), `typeInto` and `tryFormat` (the Style page's live formatter). `browser.restartApp()` and `browser.choose(label, value)` are commands, so they appear by name in the replay.
+Vite serves the interface source in development mode. Playwright creates a fresh Chromium context for each test and seeds a separate SQLite library from `tests/e2e/fixtures/library.json`. Tauri's `mockIPC` routes the UI's commands to a small Rust test adapter. The adapter calls the same application library operations as the desktop for history, learning, formatting and settings. Reloading a page opens the same test library, so a test can check what survived the reload. An installed Speechify keeps its own data.
 
-What they do not cover: dictation itself (the microphone, global shortcuts, models and pasting into other apps), which `packages/application/tests/unit/app.rs` tests through fakes. The WebDriver server clicks through JavaScript, which does not pick an option in a `<select>`, so `browser.choose` sets the value and sends the `change` event a person's pick would.
+The fixture overlays the app's defaults. Unknown fields fail seeding, and each dictation needs `minutes_ago`. `cargo test -p speechify-e2e` checks the fixture against the storage types. Restart UI Mode after editing the Rust adapter so Playwright rebuilds it. The browser suite covers the seeded UI workflows in Chromium. Native WebViews, microphones, global shortcuts, model inference and pasting into other apps fall outside its scope. Application tests exercise dictation through fake platform and engine adapters.
 
 ## Performance and cleanup scenarios
 

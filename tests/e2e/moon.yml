@@ -1,14 +1,14 @@
 language: rust
 layer: automation
 tags: ["layer/e2e", "scope/desktop"]
-dependsOn: ["application", "core"]
+dependsOn: ["application", "core", "ui"]
 
 project:
   metadata:
     cargo:
       package:
         name: speechify-e2e
-        description: "End-to-end tests: seeds a scratch library and drives the real app through WebDriver"
+        description: "Test backend for the Playwright UI suite"
         publish: false
       bin:
         - name: seed
@@ -36,20 +36,13 @@ tasks:
       - "group://rust"
       - "group://workspace"
   run:
-    script: "cargo build -p speechify --features e2e --profile e2e --locked && cargo build -p speechify-e2e --locked && wdio run tests/e2e/wdio.conf.ts"
-    deps: ["ui:build"]
+    command: "npm run e2e"
     inputs:
       - "**/*"
       - "!**/*.md"
       - "project://^?filter=**/*&filter=!**/*.md"
-      - "/desktop/**/*"
-      - "!/desktop/**/*.md"
-      - "/packages/os/**/*"
-      - "/packages/ui/**/*"
-      - "!/packages/ui/**/*.md"
       - "group://rust"
       - "group://npm"
       - "group://workspace"
-      - "group://native"
     options:
       cache: false

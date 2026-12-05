@@ -1,41 +1,25 @@
-import { $, browser, expect } from "@wdio/globals";
+import type { Page } from "@playwright/test";
+import { expect } from "./test.ts";
 
-export async function openPage(id: string): Promise<void> {
-  const link = $(`.nav-link[data-page="${id}"]`);
+export async function openPage(page: Page, name: string): Promise<void> {
+  const link = page.getByRole("button", { name, exact: true }).and(page.locator(".nav-link"));
   await link.click();
   await expect(link).toHaveAttribute("aria-current", "page");
 }
 
-export async function field(label: string) {
-  const id = await $(`label=${label}`).getAttribute("for");
-  return $(`[id="${id}"]`);
+export function entry(page: Page, text: string) {
+  return page.locator(".history .entry").filter({
+    has: page.locator(".entry-text").filter({ hasText: text }),
+  });
 }
 
-export async function choose(label: string, value: string): Promise<void> {
-  const select = await field(label);
-  await browser.execute(
-    (element, option) => {
-      const control = element as unknown as HTMLSelectElement;
-      control.value = option;
-      control.dispatchEvent(new Event("change", { bubbles: true }));
-    },
-    select,
-    value,
-  );
-  await expect(select).toHaveValue(value);
+export function word(page: Page, term: string) {
+  return page.locator(".items .item").filter({
+    has: page.getByText(term, { exact: true }).and(page.locator("strong")),
+  });
 }
 
-export function entry(text: string) {
-  return $(
-    `//li[contains(@class, "entry")][.//p[contains(@class, "entry-text")][contains(., ${JSON.stringify(text)})]]`,
-  );
-}
-
-export async function typeInto(selector: string, text: string): Promise<void> {
-  await $(selector).setValue(text);
-}
-
-export async function tryFormat(dictation: string): Promise<void> {
-  await openPage("style");
-  await typeInto("#try-text", dictation);
+export async function tryFormat(page: Page, dictation: string): Promise<void> {
+  await openPage(page, "Style");
+  await page.getByLabel("You say").fill(dictation);
 }

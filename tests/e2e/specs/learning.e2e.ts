@@ -1,40 +1,41 @@
-import { $, browser, expect } from "@wdio/globals";
-import { entry, openPage, tryFormat, typeInto } from "../support/ui.ts";
+import { expect, test } from "../support/test.ts";
+import { entry, openPage, tryFormat, word } from "../support/ui.ts";
 
-const correction = (heard: string, term: string) =>
-  $(
-    `//li[contains(@class, "item")][.//span[@class="heard"][.=${JSON.stringify(heard)}]][.//strong[.=${JSON.stringify(term)}]]`,
-  );
+test.describe("Learning", () => {
+  test("learns a History correction and keeps it after reopening", async ({ page }) => {
+    const suggestion = word(page, "GitHub").filter({
+      has: page.getByText("get hub", { exact: true }),
+    });
 
-describe("Learning from a correction", () => {
-  it("saves a correction made in History", async () => {
-    await entry("get hub").$('[data-action="edit"]').click();
-    await typeInto("textarea.entry-edit", "I pushed the fix to GitHub. Can you review it?");
-    await $("button=Save").click();
-    await expect($(".toast")).toHaveText("Correction saved");
-    await expect(entry("fix to GitHub")).toBeDisplayed();
-  });
+    await test.step("Correct ‘get hub’ to ‘GitHub’ in History", async () => {
+      await entry(page, "get hub").getByRole("button", { name: "Edit" }).click();
+      await page
+        .getByLabel("Corrected text")
+        .fill("I pushed the fix to GitHub. Can you review it?");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByText("Correction saved", { exact: true })).toBeVisible();
+      await expect(entry(page, "fix to GitHub")).toBeVisible();
+    });
 
-  it("suggests the correction in the Dictionary", async () => {
-    await openPage("dictionary");
-    const suggestion = correction("get hub", "GitHub");
-    await expect(suggestion).toHaveText(expect.stringContaining("You corrected this 1 time"));
-    await suggestion.$("button=Accept").click();
-    const accepted = correction("get hub", "GitHub");
-    await expect(accepted.$(".badge")).toBeDisplayed();
-    await expect(accepted.$("button=Accept")).not.toBeExisting();
-  });
+    await test.step("Accept the suggested correction in Dictionary", async () => {
+      await openPage(page, "Dictionary");
+      await expect(suggestion).toContainText("You corrected this 1 time");
+      await suggestion.getByRole("button", { name: "Accept" }).click();
+      await expect(suggestion.locator(".badge")).toBeVisible();
+      await expect(suggestion.getByRole("button", { name: "Accept" })).toHaveCount(0);
+    });
 
-  it("types the corrected spelling from then on", async () => {
-    await tryFormat("the code is on get hub");
-    await expect($(".try-output")).toHaveText("The code is on GitHub.");
-  });
+    await test.step("Check that the Style preview uses GitHub", async () => {
+      await tryFormat(page, "the code is on get hub");
+      await expect(page.locator(".try-output")).toHaveText("The code is on GitHub.");
+    });
 
-  it("still knows the correction after a restart", async () => {
-    await browser.restartApp();
-    await openPage("dictionary");
-    await expect(correction("get hub", "GitHub").$(".badge")).toBeDisplayed();
-    await tryFormat("send it to get hub");
-    await expect($(".try-output")).toHaveText("Send it to GitHub.");
+    await test.step("Reload and check that the correction still applies", async () => {
+      await page.reload();
+      await openPage(page, "Dictionary");
+      await expect(suggestion.locator(".badge")).toBeVisible();
+      await tryFormat(page, "send it to get hub");
+      await expect(page.locator(".try-output")).toHaveText("Send it to GitHub.");
+    });
   });
 });

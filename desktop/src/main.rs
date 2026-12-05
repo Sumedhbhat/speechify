@@ -10,7 +10,6 @@ mod updates;
 mod worker;
 
 use speechify_application::app::Bar;
-#[cfg(not(feature = "e2e"))]
 use speechify_application::session::Event;
 use std::sync::Arc;
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -22,10 +21,7 @@ pub const VERSION: &str = match option_env!("SPEECHIFY_VERSION") {
 
 fn main() {
     if std::env::args().any(|arg| arg == "--version") {
-        println!(
-            "speechify {VERSION}{}",
-            if cfg!(feature = "e2e") { " (e2e)" } else { "" }
-        );
+        println!("speechify {VERSION}");
         return;
     }
     let arguments: Vec<String> = std::env::args().collect();
@@ -35,13 +31,7 @@ fn main() {
     let toggle = arguments.iter().any(|arg| arg == "--toggle");
     let cancel = arguments.iter().any(|arg| arg == "--cancel");
     let background = arguments.iter().any(|arg| arg == "--background") || toggle || cancel;
-    #[cfg(feature = "e2e")]
-    startup::test_data_dir();
-    let builder = tauri::Builder::default();
-    #[cfg(feature = "e2e")]
-    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
-    #[cfg(not(feature = "e2e"))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+    let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
         // A second launch talks to the running app: `speechify --toggle`
         // starts or stops dictation (for system shortcuts on Wayland).
         let Some(shared) = app.try_state::<Arc<worker::Shared>>() else { return };
@@ -107,7 +97,7 @@ fn main() {
             commands::install_update,
         ])
         .setup(move |app| {
-            match startup::log_dir(app.handle()) {
+            match app.path().app_log_dir() {
                 Ok(dir) => {
                     if let Err(error) = diagnostics::init(&dir) {
                         eprintln!("Could not start Speechify diagnostics: {error}");
@@ -119,7 +109,7 @@ fn main() {
             let shared = worker::start(app.handle().clone())?;
             app.manage(shared.clone());
             for window in &app.config().app.windows {
-                startup::window(app.handle(), window)?.build()?;
+                tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
             }
             #[cfg(target_os = "macos")]
             shell::build_app_menu(app.handle())?;

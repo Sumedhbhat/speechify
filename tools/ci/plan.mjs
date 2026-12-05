@@ -246,7 +246,7 @@ for (const [step, names] of Object.entries(STEPS)) {
   outputs[`${step}_tasks`] = selected.join(" ");
 }
 outputs.fixtures = "core:test" in tasks;
-outputs.native = ids.some((id) => id.startsWith("desktop:") || id === "e2e:run");
+outputs.native = ids.some((id) => id.startsWith("desktop:"));
 outputs.measure = measure;
 outputs.compiled_only = Boolean(prBase && measure && compiledOnly(changedFiles(prBase), gateAffectedBy, projectSources()));
 for (const [key, value] of Object.entries(outputs)) {

@@ -11,12 +11,12 @@ Each row shows what a project can depend on directly. Read from the importing pr
 | `core` | — | — | — | — | Self | — | — | — |
 | `bench` | — | — | — | — | Yes | Self | — | — |
 | `perf` | — | — | — | — | Yes | — | Self | — |
-| `e2e` | Runs | Build | Yes | — | Yes | — | — | Self |
+| `e2e` | — | Browser | Yes | — | Yes | — | — | Self |
 
 - **Yes** allows a direct code dependency.
 - **Build** means `desktop` embeds the built `ui` assets. At runtime, the UI calls desktop commands through Tauri IPC.
 - **Wiring** allows a direct dependency on `core`. In `desktop`, direct engine access belongs in `startup.rs`, `models.rs` and `platform.rs`.
-- **Runs** means `e2e` builds the `desktop` binary with its `e2e` feature and drives it as a separate process. It never links to it.
+- **Browser** means `e2e` serves the `ui` source through Vite's development server and drives it with Playwright.
 - **Self** means imports within the same project follow that project's module conventions.
 - **—** means a direct dependency between those projects is forbidden.
 
@@ -31,6 +31,6 @@ Each row shows what a project can depend on directly. Read from the importing pr
 | `core` | `packages/core/` | Library | `layer/engine` | Recognizes and cleans up speech, and handles storage and learning. |
 | `bench` | `tools/performance/bench/` | Tool | `layer/benchmark` | Evaluates the engine on recorded clips. |
 | `perf` | `tools/performance/perf/` | Tool | `layer/performance` | Measures the engine's speed and checks for regressions. |
-| `e2e` | `tests/e2e/` | Automation | `layer/e2e` | Seeds a scratch library with mock data, runs the real app and checks it through its interface. |
+| `e2e` | `tests/e2e/` | Automation | `layer/e2e` | Drives the interface in isolated Chromium sessions backed by seeded SQLite libraries. |
 
 Moon checks project dependencies through the native layer and role rules in [`.moon/workspace.yml`](../.moon/workspace.yml). The `scope/*` tags group related projects. The wiring convention and the [UI module layout](architecture.md#the-interface) describe how to organize code within a project.

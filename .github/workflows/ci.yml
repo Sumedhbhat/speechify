@@ -77,10 +77,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node tools/ci/plan.mjs
       - name: Install Linux build prerequisites
-        if: runner.os == 'Linux' && (steps.plan.outputs.lint == 'true' || steps.plan.outputs.test == 'true' || steps.plan.outputs.e2e == 'true' || steps.plan.outputs.measure == 'true')
+        if: runner.os == 'Linux' && (steps.plan.outputs.lint == 'true' || steps.plan.outputs.test == 'true' || steps.plan.outputs.measure == 'true')
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libx11-dev libxtst-dev libxi-dev xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libx11-dev libxtst-dev libxi-dev
       - name: Install the pinned Rust toolchain
         if: steps.plan.outputs.lint == 'true' || steps.plan.outputs.test == 'true' || steps.plan.outputs.e2e == 'true' || steps.plan.outputs.measure == 'true'
         run: cargo --version
@@ -109,16 +109,17 @@ jobs:
         run: |
           if [ -f .build/test-env.sh ]; then source .build/test-env.sh; fi
           npx moon run ${{ steps.plan.outputs.test_tasks }}
-      - name: End-to-end tests on the real app
+      - name: Install Chromium system libraries
+        if: runner.os == 'Linux' && steps.plan.outputs.e2e == 'true'
+        run: npx playwright install-deps chromium
+      - name: Run Playwright browser tests
         if: steps.plan.outputs.e2e == 'true'
         run: npx moon run ${{ steps.plan.outputs.e2e_tasks }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.plan.outputs.e2e == 'true'
         with:
-          name: e2e-replay-${{ matrix.platform }}-${{ github.run_attempt }}
-          path: |
-            .build/e2e/replay
-            .build/e2e/runs/*/app.log
+          name: e2e-report-${{ matrix.platform }}-${{ github.run_attempt }}
+          path: .build/e2e/report
           retention-days: 14
       - name: Build the performance binary
         if: steps.plan.outputs.measure == 'true'
