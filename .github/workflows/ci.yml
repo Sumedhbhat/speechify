@@ -73,11 +73,11 @@ jobs:
           ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
         run: |
           if [ -n "$BASE_SHA" ]; then
-            tasks="$(npx moon query affected "$BASE_SHA:HEAD" --downstream deep | jq -r '(.tasks // {}) | keys[]')"
+            tasks="$(npx moon query affected "$BASE_SHA:HEAD" --downstream deep < /dev/null | jq -r '(.tasks // {}) | keys[]')"
             measure=false
             if grep -qx 'perf:measure' <<<"$tasks"; then measure=true; fi
           else
-            tasks="$(npx moon query tasks | jq -r '.tasks | to_entries[] | .key as $p | .value | keys[] | "\($p):\(.)"')"
+            tasks="$(npx moon query tasks < /dev/null | jq -r '.tasks | to_entries[] | .key as $p | .value | keys[] | "\($p):\(.)"')"
             measure="$ON_MAIN"
           fi
           pick() { grep -E ":($1)\$" <<<"$tasks" | paste -sd' ' - || true; }
