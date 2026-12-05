@@ -37,7 +37,8 @@ tasks:
       - "group://rust"
       - "group://workspace"
   run:
-    command: "npm run e2e"
+    command: "playwright"
+    args: ["test", "--config", "tests/e2e/playwright.config.ts"]
     inputs:
       - "**/*"
       - "!**/*.md"

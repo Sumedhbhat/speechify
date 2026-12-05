@@ -329,9 +329,14 @@ jobs:
         run: |
           cargo install cargo-llvm-cov --version 0.9.1 --locked
           npm ci
+      - name: Fetch native test fixtures for engine coverage
+        if: contains(needs.test-linux.outputs.coverage, 'core:coverage')
+        run: bash scripts/fetch-test-fixtures.sh
       - name: Require full coverage of the engine, the application and the interface
         if: needs.test-linux.outputs.coverage != ''
-        run: npx moon run ${{ needs.test-linux.outputs.coverage }}
+        run: |
+          if [ -f .build/test-env.sh ]; then source .build/test-env.sh; fi
+          npx moon run ${{ needs.test-linux.outputs.coverage }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && needs.test-linux.outputs.coverage != ''
         with:

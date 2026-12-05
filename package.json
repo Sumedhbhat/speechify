@@ -8,7 +8,6 @@
     "dev": "vite packages/ui --host 127.0.0.1",
     "build": "tsc --noEmit -p packages/ui && vite build packages/ui",
     "test": "vitest run --root packages/ui",
-    "test:coverage": "vitest run --root packages/ui --coverage",
     "tauri": "node tools/ci/cargo-manifests.mjs && tauri",
     "format": "prettier --write packages/ui",
     "format:check": "prettier --check packages/ui",

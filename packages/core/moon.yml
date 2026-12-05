@@ -36,13 +36,24 @@ tasks:
       - "group://workspace"
       - "group://native"
   coverage:
-    command: "bash scripts/coverage.sh core"
+    command: "cargo"
+    args:
+      - "llvm-cov"
+      - "--package=speechify-core"
+      - "--locked"
+      - '--ignore-filename-regex=(^|/)testing\.rs$|/(application|os|bench|perf|desktop)/src/'
+      - "--html"
+      - "--output-dir=coverage/core"
+      - "--show-missing-lines"
+      - "--fail-uncovered-lines=0"
+    env:
+      SPEECHIFY_REQUIRE_NATIVE: "1"
     inputs:
       - "**/*"
       - "group://rust"
       - "group://workspace"
       - "group://native"
-      - "/scripts/coverage.sh"
     options:
       cache: false
       mutex: "coverage"
+      shell: false

@@ -18,7 +18,7 @@ speechify/
     lint/                     ast-grep rules and their tests (sgconfig.yml at the root points here)
   tests/
     e2e/                      e2e          speechify-e2e          Playwright tests of the interface against isolated, seeded libraries
-  scripts/                    fetch-native.py, coverage.sh, Linux bootstrap helpers
+  scripts/                    fetch-native.py, Linux bootstrap helpers
   .moon/                      workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups), tasks/rust.yml (regenerates the crate manifests before every Rust task)
 ```
 
@@ -308,5 +308,5 @@ The bar is its own window (`packages/ui/bar.html`), transparent, always on top, 
 3. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/unit/format/` (a new pass gets a new test file there and the three-line `#[cfg(test)] #[path] mod tests;` stub at the end of its source; see [Where tests live](testing.md#where-tests-live)). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
 4. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm.rs`. The rule still matters, because it is the fallback.
 5. If the rule must hold even after the model has written the text (spelling, grouping, tone), put it in `format::finish`, not only in `format::format`.
-6. Run `cargo test -p speechify-core` and `bash scripts/coverage.sh core`. Every line must be covered. The change also runs the performance gate on the pull request, so check the scenarios in its comment.
+6. Run `cargo test -p speechify-core` and `npx moon run core:coverage` with the [test fixtures loaded](testing.md#commands). Every line must be covered. The change also runs the performance gate on the pull request, so check the scenarios in its comment.
 7. Add an example to [features.md](features.md), copied from the test.

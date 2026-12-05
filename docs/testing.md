@@ -7,8 +7,8 @@ bash scripts/fetch-test-fixtures.sh   # speech runtime + two test models (46 MB 
 source .build/test-env.sh
 cargo test --workspace --locked       # Rust tests
 npm test                              # interface tests (Vitest, jsdom)
-bash scripts/coverage.sh              # the coverage gate: core, application and ui
-bash scripts/coverage.sh application  # one part of it
+npx moon run core:coverage application:coverage ui:coverage
+npx moon run application:coverage    # one part of the coverage gate
 npx moon run :lint :test :build --affected --downstream deep   # only what your uncommitted changes reach
 npm run e2e:ui                        # choose and watch Playwright scenarios (see End-to-end tests)
 ```
@@ -17,7 +17,7 @@ On Windows run the script under Git Bash and pass `python`: `bash scripts/fetch-
 
 `fetch-test-fixtures.sh` runs `fetch-native.py`, then downloads two models pinned by revision and SHA-256 and cached in `.build/models`: Whisper tiny.en (Q8_0, 46 MB) and Parakeet TDT/CTC 110M (Q4_K_M, 90 MB, the only small model that reports per-word confidence). It writes `.build/test-env.sh`, which sets `SPEECHIFY_NATIVE_DIR`, `SPEECHIFY_TEST_MODEL` and `SPEECHIFY_TEST_TOKEN_MODEL`. Rerunning it is cheap: files that match their checksums are not downloaded again.
 
-The speech-engine tests in `packages/core/tests/unit/native.rs` (for `packages/core/src/native.rs`) run against the real runtime and those models, using `packages/core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `coverage.sh` set it, so a missing runtime cannot pass quietly.
+The speech-engine tests in `packages/core/tests/unit/native.rs` (for `packages/core/src/native.rs`) run against the real runtime and those models, using `packages/core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `core:coverage` set it, so a missing runtime cannot pass quietly.
 
 Useful narrower runs:
 
@@ -52,16 +52,18 @@ Neither Cargo nor Clippy has a lint for this, so an [ast-grep](https://ast-grep.
 
 ## The coverage gate
 
-`bash scripts/coverage.sh` requires:
+Moon runs the coverage tools directly through `core:coverage`, `application:coverage` and `ui:coverage`. Load the test fixture environment before running `core:coverage`, as shown above.
 
 | Part | Measured by | Requirement |
 | --- | --- | --- |
-| `packages/core/` | `cargo llvm-cov` | Every line run by a test: `cargo llvm-cov report --fail-uncovered-lines 0 --show-missing-lines` fails and lists any line no test ran |
+| `packages/core/` | `cargo llvm-cov` | Every line run by a test. `--fail-uncovered-lines 0 --show-missing-lines` fails the task and lists uncovered lines |
 | `packages/application/` | `cargo llvm-cov` | The same, counting only `packages/application/` lines |
 | `packages/ui/src/` (TypeScript) | Vitest with V8 coverage | 100% of lines, functions, branches and statements (`packages/ui/vitest.config.ts`). `main.ts`, `bar.ts`, `shared/api.ts` and `env.d.ts` are excluded: they only wire real dependencies |
 | `packages/os/`, `desktop/` | not measured | compiled and linted only |
 
-`packages/core/src/testing.rs` is excluded from the Rust measurement. Reports are written to `coverage/`.
+`packages/core/src/testing.rs` is excluded from the Rust measurement. The tools write HTML reports to `coverage/core/html/`, `coverage/application/html/` and `coverage/ui/`.
+
+The Rust HTML line totals can differ from the gate. The HTML reports show LLVM's mapped line coverage. The gate uses `cargo llvm-cov`'s uncovered-line check, which counts a line as covered if any function region spanning it executed.
 
 You need `cargo-llvm-cov` 0.9.1 (`cargo install cargo-llvm-cov --version 0.9.1 --locked`) and the `llvm-tools-preview` component, which `rust-toolchain.toml` already lists.
 
@@ -74,7 +76,7 @@ A habit the code follows: a line that can only run when a test is about to fail 
 moon decides what each run checks. On a pull request the first step of every Test job runs `moon query affected <base>:HEAD --downstream deep` and sorts the task ids it returns into the lint, test, end-to-end and coverage steps, each of which runs its list with `npx moon run`; a step with an empty list is skipped. Pushes to `main` and release branches run every task. `moon run --affected` is not used: it leaves out tasks reached only through a task dependency, such as `desktop:test` when only `ui:build`'s inputs changed. A pull request that only edits `docs/` or top-level Markdown runs none; one that changes `.moon/`, `tools/ci/` or `ci.yml` runs all of them. See [architecture.md](architecture.md#projects-and-their-gates) for which change reaches which task.
 
 - **Test (ubuntu-24.04, macos-15, windows-2025)** uses Moon, which enforces layers and tags when it builds the project graph. It fetches the runtime and test models (cached by checksum), then runs the affected `test` and `build` tasks. On Linux, `tools/ci/check-graph.mjs` verifies that Moon's `dependsOn` entries match the local Cargo dependencies in the crate manifests that `npm ci` generated. Linux also runs the affected `lint` and `test-report` tasks, including Rust formatting, Clippy, the ast-grep rules, Prettier, and the report's Python tests. A pull request that only edits `docs/` installs the tools but builds nothing.
-- **Tauri full coverage gate**: runs only after every Test job passed, then runs the affected `coverage` tasks (`scripts/coverage.sh core`, `application`, and the `ui` Vitest run) and uploads `coverage/` for 14 days.
+- **Tauri full coverage gate**: runs only after every Test job passed, then runs the affected Moon coverage tasks and uploads `coverage/` for 14 days. It prepares the native test fixtures when `core:coverage` runs.
 
 The npm postinstall hook installs Playwright Chromium. When `e2e:run` is affected, each Test job runs the browser tests and uploads the HTML report with its traces as `e2e-report-<platform>-<attempt>`, even if a test fails. The Linux job also installs Chromium's system libraries before running the suite.
 
@@ -104,6 +106,8 @@ npx playwright show-report .build/e2e/report              # inspect a completed 
 ```
 
 Open a test's trace from its HTML report. Local headless runs write raw traces under `.build/e2e/results/`. UI Mode keeps its traces under `.build/e2e/ui-results/`, so you can keep inspecting them during a headless run. For CI runs, unzip the `e2e-report-<platform>-<attempt>` artifact and pass the extracted report directory to `playwright show-report`.
+
+The Playwright report shows which browser scenarios ran and what they exercised. For source line coverage, use the Cargo and Vitest reports from the [coverage gate](#the-coverage-gate).
 
 ### How it works
 
