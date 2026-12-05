@@ -1,34 +1,5 @@
-## Performance for `$commit`
+## Performance for `$commit`$against
 
-$comparison
-A timing is marked (⚠️ worse, 🟢 better) only when it changed by more than ±$noise and by more than twice the spread of each build's own fastest rounds, the 3 fastest rounds of one build all beat the other's (every round, for loading the model on macOS), and all of that held again in as many more rounds measured to confirm it. Counts and error rates are marked when every round of one build beat every round of the other and the difference is more than a small floor, in both sets of rounds, and scenarios when the result held in every round of both builds. Each cell shows this branch's value with `main`'s beside it; a cell without a change did not clear its rule, so the difference between the two is the runner's noise, not the code.
-$missing
+$table
 
-### 1. Transcription
-
-Speech to raw text, for one recording of $seconds s.
-
-$transcription
-
-### 2. Cleanup
-
-Raw text to the text that gets typed.
-
-$cleanup
-
-### 3. Scenarios
-
-Scenarios passed in each group, by the rules alone and with the language model.
-
-$scenarios
-$changes
-
-### Verdict
-
-$verdict
-$failures
-$json
-
-$models
-Scenarios: `tools/performance/perf/scenarios.json`. Cleanup prompt: `packages/core/src/prompts/cleanup.txt`. Each merge to `main` that changes the engine is measured again; every nightly release carries the latest results as `performance.json`.
 $run

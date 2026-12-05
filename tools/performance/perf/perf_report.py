@@ -14,10 +14,9 @@ FASTEST = 3
 MIN_ROUNDS = 3
 EVERY_ROUND = {"macos": {"load_ms"}}
 SPREADS = 2
-COMMENT_LIMIT = 60_000
-FAILURE_ROWS = 40
 CELL_CHARS = 300
-TEMPLATE = Path(__file__).with_name("perf_comment.md")
+TEMPLATE = Path(__file__).with_name("perf_summary.md")
+COMMENT = Path(__file__).with_name("perf_comment.md")
 
 
 def load_platforms(directory, skip=(), keep=None):
@@ -175,17 +174,22 @@ def change(now, before, kind, floor, apart=True, width=0.0):
     if before is None:
         return "", None
     worse = is_worse(now, before, kind)
+    text = f" ({difference(now, before, kind)})"
     if kind in ("error", "count"):
-        delta = now - before
-        text = f" ({delta * 100:+.1f} pts)" if kind == "error" else f" ({delta:+.0f})"
-        flagged = abs(delta) > floor
+        flagged = abs(now - before) > floor
     else:
-        ratio = now / before - 1 if before else 0
-        text = f" ({ratio:+.0%})"
         flagged = beyond_noise(now, before, floor) and fold(now, before) > SPREADS * width
     if not flagged or not apart:
         return "", None
     return text.replace(")", " ⚠️)" if worse else " 🟢)"), "worse" if worse else "better"
+
+
+def difference(now, before, kind):
+    if kind == "error":
+        return f"{(now - before) * 100:+.1f} pts"
+    if kind == "count":
+        return f"{now - before:+.0f}"
+    return f"{(now / before - 1 if before else 0):+.0%}"
 
 
 def by_metric(section, platform):
@@ -207,15 +211,30 @@ def judge(section, now_platform, before_platform, metric):
     return change(value, old[2], kind, floor, apart, spread(rounds_now, rounds_before, kind))
 
 
-def spread(now, before, kind):
+def width(values, kind):
     if kind not in ("time", "rate"):
-        return 0
-    widths = []
-    for values in (now, before):
-        fastest = sorted(values or [], reverse=kind == "rate")[:FASTEST]
-        if len(fastest) > 1 and min(fastest) > 0:
-            widths.append(max(fastest) / min(fastest) - 1)
-    return max(widths, default=0)
+        return None
+    fastest = sorted(values or [], reverse=kind == "rate")[:FASTEST]
+    if len(fastest) < 2 or min(fastest) <= 0:
+        return None
+    return max(fastest) / min(fastest) - 1
+
+
+def spread(now, before, kind):
+    return max((w for w in (width(now, kind), width(before, kind)) if w is not None), default=0)
+
+
+def spread_percent(w):
+    return "<1%" if 0 < w < 0.005 else f"{w * 100:.0f}%"
+
+
+def rounds_of(platform, metric):
+    return (platform or {}).get("round_values", {}).get(metric)
+
+
+def with_spread(text, platform, metric, kind):
+    w = width(rounds_of(platform, metric), kind)
+    return text if w is None else f"{text}, spread {spread_percent(w)}"
 
 
 def confirmed(section, now_platform, before_platform, metric):
@@ -237,7 +256,7 @@ def needs_confirmation(directory):
     )
 
 
-def metric_table(section, current, baseline, flags, ref="main"):
+def metric_table(section, current, baseline, flags, ref="main", short=False):
     columns = [(key, label) for key, label in PLATFORMS if key in current]
     order = {}
     for key, _ in columns:
@@ -253,17 +272,26 @@ def metric_table(section, current, baseline, flags, ref="main"):
                 cells.append("—")
                 continue
             _, _, value, show, kind, floor, *basis = now
+            shown = with_spread(show(value), current[key], metric, kind)
             if old and list(old[6:]) != basis:
-                cells.append(f"{show(value)} ({ref}: {old[3](old[2])})")
+                cells.append(f"{shown} ({ref}: {with_spread(old[3](old[2]), baseline.get(key), metric, kind)})")
                 continue
-            text, flag = confirmed(section, current[key], baseline.get(key), metric)
+            _, flag = confirmed(section, current[key], baseline.get(key), metric)
             if flag == "worse":
                 flags.append(f"{name} on {label}")
-            if old and baseline.get(key) is not current[key]:
-                change_text = f", {text.strip()[1:-1]}" if text else ""
-                cells.append(f"{show(value)} ({ref}: {old[3](old[2])}{change_text})")
+            if not old:
+                cells.append(shown)
+                continue
+            diff = difference(value, old[2], kind) + {"worse": " ⚠️", "better": " 🟢", None: ""}[flag]
+            if short:
+                widths = [width(rounds_of(side, metric), kind) for side in (current[key], baseline.get(key))]
+                both = max((w for w in widths if w is not None), default=None)
+                cells.append(f"{show(value)} ({diff})" + ("" if both is None else f", spread {spread_percent(both)}"))
+            elif baseline.get(key) is not current[key]:
+                before = with_spread(old[3](old[2]), baseline.get(key), metric, kind)
+                cells.append(f"{shown} ({ref}: {before}, {diff})")
             else:
-                cells.append(show(value) + text)
+                cells.append(shown)
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
 
@@ -363,7 +391,7 @@ def cell(text):
     return text if len(text) <= CELL_CHARS else text[: CELL_CHARS - 1] + "…"
 
 
-def failures(current, limit=None):
+def failures(current):
     rows = {}
     for key, label in PLATFORMS:
         for s in current.get(key, {}).get("scenarios", []):
@@ -378,11 +406,9 @@ def failures(current, limit=None):
     lines = ["| Kind | Scenario | Path | Platforms | Said | Got | Why |", "| --- | --- | --- | --- | --- | --- | --- |"]
     order = {k: i for i, k in enumerate(KINDS)}
     ranked = sorted(rows.items(), key=lambda item: (order.get(item[0][0], 99), item[0][1:]))
-    for (kind, scenario, name, text, why), (raw, labels) in ranked[:limit]:
+    for (kind, scenario, name, text, why), (raw, labels) in ranked:
         got = cell(text) or "(nothing)"
         lines.append(f"| {kind} | `{scenario}` | {name} | {', '.join(labels)} | {cell(raw)} | {got} | {why} |")
-    if limit is not None and len(ranked) > limit:
-        lines += ["", f"…and {len(ranked) - limit} more in the run's job summary."]
     return lines
 
 
@@ -415,11 +441,16 @@ def labels(keys):
     return ", ".join(label for key, label in PLATFORMS if key in keys)
 
 
-def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha="", same_build=()):
+def compared(baseline_doc, current, same_build):
     baseline = dict((baseline_doc or {}).get("platforms", {}))
     alike = [key for key in same_build if key in current] if baseline_doc else []
     for key in alike:
         baseline[key] = current[key]
+    return baseline, alike
+
+
+def render(current, baseline_doc, run_url, head_sha="", same_build=()):
+    baseline, alike = compared(baseline_doc, current, same_build)
     sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
     ref = (baseline_doc or {}).get("ref") or "main"
     rounds = max((p.get("rounds", 1) for p in current.values()), default=1)
@@ -427,7 +458,7 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
     if measured:
         comparison = (
             f"Compared with `{ref}` at `{sha}`, measured in the same job on the same runner as this branch, "
-            f"taking turns over {rounds} round{'' if rounds == 1 else 's'} each. A faster or slower runner slows both alike, so the difference is the code."
+            f"taking turns over {rounds} round{'' if rounds == 1 else 's'} each. A faster or slower runner slows both alike, so the runner's speed drops out of the comparison."
         )
     elif alike:
         comparison = f"Compared with `{ref}` at `{sha}`."
@@ -468,7 +499,7 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
             verdict.append(f"Worse than {ref}: {'; '.join(flags)}.")
         if worse:
             verdict.append(f"{len(worse)} scenario result(s) got worse; see Changes from {ref}.")
-    failing = failures(current, limit)
+    failing = failures(current)
     used = models(current)
     footer = (
         f"Models are the defaults in `packages/core/defaults.json`: speech `{used.get('speech')}`, "
@@ -527,9 +558,7 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
             "```",
             "",
             "</details>",
-        )
-        if with_json
-        else "",
+        ),
         "models": footer,
         "run": f"[Run]({run_url})" if run_url else "",
     }
@@ -542,11 +571,28 @@ def render(current, baseline_doc, run_url, limit=None, with_json=True, head_sha=
 
 
 def comment(current, baseline_doc, run_url, head_sha="", same_build=()):
-    for limit, with_json in ((FAILURE_ROWS, True), (FAILURE_ROWS, False), (0, False)):
-        body = render(current, baseline_doc, run_url, limit, with_json, head_sha, same_build)
-        if len(body) <= COMMENT_LIMIT:
-            break
-    return body
+    baseline, alike = compared(baseline_doc, current, same_build)
+    sha = ((baseline_doc or {}).get("head_sha") or "")[:7]
+    ref = (baseline_doc or {}).get("ref") or "main"
+    if not current:
+        rows = ["| |", "| --- |", "| No results from any platform |"]
+    else:
+        rows = metric_table(transcription, current, baseline, [], ref, short=True)
+        rows += metric_table(cleanup, current, baseline, [], ref, short=True)[2:]
+        rows += [
+            line.replace("| ", "| Scenarios: ", 1).replace(" |", ", rules / model |", 1)
+            for line in scenario_table(current, baseline)[2:]
+        ]
+        for key, label in PLATFORMS:
+            if key in alike:
+                rows[0] = rows[0].replace(f"| {label} |", f"| {label}: same build as `{ref}` |")
+    values = {
+        "commit": head_sha[:7] or "this branch",
+        "against": f" vs `{ref}` at `{sha}`" if baseline and sha else "",
+        "table": "\n".join(rows),
+        "run": f"[Full report]({run_url})" if run_url else "",
+    }
+    return Template(COMMENT.read_text(encoding="utf-8")).substitute(values).strip("\n") + "\n"
 
 
 def main():
