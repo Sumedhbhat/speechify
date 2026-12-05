@@ -72,9 +72,18 @@ pub fn display_without_key_injection() {
 fn start_display(extra: &[&str]) {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
-        let mut args = ["-displayfd", "1", "-screen", "0", "1280x800x24", "-nolisten", "tcp"]
-            .map(String::from)
-            .to_vec();
+        let mut args = [
+            "-displayfd",
+            "1",
+            "-screen",
+            "0",
+            "1280x800x24",
+            "-nolisten",
+            "tcp",
+            "-noreset",
+        ]
+        .map(String::from)
+        .to_vec();
         args.extend(extra.iter().map(|arg| arg.to_string()));
         let mut number = String::new();
         BufReader::new(guarded("Xvfb", &args, &[]))
