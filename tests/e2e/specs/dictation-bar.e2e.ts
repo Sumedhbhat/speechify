@@ -106,7 +106,9 @@ testBar.describe("Dictation bar", () => {
 
   testBar("shows command listening and reacts to speech with reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.clock.install();
+    const start = new Date("2026-01-10T12:00:00Z");
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 60_000));
     await emitDesktopEvent(page, "bar", { state: "listening", command: true, locked: false });
     await expect(page.getByText("Command", { exact: true })).toBeVisible();
     await expect(page.getByText("Listening for a command", { exact: true })).toBeAttached();
@@ -117,10 +119,11 @@ testBar.describe("Dictation bar", () => {
     const idleHeight = (await bars.first().boundingBox())!.height;
     await emitDesktopEvent(page, "level", 1);
     await page.clock.runFor(32);
-    const first = (await bars.first().boundingBox())!.height;
-    const last = (await bars.last().boundingBox())!.height;
-    expect(first).toBeGreaterThan(idleHeight);
-    expect(first).toBeCloseTo(last, 2);
+    const heights = await bars.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().height),
+    );
+    expect(heights[0]).toBeGreaterThan(idleHeight);
+    expect(heights[0]).toBeCloseTo(heights.at(-1)!, 2);
 
     await emitDesktopEvent(page, "bar", { state: "done", words: 1 });
     await expect(page.getByText("1 word", { exact: true }).first()).toBeVisible();
