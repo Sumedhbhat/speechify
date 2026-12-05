@@ -28,6 +28,7 @@ pub struct Chat {
     url: String,
     key: String,
     model: String,
+    thinking: Option<u32>,
 }
 
 impl Chat {
@@ -37,7 +38,24 @@ impl Chat {
             url: url.trim().trim_end_matches('/').to_string(),
             key: key.into(),
             model: model.into(),
+            thinking: None,
         }
+    }
+
+    /// Lets the model think for up to `budget` tokens before it answers (0
+    /// means no limit). `None`, the default, answers without thinking.
+    pub fn thinking(mut self, budget: Option<u32>) -> Chat {
+        self.thinking = budget;
+        self
+    }
+
+    /// The thinking budget this server and model can keep to. Only Ollama
+    /// gets one, and a limited budget only Qwen models: see `think_first`.
+    /// Everything else answers without thinking.
+    fn thinking_budget(&self) -> Option<u32> {
+        let qwen = self.model.to_ascii_lowercase().contains("qwen");
+        self.thinking
+            .filter(|budget| !self.uses_openai_api() && (*budget == 0 || qwen))
     }
 
     fn uses_openai_api(&self) -> bool {
@@ -92,7 +110,7 @@ impl Chat {
     }
 
     fn ask(&self, system: &str, user: &str, think_off: bool) -> Result<(String, ModelTime)> {
-        let messages = json!([{"role": "system", "content": system}, {"role": "user", "content": user}]);
+        let messages = messages(system, user);
         if self.uses_openai_api() {
             let mut body = json!({"model": self.model, "messages": messages, "temperature": 0, "stream": false});
             if think_off {
@@ -108,10 +126,7 @@ impl Chat {
                 answer_tokens: count(&answer["usage"]["completion_tokens"]),
                 ..ModelTime::default()
             };
-            return answer["choices"][0]["message"]["content"]
-                .as_str()
-                .map(|text| (text.to_string(), time))
-                .ok_or_else(|| "The language model sent an empty answer".to_string());
+            return text_of(&answer["choices"][0]["message"]["content"], time);
         }
         let mut body = json!({"model": self.model, "messages": messages, "stream": false, "keep_alive": "30m", "options": {"temperature": 0}});
         if think_off {
@@ -120,19 +135,88 @@ impl Chat {
         let answer = self
             .http
             .post_json(&format!("{}/api/chat", self.url), &self.key, &body)?;
-        let time = ModelTime {
-            load_ms: nanos_to_ms(&answer["load_duration"]),
-            prompt_ms: nanos_to_ms(&answer["prompt_eval_duration"]),
-            answer_ms: nanos_to_ms(&answer["eval_duration"]),
-            prompt_tokens: count(&answer["prompt_eval_count"]),
-            answer_tokens: count(&answer["eval_count"]),
-        };
-        answer["message"]["content"]
-            .as_str()
-            .map(|text| (text.to_string(), time))
-            .ok_or_else(|| "The language model sent an empty answer".to_string())
+        text_of(&answer["message"]["content"], ollama_time(&answer))
+    }
+
+    /// Asks without thinking. Reasoning models think by default, which is
+    /// slow. Models without a thinking mode, and servers that do not know the
+    /// template switch, reject it, so retry without it.
+    fn answer_directly(&self, system: &str, user: &str) -> Result<(String, ModelTime)> {
+        match self.ask(system, user, true) {
+            Err(error) if error.contains("think") || error.contains("chat_template_kwargs") => {
+                self.ask(system, user, false)
+            }
+            other => other,
+        }
+    }
+
+    /// Thinks for up to `budget` tokens, then answers. Ollama has no cap on
+    /// thinking alone: `num_predict` caps the thinking and the answer
+    /// together, so a call that runs out mid-thought has no answer. Then a
+    /// second, raw call closes the thinking by hand and asks for the answer.
+    /// That raw prompt is Qwen's ChatML template, so other models do not get
+    /// a limited budget.
+    fn think_first(&self, system: &str, user: &str, budget: u32) -> Result<(String, ModelTime)> {
+        let mut options = json!({"temperature": 0});
+        if budget > 0 {
+            options["num_predict"] = json!(budget);
+        }
+        let body = json!({"model": self.model, "messages": messages(system, user), "stream": false, "keep_alive": "30m", "think": true, "options": options});
+        let first = self
+            .http
+            .post_json(&format!("{}/api/chat", self.url), &self.key, &body)?;
+        if budget == 0 || first["done_reason"] != "length" {
+            return text_of(&first["message"]["content"], ollama_time(&first));
+        }
+        let thought = first["message"]["thinking"].as_str().unwrap_or_default().trim();
+        let prompt = format!(
+            "<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n<think>\n{thought}\n\nFinish the edit now.\n</think>\n\n"
+        );
+        // The answer is about as long as what was said; leave room for it.
+        let room = (user.len() / 2).max(512);
+        let body = json!({"model": self.model, "prompt": prompt, "raw": true, "think": false, "stream": false, "keep_alive": "30m", "options": {"temperature": 0, "num_predict": room}});
+        let second = self
+            .http
+            .post_json(&format!("{}/api/generate", self.url), &self.key, &body)?;
+        text_of(&second["response"], add(ollama_time(&first), ollama_time(&second)))
     }
 }
+
+fn messages(system: &str, user: &str) -> Value {
+    json!([{"role": "system", "content": system}, {"role": "user", "content": user}])
+}
+
+fn text_of(text: &Value, time: ModelTime) -> Result<(String, ModelTime)> {
+    text.as_str()
+        .map(|text| (text.to_string(), time))
+        .ok_or_else(|| "The language model sent an empty answer".to_string())
+}
+
+fn ollama_time(answer: &Value) -> ModelTime {
+    ModelTime {
+        load_ms: nanos_to_ms(&answer["load_duration"]),
+        prompt_ms: nanos_to_ms(&answer["prompt_eval_duration"]),
+        answer_ms: nanos_to_ms(&answer["eval_duration"]),
+        prompt_tokens: count(&answer["prompt_eval_count"]),
+        answer_tokens: count(&answer["eval_count"]),
+    }
+}
+
+/// The time two calls took together.
+fn add(a: ModelTime, b: ModelTime) -> ModelTime {
+    let sum = |x: Option<u32>, y: Option<u32>| x.zip(y).map(|(x, y)| x.saturating_add(y)).or(x).or(y);
+    ModelTime {
+        load_ms: sum(a.load_ms, b.load_ms),
+        prompt_ms: sum(a.prompt_ms, b.prompt_ms),
+        answer_ms: sum(a.answer_ms, b.answer_ms),
+        prompt_tokens: sum(a.prompt_tokens, b.prompt_tokens),
+        answer_tokens: sum(a.answer_tokens, b.answer_tokens),
+    }
+}
+
+/// Ollama's Qwen3 template ends the user's turn with `/think` or
+/// `/no_think`, and the model sometimes repeats it at the end of its answer.
+static MODE_SWITCH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:\s*(?:^|\s)/(?:no_?)?think)+\s*$").unwrap());
 
 fn count(value: &Value) -> Option<u32> {
     value.as_u64().map(|n| n.min(u32::MAX as u64) as u32)
@@ -150,15 +234,15 @@ impl Rewriter for Chat {
     }
 
     fn rewrite_timed(&self, system: &str, user: &str) -> Result<(String, ModelTime)> {
-        // Reasoning models think by default, which is slow and unwanted here.
-        // Models without a thinking mode, and servers that do not know the
-        // template switch, reject it, so retry without it.
-        match self.ask(system, user, true) {
-            Err(error) if error.contains("think") || error.contains("chat_template_kwargs") => {
-                self.ask(system, user, false)
-            }
-            other => other,
-        }
+        let answer = match self.thinking_budget() {
+            // A model that cannot think rejects the switch: answer without it.
+            Some(budget) => match self.think_first(system, user, budget) {
+                Err(error) if error.contains("think") => self.answer_directly(system, user),
+                other => other,
+            },
+            None => self.answer_directly(system, user),
+        };
+        answer.map(|(text, time)| (MODE_SWITCH.replace(&text, "").into_owned(), time))
     }
 
     fn model(&self) -> &str {
