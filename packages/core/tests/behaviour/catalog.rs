@@ -1,5 +1,5 @@
-use super::*;
-use crate::testing::{temp_dir, Reply, Server};
+use speechify_core::catalog::*;
+use speechify_core::testing::{temp_dir, Reply, Server};
 
 #[test]
 fn catalog_is_consistent() {
@@ -75,7 +75,7 @@ fn only_a_graphics_card_gets_the_cleanup_model() {
 
 #[test]
 fn the_first_start_chooses_cleanup_and_later_starts_keep_it() {
-    let store = crate::store::Store::memory();
+    let store = speechify_core::store::Store::memory();
     let chosen = first_run(&store, &[]).unwrap().unwrap();
     assert!(!chosen.rewrite && !store.settings().rewrite.enabled);
     let mut changed = store.settings();

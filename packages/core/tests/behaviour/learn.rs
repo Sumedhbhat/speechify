@@ -1,4 +1,6 @@
-use super::*;
+use speechify_core::asr::Heard;
+use speechify_core::format::Replacement;
+use speechify_core::learn::*;
 
 fn heard(words: &[(&str, f32)]) -> Vec<Heard> {
     words

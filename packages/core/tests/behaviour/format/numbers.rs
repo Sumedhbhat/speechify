@@ -1,4 +1,6 @@
-use super::*;
+use speechify_core::format::numbers::*;
+use speechify_core::format::Edits;
+use speechify_core::settings::NumberSystem;
 
 fn run(text: &str) -> String {
     apply(text, NumberSystem::Indian, &mut Edits::default())

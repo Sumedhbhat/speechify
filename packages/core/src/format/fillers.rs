@@ -33,7 +33,3 @@ pub fn remove(text: &str, edits: &mut Edits) -> String {
     edits.fillers += count;
     super::tidy::tidy(&words.join(" "))
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/fillers.rs"]
-mod tests;

@@ -99,7 +99,3 @@ pub fn spans(timed: &[Timed], released: Instant) -> Vec<Span> {
 pub fn words(text: &str) -> Option<u32> {
     Some(text.split_whitespace().count() as u32)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/trace.rs"]
-mod tests;

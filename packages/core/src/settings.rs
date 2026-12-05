@@ -223,7 +223,3 @@ impl Default for Settings {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/settings.rs"]
-mod tests;

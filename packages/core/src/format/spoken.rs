@@ -20,6 +20,7 @@ fn noun(previous: &str, following: &str) -> bool {
     DETERMINERS.contains(&previous) || ["of", "about", "in", "for", "from", "with", "on"].contains(&following)
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(crate) fn leading_break(text: &str) -> Option<&'static str> {
     let text = &super::fillers::remove(text, &mut super::Edits::default());
     let caps = BREAKS.captures(text).filter(|caps| caps.get(0).unwrap().start() == 0)?;
@@ -80,7 +81,3 @@ pub fn apply(text: &str) -> String {
     let lines: Vec<String> = text.split('\n').map(super::tidy::tidy).collect();
     lines.join("\n").trim().to_string()
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/spoken.rs"]
-mod tests;

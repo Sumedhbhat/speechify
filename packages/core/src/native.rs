@@ -174,8 +174,10 @@ const FEATURE_PNC: i32 = 4;
 const FEATURE_VOCABULARY: i32 = 7;
 const FEATURE_CONTEXT_PROMPT: i32 = 8;
 const PNC_ON: i32 = 2;
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const MASK_CPU: u32 = 1;
 const MASK_ALL: u32 = u32::MAX;
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const SPARE_BYTES: usize = std::mem::size_of::<Spare>();
 
 macro_rules! api {
@@ -235,6 +237,7 @@ api! {
     transcribe_device_get: unsafe extern "C" fn(i32) -> *mut c_void,
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 struct Runtime {
     api: Api,
     mask: u32,
@@ -268,6 +271,7 @@ unsafe extern "C" fn stopped(flag: *mut c_void) -> bool {
     (*(flag as *const AtomicBool)).load(Ordering::SeqCst)
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn check(status: i32) -> Result<()> {
     if status == 0 {
         Ok(())
@@ -276,21 +280,28 @@ fn check(status: i32) -> Result<()> {
     }
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn c_string(text: &str) -> CString {
     CString::new(text.replace('\0', " ")).expect("NUL bytes were replaced")
 }
 
 #[cfg(target_os = "windows")]
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const LIBRARY: &str = "transcribe.dll";
 #[cfg(target_os = "macos")]
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const LIBRARY: &str = "libtranscribe.dylib";
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const LIBRARY: &str = "libtranscribe.so";
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn abi_size_is_supported(actual: usize, reserved: usize) -> bool {
     actual <= reserved && actual + SPARE_BYTES >= reserved
 }
 
+#[cfg_attr(feature = "fakes", allow(clippy::missing_safety_doc))]
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 unsafe fn read_c_string_lossy(pointer: *const c_char) -> String {
     if pointer.is_null() {
         String::new()
@@ -299,6 +310,8 @@ unsafe fn read_c_string_lossy(pointer: *const c_char) -> String {
     }
 }
 
+#[cfg_attr(feature = "fakes", allow(clippy::missing_safety_doc))]
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 unsafe fn read_utf8_lossy(pointer: *const c_char, bytes: u64) -> String {
     if pointer.is_null() || bytes == 0 {
         return String::new();
@@ -307,6 +320,7 @@ unsafe fn read_utf8_lossy(pointer: *const c_char, bytes: u64) -> String {
 }
 
 /// Virtual machines expose a fake Metal device that produces garbage.
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn trusted(device: &str) -> bool {
     !device.to_lowercase().contains("paravirtual")
 }
@@ -335,6 +349,8 @@ unsafe fn check_abi(api: &Api) -> Result<()> {
         .ok_or_else(|| "The speech runtime does not match this version of Speechify; reinstall it".into())
 }
 
+#[cfg_attr(feature = "fakes", allow(clippy::missing_safety_doc))]
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 unsafe fn load_runtime(dir: &Path, mask: u32) -> Result<Runtime> {
     let path = dir.join(LIBRARY);
     if !path.exists() {
@@ -370,6 +386,7 @@ unsafe fn load_runtime(dir: &Path, mask: u32) -> Result<Runtime> {
     })
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn runtime<'a>(cache: &'a OnceLock<Result<Runtime>>, dir: &Path, mask: u32) -> Result<&'a Runtime> {
     if let Some(loaded) = cache.get() {
         return loaded.as_ref().map_err(Clone::clone);
@@ -419,6 +436,7 @@ pub fn devices(runtime_dir: &Path) -> Result<Vec<crate::catalog::Device>> {
 /// lowest probability among a word's tokens. A token starting with a space
 /// begins a new word; control tokens such as `<|en|>` are skipped. Models that
 /// report no probabilities (NaN) give no words at all.
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn group(pieces: impl Iterator<Item = (String, f32)>) -> Vec<crate::asr::Heard> {
     let mut words: Vec<crate::asr::Heard> = Vec::new();
     for (piece, p) in pieces {
@@ -552,6 +570,7 @@ impl Engine {
         Self::open_if(runtime_dir, model, device, trusted)
     }
 
+    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     fn open_if(runtime_dir: &Path, model: &Path, device: &str, usable: fn(&str) -> bool) -> Result<Engine> {
         let cpu_only = device == "cpu";
         let runtime = runtime(&RUNTIME, runtime_dir, if cpu_only { MASK_CPU } else { MASK_ALL })?;
@@ -858,6 +877,16 @@ impl Drop for Engine {
     }
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/native.rs"]
-mod tests;
+#[cfg(feature = "fakes")]
+impl Engine {
+    pub fn languages_mut(&mut self) -> &mut Vec<String> {
+        &mut self.languages
+    }
+}
+
+#[cfg(feature = "fakes")]
+impl Runtime {
+    pub fn mask(&self) -> u32 {
+        self.mask
+    }
+}

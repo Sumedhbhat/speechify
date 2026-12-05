@@ -28,6 +28,7 @@ impl Http {
         Self::with_timeouts(timeout, timeout.is_none().then_some(Duration::from_secs(30)))
     }
 
+    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     fn with_timeouts(timeout: Option<Duration>, per_read: Option<Duration>) -> Http {
         let config = ureq::Agent::config_builder()
             .timeout_global(timeout)
@@ -147,7 +148,3 @@ impl Http {
             .map_err(|e| format!("Could not save {}: {e}", destination.display()))
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/http.rs"]
-mod tests;

@@ -73,7 +73,3 @@ fn contraction(rest: &str) -> bool {
         && letter.is_some_and(char::is_alphabetic)
         && !(letter == Some('s') && !after.is_some_and(char::is_alphanumeric))
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/replace.rs"]
-mod tests;

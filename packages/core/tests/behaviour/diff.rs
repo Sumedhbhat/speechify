@@ -1,4 +1,4 @@
-use super::*;
+use speechify_core::diff::*;
 
 #[test]
 fn aligns_and_groups_changes() {

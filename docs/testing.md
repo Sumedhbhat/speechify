@@ -17,7 +17,7 @@ On Windows run the script under Git Bash and pass `python`: `bash scripts/fetch-
 
 `fetch-test-fixtures.sh` runs `fetch-native.py`, then downloads two models pinned by revision and SHA-256 and cached in `.build/models`: Whisper tiny.en (Q8_0, 46 MB) and Parakeet TDT/CTC 110M (Q4_K_M, 90 MB, the only small model that reports per-word confidence). It writes `.build/test-env.sh`, which sets `SPEECHIFY_NATIVE_DIR`, `SPEECHIFY_TEST_MODEL` and `SPEECHIFY_TEST_TOKEN_MODEL`. Rerunning it is cheap: files that match their checksums are not downloaded again.
 
-The speech-engine tests in `packages/core/tests/unit/native.rs` (for `packages/core/src/native.rs`) run against the real runtime and those models, using `packages/core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `core:coverage` set it, so a missing runtime cannot pass quietly.
+The speech-engine tests in `packages/core/tests/behaviour/native.rs` (for `packages/core/src/native.rs`) run against the real runtime and those models, using `packages/core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `core:coverage` set it, so a missing runtime cannot pass quietly.
 
 Useful narrower runs:
 
@@ -30,15 +30,26 @@ npx vitest                                 # watch mode
 
 ## Where tests live
 
-Tests never sit in source files. A crate's Rust tests are in its `tests/unit/` folder, which mirrors `src/`: the tests for `packages/core/src/format/numbers.rs` are in `packages/core/tests/unit/format/numbers.rs`, and a binary's `main.rs` tests are named after the crate (`tools/performance/perf/tests/unit/perf.rs`). The source file ends with the only line that points at them:
+Tests never sit in source files. There are two layouts while the stack is being rewritten, and `core` has moved to the second:
+
+**Behaviour tests (`core`).** `packages/core/tests/behaviour/` is one Cargo integration test target. `main.rs` declares one module per file, and the files mirror `src/`: the tests for `packages/core/src/format/numbers.rs` are in `packages/core/tests/behaviour/format/numbers.rs`. Integration tests compile `core` the way `application` does, so they reach only what is public. That is the point: a test breaks when behaviour changes, not when a private function is renamed or a file is split. All of a crate's tests share one target because each file in `tests/` would otherwise be its own binary linking the whole crate.
+
+They still need two things outside the public API:
+
+- **Fakes.** `core` lists itself as a dev-dependency with its `fakes` feature on (`dev-features: { core: ["fakes"] }` in `packages/core/moon.yml`), so `Fixed`, `Scripted` and `packages/core/src/testing.rs` are built for the tests.
+- **Internals some tests still reach.** A private item a test calls carries `#[cfg_attr(feature = "fakes", visibility::make(pub))]` ([`visibility`](https://crates.io/crates/visibility)): public in test builds, private in the app. A private field a test reads gets an accessor in a `#[cfg(feature = "fakes")] impl` block at the end of its file. `grep -rn 'visibility::make\|cfg(feature = "fakes")' packages/core/src` lists every such dependency; the rewrite should make that list shorter, never longer.
+
+Test-only helpers shared by several test files are `pub(crate)` items in a test file (for example `Talker` in `packages/core/tests/behaviour/asr.rs`), or in `packages/core/src/testing.rs` when `application`'s tests need them too.
+
+**Child-module tests (`application`, `os`, `desktop`, `perf`, `bench`).** These are in the crate's `tests/unit/` folder, mirroring `src/`, and the source file ends with the only line that points at them:
 
 ```rust
 #[cfg(test)]
-#[path = "../../tests/unit/format/numbers.rs"]
+#[path = "../tests/unit/session.rs"]
 mod tests;
 ```
 
-That keeps each test file a child module of the code it tests, so it can reach private functions without making them public, and test builds compile it while normal builds never see it. Cargo treats only files directly in `tests/` as integration tests, so `tests/unit/` is not built on its own. Test-only helpers shared by several test files go in a test file too, as `pub(crate)` items (for example `Talker` in `packages/core/tests/unit/asr.rs`), or in `packages/core/src/testing.rs` when `application`'s tests need them. The interface's tests are in `packages/ui/tests/`.
+That makes each test file a child module of the code it tests, so it can reach private functions, which also ties it to them. Each layer moves to behaviour tests when it is rewritten. The interface's tests are in `packages/ui/tests/`.
 
 `packages/os/` and `desktop/` are the exception: they have no `tests/unit/` and no stub. Their tests are integration tests in `packages/os/tests/*.rs` and `desktop/tests/*.rs`, which Cargo builds as separate crates, so they can only use what the crate makes public: `os`'s functions and types, and for `desktop` the three functions in `desktop/src/lib.rs` (`context`, `launch`, `run`, which `main.rs` calls) plus Tauri's own public API. They check what a user or the rest of the system sees: command names and their JSON, events, windows, the tray menu, files in the data folder, keys and text that reach the focused app, the clipboard, what the microphone records and the speaker plays. Renaming or moving anything inside either crate does not break them. Each test file is its own process, which matters because they set environment variables. `desktop/tests/app.rs` has `harness = false` (set through `test` in the `moon.yml` metadata): a Tauri app needs the main thread.
 
@@ -46,7 +57,7 @@ Neither Cargo nor Clippy has a lint for this, so an [ast-grep](https://ast-grep.
 
 ## What is tested, and how
 
-- **`packages/core/`**: unit tests in `packages/core/tests/unit/`, one file per module. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`packages/core/src/testing.rs`). The SQLite store runs in memory.
+- **`packages/core/`**: behaviour tests in `packages/core/tests/behaviour/`, one file per module. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`packages/core/src/testing.rs`). The SQLite store runs in memory.
 - **`packages/application/`**: `session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `app.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature. The interface's operations (`library.rs`, `history.rs`, `review.rs`, `models.rs`, `preview.rs`) run against a database in a scratch folder, and the language model server and download progress against `core`'s local test server and a fake fetch.
 - **`packages/ui/`**: Vitest with jsdom. `packages/ui/tests/fakes.ts` provides a fake `api` and fake events, so each page and the bar are tested as DOM without Tauri.
 - **`packages/os/` and `desktop/`**: tested against real devices on Linux, each test process with a private display, sound server and session bus, so nothing reaches the desktop it runs on. `packages/os/tests/support/mod.rs` starts `Xvfb`, a `pulseaudio` with two null sinks (the microphone is the monitor of one, `room`, so tests "speak" by playing into it with `pacat`; the speaker is the other, recorded with `parec`) and writes an ALSA configuration that points at them. An X11 test window plays the focused app: it records the keys it receives, reads the clipboard on Ctrl+V and copies on Ctrl+C. Keys are pressed with XTest, which `XQueryKeymap` sees like real presses. PipeWire's `wpctl` is a script on `PATH`; `pactl` is real. `desktop/tests/app.rs` launches the real app in-process, calls commands through Tauri's IPC with JSON exactly as the interface does, and clicks tray items over D-Bus as a desktop panel would (it registers a `StatusNotifierWatcher` and sends `com.canonical.dbusmenu` events). Speech runs through the test models padded to the catalog size of the models they stand in for, or through a local HTTP server that answers the speech, language model, model download and update feed requests. `desktop/tests/launches.rs` starts the built `speechify` binary, each in its own session, for what needs a separate process: `--version`, the device probe, a foreground start in a Wayland session, `--toggle`, and a log folder that cannot be created. Both need the test fixtures (`.build/test-env.sh`). The tests are Linux-only; on Windows and macOS these files compile to nothing.
@@ -87,7 +98,7 @@ The Rust HTML line totals can differ from the gate. The HTML reports show LLVM's
 
 You need `cargo-llvm-cov` 0.9.1 (`cargo install cargo-llvm-cov --version 0.9.1 --locked`) and the `llvm-tools-preview` component, which `rust-toolchain.toml` already lists.
 
-A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `packages/core/tests/unit/pipeline.rs`.
+A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `packages/core/tests/behaviour/pipeline.rs`.
 
 ## CI
 

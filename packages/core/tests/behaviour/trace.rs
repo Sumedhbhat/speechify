@@ -1,4 +1,5 @@
-use super::*;
+use speechify_core::trace::*;
+use std::time::{Duration, Instant};
 
 #[test]
 fn spans_are_placed_around_the_release_and_sorted() {

@@ -1,4 +1,6 @@
-use super::*;
+use speechify_core::format::spelling::*;
+use speechify_core::format::Edits;
+use speechify_core::settings::Spelling;
 
 fn run(text: &str) -> String {
     apply(text, Spelling::Indian, &mut Edits::default())

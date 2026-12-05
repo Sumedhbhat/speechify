@@ -6,6 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS dictations (
@@ -271,6 +272,7 @@ pub struct Store {
     conn: Connection,
 }
 
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn add_column(conn: &Connection, column: &str, definition: &str) -> Result<()> {
     let present = conn
         .prepare("SELECT 1 FROM pragma_table_info('dictations') WHERE name = ?1")
@@ -923,6 +925,9 @@ impl Store {
     }
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/store.rs"]
-mod tests;
+#[cfg(feature = "fakes")]
+impl Store {
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+}

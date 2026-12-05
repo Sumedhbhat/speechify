@@ -1,4 +1,5 @@
-use super::*;
+use speechify_core::context::*;
+use speechify_core::settings::{Style, Styles};
 
 fn target(app: &str, process: &str, title: &str) -> Target {
     Target {

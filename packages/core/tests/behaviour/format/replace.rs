@@ -1,4 +1,4 @@
-use super::*;
+use speechify_core::format::replace::*;
 
 fn run(text: &str, pairs: &[(&str, &str)]) -> (String, Vec<usize>) {
     let list: Vec<Replacement> = pairs.iter().map(|(a, b)| Replacement::new(a, b)).collect();

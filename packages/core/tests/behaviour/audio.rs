@@ -1,4 +1,4 @@
-use super::*;
+use speechify_core::audio::*;
 
 #[test]
 fn quiet_recordings_are_raised_and_silence_is_refused() {
