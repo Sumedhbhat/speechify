@@ -31,6 +31,8 @@ export interface Settings {
     model: string;
     timeout_ms: number;
     min_words: number;
+    thinking: boolean;
+    thinking_budget: number;
   };
   teacher: {
     enabled: boolean;

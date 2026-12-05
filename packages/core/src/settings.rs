@@ -140,6 +140,8 @@ pub struct Rewrite {
     pub model: String,
     pub timeout_ms: u64,
     pub min_words: usize,
+    pub thinking: bool,
+    pub thinking_budget: u32,
 }
 
 impl Default for Rewrite {
@@ -152,7 +154,15 @@ impl Default for Rewrite {
             model: DEFAULTS.cleanup_model.clone(),
             timeout_ms: 6000,
             min_words: 6,
+            thinking: false,
+            thinking_budget: 64,
         }
+    }
+}
+
+impl Rewrite {
+    pub fn thinking_tokens(&self) -> Option<u32> {
+        self.thinking.then_some(self.thinking_budget)
     }
 }
 

@@ -23,7 +23,8 @@ impl Library {
             &settings.rewrite.key,
             &settings.rewrite.model,
             Duration::from_secs(settings.rewrite.timeout_ms.div_ceil(1000).max(1)),
-        );
+        )
+        .thinking(settings.rewrite.thinking_tokens());
         let rewriter = settings.rewrite.enabled.then_some(&model as &dyn Rewriter);
         pipeline::compose(text, &target, category, &settings, &store, rewriter)
             .map(|composed| composed.text)

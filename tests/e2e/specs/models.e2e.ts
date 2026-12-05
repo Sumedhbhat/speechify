@@ -284,6 +284,39 @@ testModelSetup.describe("Model setup", () => {
     await expect(page.getByLabel("Key", { exact: true })).toHaveValue("test-key");
     await expect(page.getByLabel("Model name", { exact: true })).toHaveValue("local-transcriber");
   });
+
+  testModelSetup(
+    "lets the language model think first, for as long as the user allows",
+    async ({ page }) => {
+      await openPage(page, "Models");
+      const thinking = page.getByRole("switch", { name: "Let the model think first" });
+      const budget = page.getByLabel("Thinking budget");
+
+      await test.step("Start with thinking off and a short budget", async () => {
+        await expect(thinking).not.toBeChecked();
+        await expect(budget).toHaveValue("64");
+      });
+
+      await test.step("Turn thinking on and give it more time", async () => {
+        await thinking.check();
+        await budget.fill("128");
+        await budget.press("Tab");
+        await waitForSavedSettings(page, { rewrite: { thinking: true, thinking_budget: 128 } });
+      });
+
+      await test.step("Keep both choices after the app reloads", async () => {
+        await page.reload();
+        await openPage(page, "Models");
+        await expect(thinking).toBeChecked();
+        await expect(budget).toHaveValue("128");
+      });
+
+      await test.step("Turn thinking off and keep the budget for next time", async () => {
+        await thinking.uncheck();
+        await waitForSavedSettings(page, { rewrite: { thinking: false, thinking_budget: 128 } });
+      });
+    },
+  );
 });
 
 const delayedServer = test.extend<{
