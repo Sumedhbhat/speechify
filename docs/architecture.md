@@ -148,11 +148,11 @@ This is why the coverage gate can demand every line of `core` and `application`.
 | `pipeline/audio` | The audio stage: the `AudioStep` trait and `steps/`, one file per step, each registering itself. Its one step, `speech`, raises quiet audio, runs the voice detector and cuts to where someone spoke |
 | `pipeline/recognize` | The recognition stage: `Live` recognises a recording piece by piece, at pauses, while it is still being made (`pieces.rs`), or feeds a streaming model as it comes (`stream.rs`), and runs every piece through the audio stage first |
 | `format/*` | The deterministic formatter, one file per pass |
-| `llm` | Prompts, the Ollama/OpenAI-compatible client, vetting of answers |
-| `asr` | `Recognizer` trait, remote server client, prompt, phantom-phrase guard |
-| `native` | On-device recognition through the transcribe.cpp library, loaded at run time |
+| `llm/` | `rewriter.rs` (the `Rewriter` trait), `chat.rs` (the Ollama/OpenAI-compatible client), `prompts.rs`, `vetting.rs` (checking answers), `fakes.rs` |
+| `asr/` | `recognizer.rs` (the `Recognizer` trait), `shared.rs`, `isolate.rs` (the speech step's rule), `prompt.rs`, `phantom.rs` (phantom-phrase guard), `remote.rs` (server client), `fakes.rs` |
+| `native/` | On-device recognition through the transcribe.cpp library, loaded at run time: `ffi.rs` and `api.rs` (the C interface), `runtime.rs` (loading it per backend), `engine.rs` and `recognizer.rs` (the `Recognizer`), `stream.rs`, `detector.rs` (the voice detector), `devices.rs`, `words.rs`, `strings.rs`, `status.rs` |
 | `catalog` | Pinned model list, download with resume and checksum |
-| `store` | SQLite: settings, history, dictionary, snippets, notes, examples |
+| `store/` | SQLite, one file per table or concern: `schema.rs`, `dictations.rs`, `attempts.rs`, `retention.rs`, `dictionary.rs`, `replacements.rs`, `snippets.rs`, `notes.rs`, `suggestions.rs`, `review.rs`, `examples.rs`; settings and rules in `mod.rs` |
 | `learn`, `diff` | Word alignment, finding corrections worth keeping, word error rate |
 | `teacher` | The nightly review, learning from edits, training export |
 | `context` | Sorting apps into categories, paste keys, clipboard restore delay |
