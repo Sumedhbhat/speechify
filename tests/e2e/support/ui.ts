@@ -1,5 +1,10 @@
 import type { Page } from "@playwright/test";
-import type { Bar, Progress, TeacherReport } from "../../../packages/ui/src/shared/api.ts";
+import type {
+  Bar,
+  Progress,
+  Settings,
+  TeacherReport,
+} from "../../../packages/ui/src/shared/api.ts";
 import { expect } from "./test.ts";
 
 interface DesktopEvents {
@@ -13,6 +18,7 @@ interface DesktopEvents {
 declare global {
   interface Window {
     emitSpeechifyTestEvent(name: string, payload: unknown): Promise<void>;
+    invokeSpeechifyTest(command: "get_settings"): Promise<{ value: Settings } | { error: string }>;
   }
 }
 
@@ -31,6 +37,17 @@ export async function openPage(page: Page, name: string): Promise<void> {
   const link = page.getByRole("button", { name, exact: true }).and(page.locator(".nav-link"));
   await link.click();
   await expect(link).toHaveAttribute("aria-current", "page");
+}
+
+export async function waitForSavedSettings(
+  page: Page,
+  expected: { [Key in keyof Settings]?: Partial<Settings[Key]> },
+): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => window.invokeSpeechifyTest("get_settings")), {
+      message: "The settings have been saved to the library",
+    })
+    .toMatchObject({ value: expected });
 }
 
 export function entry(page: Page, text: string) {

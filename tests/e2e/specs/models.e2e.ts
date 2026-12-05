@@ -1,5 +1,5 @@
 import { desktopStatus, expect, test } from "../support/test.ts";
-import { emitDesktopEvent, openPage } from "../support/ui.ts";
+import { emitDesktopEvent, openPage, waitForSavedSettings } from "../support/ui.ts";
 
 test.describe("Models", () => {
   test.use({
@@ -161,7 +161,14 @@ testModelSetup.describe("Model setup", () => {
     await remote.press("Tab");
     await page.getByLabel("Model name", { exact: true }).fill("local-transcriber");
     await page.getByLabel("Model name", { exact: true }).press("Tab");
-    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await waitForSavedSettings(page, {
+      speech: {
+        device: "cpu",
+        remote_url: "http://localhost:8080/v1",
+        remote_model: "local-transcriber",
+      },
+      rewrite: { timeout_ms: 1500 },
+    });
 
     await page.reload();
     await openPage(page, "Models");

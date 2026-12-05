@@ -1,5 +1,5 @@
 import { desktopStatus, expect, test } from "../support/test.ts";
-import { openPage, tryFormat } from "../support/ui.ts";
+import { openPage, tryFormat, waitForSavedSettings } from "../support/ui.ts";
 
 test.describe("Settings", () => {
   test("switches the theme and keeps it after reopening", async ({ page }) => {
@@ -76,25 +76,30 @@ test.describe("Dictation preferences", () => {
     const microphone = page.getByLabel("Microphone");
     const language = page.getByLabel("Language", { exact: true });
     const retention = page.getByLabel("History", { exact: true });
-    const changed: { name: string; checked: boolean }[] = [];
+    const changed: { name: string; key: string; checked: boolean }[] = [];
     await microphone.selectOption("Desk mic");
     await language.selectOption("hi");
     await retention.selectOption("day");
-    for (const name of [
-      "Say “press enter” to send",
-      "Learn from my corrections",
-      "Play sounds",
-      "Mute other audio",
-      "Always show the bar",
-      "Open at login",
-      "Keep recordings",
-    ]) {
+    for (const [name, key] of [
+      ["Say “press enter” to send", "press_enter"],
+      ["Learn from my corrections", "auto_learn"],
+      ["Play sounds", "sounds"],
+      ["Mute other audio", "mute_while_dictating"],
+      ["Always show the bar", "show_bar_always"],
+      ["Open at login", "launch_at_login"],
+      ["Keep recordings", "keep_audio"],
+    ] as const) {
       const control = page.getByRole("switch", { name, exact: true });
       const checked = !(await control.isChecked());
       await control.setChecked(checked);
-      changed.push({ name, checked });
+      changed.push({ name, key, checked });
     }
-    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await waitForSavedSettings(page, {
+      microphone: "Desk mic",
+      speech: { language: "hi" },
+      retention: "day",
+      ...Object.fromEntries(changed.map(({ key, checked }) => [key, checked])),
+    });
 
     await page.reload();
     await openPage(page, "Settings");

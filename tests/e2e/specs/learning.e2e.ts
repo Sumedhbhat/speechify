@@ -1,6 +1,13 @@
 import type { TeacherReport } from "../../../packages/ui/src/shared/api.ts";
 import { expect, test } from "../support/test.ts";
-import { emitDesktopEvent, entry, openPage, tryFormat, word } from "../support/ui.ts";
+import {
+  emitDesktopEvent,
+  entry,
+  openPage,
+  tryFormat,
+  waitForSavedSettings,
+  word,
+} from "../support/ui.ts";
 
 test.describe("Learning", () => {
   test("learns a History correction and keeps it after reopening", async ({ page }) => {
@@ -116,7 +123,7 @@ test.describe("Nightly review", () => {
     await expect(enabled).not.toBeChecked();
     await enabled.check();
     await startTime.selectOption("3");
-    await expect(page.getByText("Saved", { exact: true }).last()).toBeVisible();
+    await waitForSavedSettings(page, { teacher: { enabled: true, hour: 3 } });
 
     await page.reload();
     await openPage(page, "Learning");
