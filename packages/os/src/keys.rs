@@ -98,15 +98,14 @@ fn key_name(code: &str) -> String {
         "Caps_Lock" => "CapsLock".into(),
         "Space" | "Escape" | "CapsLock" | "Enter" | "Tab" => code.into(),
         _ => {
-            let digit = code
+            let code = code
                 .strip_prefix("Key")
-                .filter(|rest| rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit());
+                .filter(|rest| rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit())
+                .unwrap_or(code);
             let function = code
                 .strip_prefix('F')
                 .filter(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()));
-            if let Some(digit) = digit {
-                digit.into()
-            } else if function.is_some() || (code.len() == 1 && code.as_bytes()[0].is_ascii_alphanumeric()) {
+            if function.is_some() || (code.len() == 1 && code.as_bytes()[0].is_ascii_alphanumeric()) {
                 code.to_ascii_uppercase()
             } else {
                 "Other".into()
@@ -164,7 +163,3 @@ mod x11 {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/keys.rs"]
-mod tests;

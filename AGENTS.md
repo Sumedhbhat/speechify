@@ -6,8 +6,8 @@ Speechify is a [moon](https://moonrepo.dev) workspace over a Cargo workspace and
 | --- | --- | --- | --- |
 | `core` | `packages/core/` | The engine: recognition, cleanup prompt and vetting, formatting rules, storage, learning, default models (`packages/core/defaults.json`) | `lint`, `test`, `coverage` (100% of lines) |
 | `application` | `packages/application/` | What the app does for its user: dictation (shortcuts, the session, the controller), the nightly review, history, vocabulary, settings and models, behind the `Platform` and `Engines` contracts | `lint`, `test`, `coverage` (100% of lines) |
-| `os` | `packages/os/` | Microphone, key state, clipboard, focused window | `lint`, `test` |
-| `desktop` | `desktop/` | The Tauri app: window, tray, threads, commands, and the wiring that builds the real services | `lint`, `test`, `build` |
+| `os` | `packages/os/` | Microphone, key state, clipboard, focused window | `lint`, `test`, `coverage` (100% of lines but `src/capture/device.rs`) |
+| `desktop` | `desktop/` | The Tauri app: window, tray, threads, commands, and the wiring that builds the real services | `lint`, `test`, `build`, `coverage` (at most the 53 listed uncovered lines) |
 | `ui` | `packages/ui/` | The interface (Vite, Vitest) | `lint`, `test`, `build`, `coverage` (100%) |
 | `perf` | `tools/performance/perf/` | The performance gate: model speed and cleanup scenarios | `lint`, `test`, `test-report`, `release`, `measure` |
 | `bench` | `tools/performance/bench/` | Offline evaluation on recorded clips | `lint`, `test` |
@@ -19,7 +19,7 @@ Project edges are `dependsOn` in each `moon.yml`. Only the root `Cargo.toml` is 
 
 Moon enforces project dependencies using the layer and tag constraints in `.moon/workspace.yml`. `desktop` uses `application`, `os`, `ui` and `core`. `application` uses `core` only and reaches the OS through its `Platform` trait. `ui`, `os` and `core` use nothing in the workspace. `bench` and `perf` use `core` only. `e2e` serves `ui` in Chromium and uses `application` and `core` for its test backend. Within projects, keep desktop's direct engine access in `startup.rs`, `models.rs` and `platform.rs`. Use cases go in `application`, and a Tauri command calls one of its operations. In `packages/ui/src`, imports go from the shell to `pages/`, then to `features/<name>/` and `shared/`. See [Architecture layers](docs/architecture.md#layers).
 
-Rust tests live in each crate's `tests/unit/`, mirroring `src/`, never in the source file; see [Where tests live](docs/testing.md#where-tests-live). The `tests-in-src` ast-grep rule (`tools/lint/rules/`), run by every Rust project's `lint` task, enforces it.
+Rust tests live in each crate's `tests/unit/`, mirroring `src/`, never in the source file; `os` and `desktop` instead have only integration tests in `tests/*.rs`, which can reach nothing but their public seams. See [Where tests live](docs/testing.md#where-tests-live). The `tests-in-src` ast-grep rule (`tools/lint/rules/`), run by every Rust project's `lint` task, enforces it.
 
 Before you finish a change, see what it reaches and run that:
 

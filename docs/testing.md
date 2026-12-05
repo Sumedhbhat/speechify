@@ -7,7 +7,7 @@ bash scripts/fetch-test-fixtures.sh   # speech runtime + two test models (46 MB 
 source .build/test-env.sh
 cargo test --workspace --locked       # Rust tests
 npm test                              # interface tests (Vitest, jsdom)
-npx moon run core:coverage application:coverage ui:coverage
+npx moon run core:coverage application:coverage os:coverage desktop:coverage ui:coverage
 npx moon run application:coverage    # one part of the coverage gate
 npx moon run :lint :test :build --affected --downstream deep   # only what your uncommitted changes reach
 npm run e2e:ui                        # choose and watch Playwright scenarios (see End-to-end tests)
@@ -40,6 +40,8 @@ mod tests;
 
 That keeps each test file a child module of the code it tests, so it can reach private functions without making them public, and test builds compile it while normal builds never see it. Cargo treats only files directly in `tests/` as integration tests, so `tests/unit/` is not built on its own. Test-only helpers shared by several test files go in a test file too, as `pub(crate)` items (for example `Talker` in `packages/core/tests/unit/asr.rs`), or in `packages/core/src/testing.rs` when `application`'s tests need them. The interface's tests are in `packages/ui/tests/`.
 
+`packages/os/` and `desktop/` are the exception: they have no `tests/unit/` and no stub. Their tests are integration tests in `packages/os/tests/*.rs` and `desktop/tests/*.rs`, which Cargo builds as separate crates, so they can only use what the crate makes public: `os`'s functions and types, and for `desktop` the three functions in `desktop/src/lib.rs` (`context`, `launch`, `run`, which `main.rs` calls) plus Tauri's own public API. They check what a user or the rest of the system sees: command names and their JSON, events, windows, the tray menu, files in the data folder, keys and text that reach the focused app, the clipboard, what the microphone records and the speaker plays. Renaming or moving anything inside either crate does not break them. Each test file is its own process, which matters because they set environment variables. `desktop/tests/app.rs` has `harness = false` (set through `test` in the `moon.yml` metadata): a Tauri app needs the main thread.
+
 Neither Cargo nor Clippy has a lint for this, so an [ast-grep](https://ast-grep.github.io) rule does it: `tools/lint/rules/tests-in-src.yml`, configured by `sgconfig.yml` at the root. It fails if anything compiled only for tests appears under a `src/` folder: `#[test]` and `#[tokio::test]` (with or without arguments), inner attributes such as `#![cfg(test)]`, and any `cfg` or `cfg_attr` that names `test`, such as `cfg(test)` or `cfg(all(test, unix))`, other than the three-line stub pointing into `tests/unit/`. `cfg(any(...))`, `cfg(not(...))` and any condition containing `not(test)` are allowed, and the stub's path must be `../` steps followed by `tests/unit/`, so code under `cfg(any(test, feature = "fakes"))` passes, because the `fakes` feature also builds it: those are the doubles `application`'s tests import from `core`. Every Rust project's `lint` task runs `ast-grep scan` on its folder and `ast-grep test` on the rule's examples in `tools/lint/rule-tests/`. Run `npx ast-grep scan` to check the whole tree.
 
 ## What is tested, and how
@@ -47,7 +49,7 @@ Neither Cargo nor Clippy has a lint for this, so an [ast-grep](https://ast-grep.
 - **`packages/core/`**: unit tests in `packages/core/tests/unit/`, one file per module. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`packages/core/src/testing.rs`). The SQLite store runs in memory.
 - **`packages/application/`**: `session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `app.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature. The interface's operations (`library.rs`, `history.rs`, `review.rs`, `models.rs`, `preview.rs`) run against a database in a scratch folder, and the language model server and download progress against `core`'s local test server and a fake fetch.
 - **`packages/ui/`**: Vitest with jsdom. `packages/ui/tests/fakes.ts` provides a fake `api` and fake events, so each page and the bar are tested as DOM without Tauri.
-- **`packages/os/` and `desktop/`**: compiled and linted, and not unit tested. They drive real devices and windows. Their logic is kept small on purpose. Only pure helpers (such as the key-name mapping in `packages/os/src/keys.rs`) have tests.
+- **`packages/os/` and `desktop/`**: tested against real devices on Linux, each test process with a private display, sound server and session bus, so nothing reaches the desktop it runs on. `packages/os/tests/support/mod.rs` starts `Xvfb`, a `pulseaudio` with two null sinks (the microphone is the monitor of one, `room`, so tests "speak" by playing into it with `pacat`; the speaker is the other, recorded with `parec`) and writes an ALSA configuration that points at them. An X11 test window plays the focused app: it records the keys it receives, reads the clipboard on Ctrl+V and copies on Ctrl+C. Keys are pressed with XTest, which `XQueryKeymap` sees like real presses. PipeWire's `wpctl` is a script on `PATH`; `pactl` is real. `desktop/tests/app.rs` launches the real app in-process, calls commands through Tauri's IPC with JSON exactly as the interface does, and clicks tray items over D-Bus as a desktop panel would (it registers a `StatusNotifierWatcher` and sends `com.canonical.dbusmenu` events). Speech runs through the test models padded to the catalog size of the models they stand in for, or through a local HTTP server that answers the speech, language model, model download and update feed requests. `desktop/tests/launches.rs` starts the built `speechify` binary, each in its own session, for what needs a separate process: `--version`, the device probe, a foreground start in a Wayland session, `--toggle`, and a log folder that cannot be created. Both need the test fixtures (`.build/test-env.sh`). The tests are Linux-only; on Windows and macOS these files compile to nothing.
 - **`tests/e2e/`**: the Speechify interface in Chromium with a seeded SQLite library per test. See [End-to-end tests](#end-to-end-tests).
 
 ## The coverage gate
@@ -59,9 +61,27 @@ Moon runs the coverage tools directly through `core:coverage`, `application:cove
 | `packages/core/` | `cargo llvm-cov` | Every line run by a test. `--fail-uncovered-lines 0 --show-missing-lines` fails the task and lists uncovered lines |
 | `packages/application/` | `cargo llvm-cov` | The same, counting only `packages/application/` lines |
 | `packages/ui/src/` (TypeScript) | Vitest with V8 coverage | 100% of lines, functions, branches and statements (`packages/ui/vitest.config.ts`). `main.ts`, `bar.ts`, `shared/api.ts` and `env.d.ts` are excluded: they only wire real dependencies |
-| `packages/os/`, `desktop/` | not measured | compiled and linted only |
+| `packages/os/` | `cargo llvm-cov` | Every line, except `packages/os/src/capture/device.rs` (below) |
+| `desktop/` | `cargo llvm-cov` | At most 53 uncovered lines, all listed below |
 
-`packages/core/src/testing.rs` is excluded from the Rust measurement. The tools write HTML reports to `coverage/core/html/`, `coverage/application/html/` and `coverage/ui/`.
+`packages/core/src/testing.rs` is excluded from the Rust measurement. The tools write HTML reports to `coverage/core/html/`, `coverage/application/html/`, `coverage/os/html/`, `coverage/desktop/html/` and `coverage/ui/`.
+
+The `os` and `desktop` gates run on Linux, so code compiled only for Windows or macOS (the `#[cfg(windows)]` and `#[cfg(target_os = "macos")]` blocks: UI Automation and COM, CoreAudio muting through `osascript`, Accessibility checks, the macOS app menu, update checks, crash report summaries) is not measured. To run them locally you need `Xvfb`, `pulseaudio`, `pulseaudio-utils`, `libasound2-plugins` and `dbus-daemon`, plus the test fixtures.
+
+What the `os` gate leaves out, `packages/os/src/capture/device.rs`, is the part of the cpal calls that no device on a Linux runner can reach: choosing the stream by sample format (ALSA through PulseAudio always offers 32-bit float, ALSA never reports 64-bit integers, and a device that offers only DSD is refused), cpal failing to list devices or to name a default device (its ALSA host never does), and the stream error callbacks.
+
+The 53 lines `desktop` may leave uncovered:
+
+- `desktop/src/worker.rs`, 32 lines. A dictation worker that has died: the controller cannot be built although the library opened a moment before (5), a message sent after the worker stopped marks speech unavailable (6), Quit exiting directly because the worker is gone (2), the message channel disconnecting, which cannot happen while `Shared` holds its sender (1), and the report after the worker panics (17). One more line, `event,` inside the `matches!` that drops stale shortcuts, is never counted by LLVM although tests reach that check nine times (1).
+- `desktop/src/commands.rs`, 4 lines: the argument error that `#[tauri::command(async)]` generates for `get_status`, `rewrite_status`, `check_update` and `install_update`, which take no arguments from the caller.
+- `desktop/src/models.rs`, 6 lines: the voice detector returning an error (1); `DiagnosedChat::rewrite`, which nothing calls because the pipeline uses `rewrite_timed` (3); a model still in use a minute after the worker stops (1); a teacher model already loaded, which the worker always releases after a review (1).
+- `desktop/src/platform.rs`, 4 lines: starting to record after Quit, which only a race reaches because the worker checks for Quit before each message (1); a focused control known to be editable or not, which only the Windows and macOS probes report (2); Shift+Insert pastes, chosen only on Windows (1).
+- `desktop/src/shell.rs`, 3 lines: no pointer position while the bar is visible, the tray menu failing to build, and a tray menu item the app did not create.
+- `desktop/src/diagnostics.rs`, 2 lines: a panic while another thread is writing the log, and a poisoned log lock.
+- `desktop/src/lib.rs`, 1 line: no log folder can be found, which the path resolver always finds from `HOME`.
+- `desktop/src/updates.rs`, 1 line: restarting after an update installed, which needs a release signed with the real key.
+
+If a change covers one of these, lower the number in `desktop/moon.yml`; if it adds a line no test can reach, add it here with the reason.
 
 The Rust HTML line totals can differ from the gate. The HTML reports show LLVM's mapped line coverage. The gate uses `cargo llvm-cov`'s uncovered-line check, which counts a line as covered if any function region spanning it executed.
 
@@ -76,7 +96,7 @@ A habit the code follows: a line that can only run when a test is about to fail 
 moon decides what each run checks. On a pull request the first step of every Test job runs `moon query affected <base>:HEAD --downstream deep` and sorts the task ids it returns into the lint, test, end-to-end and coverage steps, each of which runs its list with `npx moon run`; a step with an empty list is skipped. Pushes to `main` and release branches run every task. `moon run --affected` is not used: it leaves out tasks reached only through a task dependency, such as `desktop:test` when only `ui:build`'s inputs changed. A pull request that only edits `docs/` or top-level Markdown runs none; one that changes `.moon/`, `tools/ci/` or `ci.yml` runs all of them. See [architecture.md](architecture.md#projects-and-their-gates) for which change reaches which task.
 
 - **Test (ubuntu-24.04, macos-15, windows-2025)** uses Moon, which enforces layers and tags when it builds the project graph. It fetches the runtime and test models (cached by checksum), then runs the affected `test` and `build` tasks. On Linux, `tools/ci/check-graph.mjs` verifies that Moon's `dependsOn` entries match the local Cargo dependencies in the crate manifests that `npm ci` generated. Linux also runs the affected `lint` and `test-report` tasks, including Rust formatting, Clippy, the ast-grep rules, Prettier, and the report's Python tests. A pull request that only edits `docs/` installs the tools but builds nothing.
-- **Tauri full coverage gate**: runs only after every Test job passed, then runs the affected Moon coverage tasks and uploads `coverage/` for 14 days. It prepares the native test fixtures when `core:coverage` runs.
+- **Tauri full coverage gate**: runs only after every Test job passed, then runs the affected Moon coverage tasks and uploads `coverage/` for 14 days. It prepares the native test fixtures when `core:coverage` or `desktop:coverage` runs, and installs the desktop build libraries, `Xvfb`, PulseAudio and its ALSA plugin when `os:coverage` or `desktop:coverage` runs. The Linux Test job installs the same packages for `os:test` and `desktop:test`.
 
 The npm postinstall hook installs Playwright Chromium. When `e2e:run` is affected, each Test job runs the browser tests and uploads the HTML report with its traces as `e2e-report-<platform>-<attempt>`, even if a test fails. The Linux job also installs Chromium's system libraries before running the suite.
 
@@ -198,5 +218,5 @@ Run `npx moon run perf:test` for scenario validation and `npx moon run perf:test
 ## Things to know
 
 - Passing here is not the same as working on a person's desktop. The automated tests have passed on Linux, and the Windows and macOS test jobs run in CI, but nobody has used the app by hand on Windows or macOS yet. See the status section of the [README](../README.md).
-- On a machine with a live Wayland session, do not launch the app to test it. It takes keys and pastes into whatever is focused. Use the tests.
+- On a machine with a live Wayland session, do not launch the app to test it. It takes keys and pastes into whatever is focused. Use the tests: the `os` and `desktop` tests start their own X server, sound server and session bus and never touch the desktop they run on.
 - To check the formatter by hand without the app, the Style page has a "try it" box that runs `pipeline::compose` on text you type (command `try_format`).

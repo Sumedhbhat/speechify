@@ -167,7 +167,7 @@ mod imp {
     }
 }
 
-#[cfg(any(not(windows), test))]
+#[cfg(not(windows))]
 fn parse_boolean(value: &str) -> Option<bool> {
     match value.trim() {
         "true" | "yes" => Some(true),
@@ -176,7 +176,7 @@ fn parse_boolean(value: &str) -> Option<bool> {
     }
 }
 
-#[cfg(any(not(any(windows, target_os = "macos")), test))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn pipewire_muted(value: &str) -> Option<bool> {
     let mut words = value.trim().strip_prefix("Volume:")?.split_whitespace();
     words.next()?.parse::<f32>().ok()?;
@@ -186,7 +186,3 @@ fn pipewire_muted(value: &str) -> Option<bool> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/sound.rs"]
-mod tests;

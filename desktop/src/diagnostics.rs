@@ -150,6 +150,7 @@ fn read_log(path: &Path) -> serde_json::Value {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn summarize_crash(bytes: &[u8]) -> Option<serde_json::Value> {
     let split = bytes.iter().position(|byte| *byte == b'\n')?;
     let report: serde_json::Value = serde_json::from_slice(&bytes[split + 1..]).ok()?;
@@ -181,6 +182,7 @@ fn summarize_crash(bytes: &[u8]) -> Option<serde_json::Value> {
     }))
 }
 
+#[cfg(target_os = "macos")]
 fn crash_summaries(dir: Option<&Path>) -> Vec<serde_json::Value> {
     let Some(dir) = dir else { return vec![] };
     let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
@@ -213,6 +215,11 @@ fn crash_summaries(dir: Option<&Path>) -> Vec<serde_json::Value> {
         })
         .take(3)
         .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn crash_summaries(_: Option<&Path>) -> Vec<serde_json::Value> {
+    Vec::new()
 }
 
 pub fn export(log_dir: &Path, downloads: &Path, version: &str, crash_dir: Option<&Path>) -> io::Result<PathBuf> {
@@ -250,7 +257,3 @@ pub fn export(log_dir: &Path, downloads: &Path, version: &str, crash_dir: Option
     file.flush()?;
     Ok(path)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/diagnostics.rs"]
-mod tests;

@@ -207,7 +207,6 @@ pub fn show_main(app: &AppHandle, page: &str) {
 
 pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>);
-    let update = item("update", "Check for Updates…")?;
     let menu = Menu::with_items(
         app,
         &[
@@ -221,7 +220,9 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &item("quit", "Quit Speechify")?,
         ],
     )?;
-    if crate::updates::SUPPORTED {
+    #[cfg(target_os = "macos")]
+    {
+        let update = item("update", "Check for Updates…")?;
         menu.insert(&update, 7)?;
         crate::updates::watch(app, update);
     }

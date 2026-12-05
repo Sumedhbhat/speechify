@@ -31,6 +31,8 @@ tauri-plugin-updater = "=2.14.1"
 uiautomation = "=0.25.1"
 ureq = "=3.5.1"
 windows = "=0.62.2"
+x11rb = "=0.13.2"
+zbus = "=5.19.0"
 
 [profile.dev]
 debug = 0

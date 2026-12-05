@@ -40,6 +40,13 @@ pub fn pause_shortcuts(shared: App, paused: bool) {
     shared.pause_shortcuts(paused);
 }
 
+#[cfg(target_os = "windows")]
+const PLATFORM: &str = "windows";
+#[cfg(target_os = "macos")]
+const PLATFORM: &str = "macos";
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const PLATFORM: &str = "linux";
+
 #[derive(Serialize)]
 pub struct Status {
     version: String,
@@ -61,13 +68,7 @@ pub fn get_status(shared: App) -> Status {
     let rewrite = models::rewrite_status(&shared.library.settings());
     Status {
         version: crate::VERSION.to_string(),
-        platform: if cfg!(target_os = "windows") {
-            "windows"
-        } else if cfg!(target_os = "macos") {
-            "macos"
-        } else {
-            "linux"
-        },
+        platform: PLATFORM,
         wayland: speechify_os::is_wayland(),
         shortcuts: shared.keyboard_available.load(Ordering::Relaxed),
         updates: crate::updates::SUPPORTED,

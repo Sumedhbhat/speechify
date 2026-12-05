@@ -4558,6 +4558,7 @@ dependencies = [
 name = "speechify"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "chrono",
  "serde",
  "serde_json",
@@ -4569,6 +4570,8 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "x11rb",
+ "zbus",
 ]
 
 [[package]]
@@ -4626,6 +4629,7 @@ dependencies = [
  "enigo",
  "uiautomation",
  "windows 0.62.2",
+ "x11rb",
 ]
 
 [[package]]
