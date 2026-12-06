@@ -34,7 +34,8 @@ pub(crate) fn finish_blocks(
     );
     let rest = rest.join(" ");
     let said = blocks.iter().map(|(raw, _)| raw.split_whitespace().count()).sum();
-    let services = services(to, circuit.cooling(now_ms));
+    let words = rest.split_whitespace().count() + said;
+    let services = services(to, circuit.cooling(now_ms), words);
     let at = Where {
         part: Part::Block { said, last: true },
         before: &before,

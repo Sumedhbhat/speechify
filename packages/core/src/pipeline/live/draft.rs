@@ -126,7 +126,7 @@ impl Draft {
         }
         let before = self.written(to.category.literal());
         let upto = self.live.pieces().len();
-        let services = services(to, false);
+        let services = services(to, false, words + said);
         if let Some(owned) = services.shared() {
             self.start(pending, upto, said, before, to, owned);
             return landed;

@@ -67,10 +67,11 @@ pub fn compose_guarded(
     compose_part(raw, &to, circuit, Part::Dictation, "", dictation_steps(), false).composed
 }
 
-pub(crate) fn services<'a>(to: &Destination<'a>, cooling: bool) -> Services<'a> {
+pub(crate) fn services<'a>(to: &Destination<'a>, cooling: bool, words: usize) -> Services<'a> {
+    let for_model = to.asks_model() && !cooling && words >= to.settings.rewrite.min_words;
     Services {
         settings: Arc::new(to.settings.clone()),
-        vocabulary: Arc::new(Vocabulary::read(to.store, to.category, to.asks_model())),
+        vocabulary: Arc::new(Vocabulary::read(to.store, to.category, for_model)),
         language_model: to.rewriter.map(|rewriter| LanguageModel::new(rewriter, cooling)),
     }
 }
@@ -84,7 +85,12 @@ pub(crate) fn compose_part(
     factories: &[&'static TextStepFactory],
     record_steps: bool,
 ) -> CleanedPart {
-    let services = services(to, circuit.cooling(now_ms));
+    let said = match part {
+        Part::Block { said, .. } => said,
+        Part::Dictation => 0,
+    };
+    let words = raw.split_whitespace().count() + said;
+    let services = services(to, circuit.cooling(now_ms), words);
     let at = Where {
         part,
         before,
