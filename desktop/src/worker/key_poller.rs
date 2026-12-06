@@ -32,8 +32,6 @@ pub(super) fn spawn(keys: Arc<Shared>) {
                     previous.clear();
                     let _ = keys.rebind();
                     if !available {
-                        // Revoking keyboard access must not leave a held
-                        // recording running with no way to observe key-up.
                         keys.send(WorkerMessage::Input(Event::BarCancel));
                     }
                 }
@@ -44,8 +42,6 @@ pub(super) fn spawn(keys: Arc<Shared>) {
                 continue;
             }
             std::thread::sleep(Duration::from_millis(12));
-            // While paused every key reads as up, which also ends a held
-            // dictation. Keys still down when it ends were for the recorder.
             let paused = keys.shortcuts_paused();
             if was_paused && !paused {
                 if let Some(tracker) = lock(&keys.tracker).as_mut() {

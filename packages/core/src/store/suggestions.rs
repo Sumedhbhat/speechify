@@ -12,8 +12,6 @@ pub struct Suggestion {
 }
 
 impl Store {
-    /// Counts one more sighting of a correction and returns the new total.
-    /// Already-known and forgotten corrections return 0.
     pub fn suggest(&self, heard: &str, term: &str, weight: u32) -> Result<u32> {
         let heard = heard.trim().to_lowercase();
         let known = self

@@ -62,8 +62,6 @@ impl Desktop {
 
 impl Drop for Desktop {
     fn drop(&mut self) {
-        // Also runs when the worker unwinds: close the microphone and restore
-        // output before reporting the failed worker to the UI.
         self.recorder.take();
         if self.muted {
             sound::mute(false);

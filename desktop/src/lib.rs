@@ -31,8 +31,6 @@ pub fn launch(arguments: Vec<String>, context: Context) -> Option<App> {
     let cancel = arguments.iter().any(|arg| arg == "--cancel");
     let background = arguments.iter().any(|arg| arg == "--background") || toggle || cancel;
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
-        // A second launch talks to the running app: `speechify --toggle`
-        // starts or stops dictation (for system shortcuts on Wayland).
         let Some(shared) = app.try_state::<Arc<worker::Shared>>() else { return };
         if arguments.iter().any(|arg| arg == "--toggle") {
             shared.send(worker::WorkerMessage::Input(Event::BarClick));
@@ -155,7 +153,6 @@ pub fn run(app: App) {
                 "app.exit_requested",
                 if code.is_some() { "explicit" } else { "implicit" },
             );
-            // Only an explicit Quit (which passes a code) ends the app.
             if code.is_none() {
                 api.prevent_exit();
             }

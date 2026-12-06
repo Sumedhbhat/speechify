@@ -5,9 +5,6 @@ use std::ptr;
 use std::sync::atomic::AtomicBool;
 use std::sync::OnceLock;
 
-/// The runtime and a tiny model, when the environment provides them
-/// (`scripts/test-native.sh` and CI do). Set SPEECHIFY_REQUIRE_NATIVE=1
-/// to fail instead of skipping.
 fn fixture() -> Option<(PathBuf, PathBuf)> {
     let found = std::env::var_os("SPEECHIFY_NATIVE_DIR")
         .zip(std::env::var_os("SPEECHIFY_TEST_MODEL"))
@@ -63,7 +60,6 @@ fn transcribes_speech_on_the_cpu() {
         .unwrap()
         .to_lowercase();
     assert!(text.contains("ask not what your country can do for you"), "{text}");
-    // Whisper does not report token probabilities in this runtime.
     assert!(engine.heard().is_empty());
     engine.transcribe(&vec![0.0; 16_000], &Hint::default()).unwrap();
     let stopped = AtomicBool::new(true);
@@ -138,7 +134,6 @@ fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
 fn lists_the_devices_a_model_can_run_on() {
     let Some((runtime, _)) = fixture() else { return };
     let listed = devices(&runtime).unwrap();
-    // Every machine has its CPU; tests register only the CPU backend.
     assert!(
         listed
             .iter()

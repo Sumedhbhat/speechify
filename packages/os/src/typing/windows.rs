@@ -36,8 +36,7 @@ pub(super) fn modifier() -> Key {
 }
 
 pub(super) fn letter(value: char) -> Key {
-    // Windows shortcut keys must be virtual keys even on layouts where the
-    // Latin character is absent. Unicode input can become VK_PACKET text.
+    // Windows shortcut keys must be virtual keys, even on layouts without the Latin character.
     Key::Other(value.to_ascii_uppercase() as u32)
 }
 

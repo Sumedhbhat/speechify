@@ -23,7 +23,6 @@ fn explain(url: &str, error: ureq::Error) -> String {
 type Response = ureq::http::Response<ureq::Body>;
 
 impl Http {
-    /// `timeout` covers the whole request; downloads instead bound each read.
     pub fn new(timeout: Option<Duration>) -> Http {
         Self::with_timeouts(timeout, timeout.is_none().then_some(Duration::from_secs(30)))
     }
@@ -110,7 +109,6 @@ impl Http {
             request = request.header("Range", format!("bytes={existing_bytes}-"));
         }
         let response = Self::check(url, request.call().map_err(|e| explain(url, e))?)?;
-        // A server that ignores Range sends the whole file again.
         let resumed = response.status().as_u16() == 206;
         let length: u64 = response
             .headers()

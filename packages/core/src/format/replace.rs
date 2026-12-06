@@ -16,9 +16,6 @@ impl Replacement {
     }
 }
 
-/// Replaces each phrase where it stands as whole words, ignoring case.
-/// Longer phrases win, and a recogniser's stray commas inside a phrase
-/// ("my email, address") do not stop a match. Returns the indexes that fired.
 pub fn apply_replacements(text: &str, replacements: &[Replacement]) -> (String, Vec<usize>) {
     let mut order: Vec<usize> = (0..replacements.len())
         .filter(|i| !replacements[*i].from.trim().is_empty())
@@ -36,7 +33,6 @@ pub fn apply_replacements(text: &str, replacements: &[Replacement]) -> (String, 
             let rest = &text[found.end()..];
             let whole = !before.is_some_and(|c| c.is_alphanumeric())
                 && !rest.chars().next().is_some_and(|c| c.is_alphanumeric())
-                // "can't" and "don't" must not match "can" and "do"; "Asha's" may.
                 && !rest.to_lowercase().starts_with("n't")
                 && !contraction(rest)
                 && before != Some('\'');
@@ -45,7 +41,6 @@ pub fn apply_replacements(text: &str, replacements: &[Replacement]) -> (String, 
             }
         }
     }
-    // Stable sorting preserves longest-rule priority at the same position.
     candidates.sort_by_key(|(found, _)| found.start());
     let mut replaced_text = String::with_capacity(text.len());
     let mut fired = Vec::new();

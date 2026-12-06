@@ -48,7 +48,6 @@ pub fn apply_style(text: &str, style: Style) -> String {
     let list = is_list(text);
     let ends_plain = text.chars().last().is_some_and(char::is_alphanumeric);
     match style {
-        // A sentence gets its full stop; fragments, lists and one-word replies do not.
         Style::Formal if ends_plain && !list && text.split_whitespace().count() >= 3 => {
             format!("{text}.")
         }

@@ -14,7 +14,6 @@ pub struct Remote {
 
 impl Remote {
     pub fn new(url: &str, key: &str, model: &str) -> Remote {
-        // Allow a full 20-minute recording to upload and transcribe on a remote CPU.
         Self::with_timeout(url, key, model, Duration::from_secs(25 * 60))
     }
 

@@ -15,8 +15,6 @@ pub(super) struct Worker<'a> {
     pub(super) controller: DictationController,
     pub(super) last_retention_check: Instant,
     pub(super) last_recording_tick: Instant,
-    // Shortcuts received while a blocking operation runs cannot describe
-    // the present key state. Never replay them as a new recording.
     pub(super) accept_after: Instant,
     pub(super) reload: bool,
 }

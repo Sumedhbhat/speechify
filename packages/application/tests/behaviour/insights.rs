@@ -105,7 +105,6 @@ fn breakdown_by_app_category_hour_and_weekday() {
     email.category = Category::Email;
     let mut chat = at(2, "a b", "Slack");
     chat.category = Category::Work;
-    // 23:30 UTC the day before is 05:00 in India on the same local day.
     let early = Dictation {
         created_at: (DAY - 1) * 86_400 + 23 * 3600 + 1800,
         ..at(0, "a b", "Slack")

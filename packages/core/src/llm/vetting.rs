@@ -45,8 +45,6 @@ pub fn vet_cleanup(raw: &str, output: &str) -> Option<String> {
     vet_cleanup_after(raw, output, "")
 }
 
-/// Like `vet_cleanup`, for a block that `before` precedes: a block may
-/// carry on a numbered list that `before` ends in.
 pub fn vet_cleanup_after(raw: &str, output: &str, before: &str) -> Option<String> {
     let continues_list = before.lines().last().is_some_and(|line| LIST.is_match(line));
     let text = unwrap_answer(output);
@@ -68,7 +66,6 @@ pub fn vet_cleanup_after(raw: &str, output: &str, before: &str) -> Option<String
         return None;
     }
     let kept = written.iter().filter(|word| heard.contains(word)).count();
-    // An answer with no words at all ("2.") is not a cleanup of speech that had some.
     if (written.is_empty() && !heard.is_empty()) || (kept as f64) < written.len() as f64 * 0.5 {
         return None;
     }

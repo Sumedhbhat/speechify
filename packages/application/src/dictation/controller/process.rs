@@ -45,8 +45,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                 (&mut self.rewrite_circuit, now_ms),
             )
         });
-        // The last speech actually recognised says how slow the recogniser
-        // is; a silent ending says nothing and leaves the measure as it was.
         self.last_piece_recognition_ms = draft.live.last_recognition_ms();
         let ending = match &outcome {
             Ok(Outcome::Silent) => Some((store::Ending::Silent, String::new())),

@@ -4,7 +4,6 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::{AppHandle, Manager};
 
 /// Cocoa's predefined Quit calls terminate: directly, bypassing worker cleanup.
-/// Keep the default menus but route Cmd+Q through the same path as tray Quit.
 pub fn build_app_menu(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
     if let Some(tauri::menu::MenuItemKind::Submenu(application)) = menu.items()?.first() {

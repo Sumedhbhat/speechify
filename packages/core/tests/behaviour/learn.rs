@@ -48,8 +48,6 @@ fn certainty_takes_each_word_at_its_surest_and_needs_every_word() {
     assert_eq!(certainty("kubectl", &said), None);
     assert_eq!(certainty("cube control", &[]), None);
     assert_eq!(certainty("", &said), None);
-    // An unsure "sumit" elsewhere does not make the confident one unsure,
-    // and two "sumit"s do not stand in for a missing "bat".
     let twice = heard(&[("Sumit", 0.2), ("Sumit", 0.9)]);
     assert_eq!(certainty("sumit", &twice), Some(0.9));
     assert_eq!(certainty("sumit bat", &twice), None);
@@ -73,8 +71,6 @@ fn names_are_learned_ordinary_words_are_only_suggested_and_facts_never() {
     assert_eq!(judge("sumit bat", "Sumedh Bhat", &[]), Evidence::Repeat);
     assert_eq!(judge("sumit", "Sumedh", &unsure), Evidence::Strong);
     assert_eq!(judge("github", "GitHub", &unsure), Evidence::Strong);
-    // Ordinary words that sound alike: possibly a mishearing, possibly a
-    // change of mind. Only the user can say, so they are only suggested.
     assert_eq!(judge("increase", "decrease", &unsure), Evidence::Ask);
     assert_eq!(judge("include", "exclude", &unsure), Evidence::Ask);
     assert_eq!(judge("cube control", "kubectl", &unsure), Evidence::Ask);

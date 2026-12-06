@@ -69,8 +69,6 @@ impl FocusedApp for Fake {
 
 impl Paster for Fake {
     fn paste(&mut self, text: &str, keys: PasteKeys, restore_ms: u64) -> Result<()> {
-        // The clipboard-restore delay differs by operating system; the tests
-        // only care that the controller asked for the right one.
         let usual = restore_ms == restore_delay_ms(&self.target(), Os::current());
         let delay = ["unusual delay", "usual delay"][usize::from(usual)];
         self.log.push(format!("paste:{text}|{keys:?}|{delay}"));

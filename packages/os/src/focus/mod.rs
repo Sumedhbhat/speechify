@@ -40,8 +40,6 @@ pub fn active_window() -> Option<Window> {
     })
 }
 
-/// Whether typing would land in a text field. This errs towards `Unknown`:
-/// wrongly refusing to paste is worse than pasting into nothing.
 pub fn editable() -> Editable {
     platform::editable()
 }

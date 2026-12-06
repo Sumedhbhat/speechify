@@ -6,9 +6,6 @@ use std::collections::BTreeSet;
 pub struct Chord(pub(super) BTreeSet<Key>);
 
 impl Chord {
-    /// Parses "Ctrl+Meta+Space". A shortcut has one to three keys and
-    /// needs a modifier, except Escape, Caps Lock and function keys,
-    /// which are safe to bind alone.
     pub fn parse(text: &str) -> Result<Chord> {
         let keys = text.split('+').map(Key::parse).collect::<Result<BTreeSet<Key>>>()?;
         let alone_ok = |key: &Key| matches!(key, Key::Escape | Key::CapsLock | Key::Function(_));
@@ -29,8 +26,6 @@ impl Chord {
         self.0.iter().all(|key| pressed.iter().any(|&down| key.held_by(down)))
     }
 
-    /// Whether holding this shortcut holds `other` too: Shift+Space extends
-    /// Right Shift, since Right Shift+Space holds both.
     pub(super) fn extends(&self, other: &Chord) -> bool {
         other
             .0

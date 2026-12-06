@@ -40,7 +40,6 @@ impl Chat {
         Ok(names.unwrap_or_default())
     }
 
-    /// Loads the model into memory so the first dictation is not slow.
     /// Only Ollama needs this; other servers keep their model loaded.
     pub fn warm(&self) -> Result<()> {
         if self.uses_openai_api() {
@@ -133,9 +132,7 @@ impl Rewriter for Chat {
     }
 
     fn rewrite_timed(&self, system: &str, user: &str) -> Result<(String, ModelTime)> {
-        // Reasoning models think by default, which is slow and unwanted here.
-        // Models without a thinking mode, and servers that do not know the
-        // template switch, reject it, so retry without it.
+        // Models and servers without the thinking switch reject it.
         match self.ask(system, user, true) {
             Err(error) if error.contains("think") || error.contains("chat_template_kwargs") => {
                 self.ask(system, user, false)

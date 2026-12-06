@@ -5,13 +5,10 @@ use crate::{err, Result};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rules {
     pub replacements: Vec<Replacement>,
-    /// Parallel to `replacements`: (is a snippet, row id).
     origins: Vec<(bool, i64)>,
 }
 
 impl Rules {
-    /// The rows behind the rules at `fired`: (is a snippet, row id). Rows
-    /// stay the same when the dictionary changes; indexes do not.
     pub fn origins_of(&self, fired: &[usize]) -> Vec<(bool, i64)> {
         fired
             .iter()
@@ -27,7 +24,6 @@ impl Store {
             origins: vec![],
         };
         for word in self.dictionary().unwrap_or_default() {
-            // A plain word still fixes its own capitalisation: "github" → "GitHub".
             let from = if word.heard.is_empty() { word.term.clone() } else { word.heard };
             rules.replacements.push(Replacement { from, to: word.term });
             rules.origins.push((false, word.id));

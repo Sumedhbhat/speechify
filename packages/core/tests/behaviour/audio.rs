@@ -129,8 +129,6 @@ fn silence_and_clicks_yield_nothing() {
 
 #[test]
 fn quiet_clear_speech_survives_independent_of_microphone_gain() {
-    // The discarded evaluation recording peaked below 0.004 RMS. Model
-    // its syllable envelope and a much quieter room without dataset audio.
     let mut clip = vec![0.00005; 16000];
     for amplitude in [0.001, 0.005, 0.002, 0.004] {
         clip.extend(tone(200, amplitude));
@@ -170,7 +168,6 @@ fn wav_round_trip() {
 
 #[test]
 fn reads_other_layouts_and_rejects_the_rest() {
-    // Stereo 8 kHz with a LIST chunk of odd length before the data.
     let mut wav = b"RIFF\0\0\0\0WAVELIST\x03\0\0\0abc\0fmt \x10\0\0\0\x01\0\x02\0\x40\x1f\0\0\0\x7d\0\0\x04\0\x10\0data\x08\0\0\0".to_vec();
     wav.extend_from_slice(&[0, 0x40, 0, 0x40, 0, 0x20, 0, 0x20]);
     assert_eq!(decode_wav(&wav).unwrap(), vec![0.5, 0.375, 0.25, 0.25]);

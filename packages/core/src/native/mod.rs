@@ -1,9 +1,3 @@
-//! On-device recognition through the transcribe.cpp runtime.
-//!
-//! The runtime is a prebuilt library (see scripts/fetch-native.py) loaded at
-//! run time, so the app needs no C++ toolchain to build and one binary can
-//! use CPU, Vulkan, Metal or CUDA depending on the machine.
-
 mod api;
 mod detector;
 mod devices;

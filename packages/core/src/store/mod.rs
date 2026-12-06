@@ -26,7 +26,6 @@ use schema::{add_column, SCHEMA};
 pub use snippets::Snippet;
 pub use suggestions::Suggestion;
 
-/// Wall-clock time supplied by the shell so the core stays deterministic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Clock {
     pub now: i64,
@@ -88,8 +87,6 @@ impl Store {
         Ok(())
     }
 
-    /// Unreadable or missing settings fall back to defaults rather than
-    /// stopping the app from starting.
     pub fn settings(&self) -> Settings {
         self.get("settings")
             .and_then(|json| serde_json::from_str(&json).ok())

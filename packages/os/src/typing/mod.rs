@@ -43,7 +43,6 @@ fn chord_on_input_thread(keys: &[Key], last: Key) -> Result<(), String> {
     result
 }
 
-/// A timed-out wait must not inject a chord with the user's modifiers held.
 fn wait_for_release() -> Result<(), String> {
     let keyboard = crate::keys::Keyboard::new();
     if !keyboard.available() {
@@ -62,9 +61,6 @@ fn wait_for_release() -> Result<(), String> {
     Err("Release the shortcut keys, then try pasting again.".into())
 }
 
-/// Pastes `text` into the focused application, then puts the previous
-/// clipboard text back after `restore_ms` unless the user has copied
-/// something else in the meantime.
 pub fn paste(text: &str, keys: PasteKeys, restore_ms: u64) -> Result<(), String> {
     if crate::is_wayland() {
         copy(text)?;
@@ -99,8 +95,6 @@ pub fn paste(text: &str, keys: PasteKeys, restore_ms: u64) -> Result<(), String>
             PasteKeys::ShiftInsert => platform::shift_insert(),
         }
     })();
-    // Restore even if injection fails. Never let an older job restore over a
-    // newer paste or an explicit Copy command from one of our windows.
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(restore_ms));
         let _ = with_clipboard(|state| state.restore(generation));
@@ -109,8 +103,6 @@ pub fn paste(text: &str, keys: PasteKeys, restore_ms: u64) -> Result<(), String>
     Ok(())
 }
 
-/// The text selected in the focused application, read by copying it.
-/// The clipboard is restored afterwards. Empty when nothing is selected.
 pub fn selection() -> String {
     if crate::is_wayland() {
         return String::new();
@@ -118,8 +110,6 @@ pub fn selection() -> String {
     if wait_for_release().is_err() {
         return String::new();
     }
-    // A marker distinguishes ignored Copy from a new selection. Use the same
-    // backup and generation tracking as paste, including the failure path.
     let marker = format!(
         "Speechify selection {}",
         std::time::SystemTime::now()
@@ -143,8 +133,6 @@ pub fn selection() -> String {
             }
             let current = state.text()?;
             if current.as_deref().is_some_and(|text| text != marker) {
-                // The target's Copy changed the marker. Restore only while
-                // those exact contents are still current.
                 if let Some(pending) = &mut state.pending {
                     pending.text = current.clone().unwrap_or_default();
                     pending.stamp = platform::clipboard_sequence_number();

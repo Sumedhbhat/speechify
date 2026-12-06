@@ -2,10 +2,6 @@ use super::{Bind, Chord, Edge, Key, Shortcut};
 use speechify_core::Result;
 use std::collections::BTreeSet;
 
-/// A modifier-only shortcut held alone this long goes down, and from then on
-/// it is dictation: extra keys are ignored, as for any shortcut. Typing a
-/// capital usually adds the letter sooner, so Shift+A never opens the
-/// microphone.
 pub const SETTLE_MS: u64 = 150;
 const TAP_MS: u64 = crate::dictation::TAP_MS;
 
@@ -71,8 +67,6 @@ impl Tracker {
                     bind,
                     chord,
                     double,
-                    // Keys already held when the shortcuts change were
-                    // pressed for something else.
                     phase: Phase::Spent,
                     tap: Tap::Waiting,
                 });
@@ -93,8 +87,6 @@ impl Tracker {
             .collect()
     }
 
-    /// Keys held now were pressed for something else, such as recording a
-    /// new shortcut: nothing goes down until they are let go.
     pub fn hold_off(&mut self) {
         for binding in &mut self.bindings {
             binding.phase = Phase::Spent;
@@ -133,10 +125,6 @@ impl Tracker {
                 }
             }
             let chord = &binding.chord;
-            // Extra keys are fine only when they extend this shortcut into
-            // one that carries on dictating (Ctrl+Meta → Ctrl+Meta+Space).
-            // Ctrl+Meta+Left is somebody else's shortcut, and Alt+Shift+Z
-            // pastes: neither may start dictation.
             let ours = chords.iter().any(|(other_bind, other)| {
                 (*other_bind == bind || matches!(other_bind, Bind::HandsFree | Bind::Command))
                     && other.extends(chord)
@@ -161,8 +149,6 @@ impl Tracker {
                     Phase::Down { since: now }
                 }
                 Phase::Settling { since } if !held => {
-                    // Let go cleanly before settling: a tap, which counts.
-                    // Let go as another key went down: typing.
                     if chord.covers(pressed) {
                         edges.push((Edge::Down(bind), since));
                         edges.push((Edge::Up(bind), now));

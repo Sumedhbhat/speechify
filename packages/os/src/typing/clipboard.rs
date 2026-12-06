@@ -2,8 +2,6 @@ use super::platform;
 use arboard::Clipboard;
 use std::sync::Mutex;
 
-// Keep the X11 owner alive. The mutex protects only clipboard operations,
-// never sleeps or key injection. Generations invalidate older restore jobs.
 pub(super) struct Pending {
     pub(super) generation: u64,
     pub(super) text: String,
@@ -13,6 +11,7 @@ pub(super) struct Pending {
 
 #[derive(Default)]
 pub(super) struct ClipboardState {
+    // Keep the X11 owner alive.
     clipboard: Option<Clipboard>,
     pub(super) generation: u64,
     pub(super) pending: Option<Pending>,
@@ -84,8 +83,6 @@ impl ClipboardState {
             current.as_deref(),
             platform::clipboard_sequence_number(),
         ) {
-            // A text-only adapter cannot reconstruct images or other formats.
-            // Leave the dictated text rather than clearing unknown contents.
             if let Some(previous) = pending.previous {
                 platform::restore(self.clipboard(), previous, pending.stamp)?;
             }

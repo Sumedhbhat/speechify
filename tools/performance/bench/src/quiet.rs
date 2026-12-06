@@ -43,8 +43,6 @@ struct Clip {
     speech_level_dbfs: Option<f64>,
     #[serde(default)]
     reference: String,
-    /// Variants of one recording (levels, added noise) share a family and
-    /// always land on the same side of the development/report split.
     #[serde(default)]
     family: Option<String>,
     #[serde(default)]
@@ -57,8 +55,6 @@ fn ms(since: Instant) -> f64 {
     since.elapsed().as_secs_f64() * 1000.0
 }
 
-/// Stable development/report split, independent of clip order, by original
-/// recording: parts cut from one take ("..._part1", "..._part2") stay together.
 fn split(family: &str) -> &'static str {
     let id = family
         .rsplit_once("_part")
@@ -81,9 +77,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
         serde_json::from_slice(&fs::read(manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     fs::create_dir_all(output).map_err(|e| e.to_string())?;
     let results = output.join("results.jsonl");
-    // A run stopped mid-write leaves a partial last line; drop it so the clip
-    // runs again and the next row starts on a fresh line.
-    // Work on bytes: the cut can fall inside a multi-byte character.
     let existing = match fs::read(&results) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -178,7 +171,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
             }
             row["reference"] = json!(clip.reference);
         }
-        // One write per row, so an interruption cannot interleave two rows.
         out.write_all(format!("{row}\n").as_bytes())
             .map_err(|e| e.to_string())?;
         if n % 25 == 0 {

@@ -26,8 +26,7 @@ pub fn prompt(hint: &Hint) -> String {
     }
     let previous = hint.previous.trim();
     if !previous.is_empty() {
-        // The most recent words, cut at a word boundary, last in the prompt
-        // where Whisper expects the preceding transcript.
+        // Whisper expects the preceding transcript last in its prompt.
         let start = if previous.len() <= PREVIOUS_CHARS {
             0
         } else {

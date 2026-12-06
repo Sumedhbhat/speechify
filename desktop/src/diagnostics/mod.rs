@@ -1,5 +1,3 @@
-//! Small, synchronous diagnostics: the last completed write survives a native abort.
-//! Only fixed stage names and outcomes belong here, never user content or errors.
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -83,7 +81,6 @@ pub fn init(dir: &Path) -> io::Result<()> {
     );
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        // Panic payloads can contain user data. Keep only the source location.
         let location = info
             .location()
             .map(|source_location| {
@@ -97,7 +94,6 @@ pub fn init(dir: &Path) -> io::Result<()> {
                 )
             })
             .unwrap_or_default();
-        // Never block panic handling behind an in-progress filesystem write.
         if let Some(log) = LOG.get() {
             if let Ok(mut log) = log.try_lock() {
                 let _ = log.write(&format_log_entry("panic", &location));
@@ -116,7 +112,6 @@ pub fn event(stage: &str, outcome: &str) {
         true
     };
     if failed {
-        // stderr may itself be unavailable. Reporting must never panic.
         let _ = writeln!(io::stderr(), "Speechify could not write diagnostics");
     }
 }
@@ -163,7 +158,6 @@ fn read_log(path: &Path) -> serde_json::Value {
 }
 
 pub fn export(log_dir: &Path, downloads: &Path, version: &str, crash_dir: Option<&Path>) -> io::Result<PathBuf> {
-    // Match the writer's mutex so rotation cannot split a snapshot across files.
     let guard = LOG.get().map(|log| log.lock());
     let logs = serde_json::json!({
         "diagnostics.previous.log": read_log(&log_dir.join("diagnostics.previous.log")),

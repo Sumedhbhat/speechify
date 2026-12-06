@@ -37,8 +37,6 @@ impl Live {
         if let Some(gap) = gaps.iter().filter(|gap| gap.len() >= cuts.pause).rfind(usable) {
             return Ok(Some(middle(gap)));
         }
-        // Someone talking without a real pause: rather than let the piece
-        // grow without end, end it at the longest silence there is.
         if pending.len() >= cuts.max_piece {
             let longest = gaps.iter().filter(usable).max_by_key(|gap| gap.len());
             return Ok(longest.map(middle));

@@ -55,7 +55,6 @@ fn marker_at(words: &[&str], at: usize) -> Option<Marker> {
     let at_boundary = start == 0 || ends_clause(words[start - 1]);
     let marked = word.ends_with([',', '.', ':', ')']);
     if ordinal.is_some() && !(at_boundary || marked) {
-        // "the first time" is not a list.
         return None;
     }
     let firm = led
@@ -102,7 +101,6 @@ fn numbered(words: &[&str], loose_needed: usize) -> Option<String> {
     {
         return None;
     }
-    // Loose markers ("one buy milk two call mom three…") need a third to be believed.
     let needed = if chain.iter().all(|m| m.firm) { 2 } else { loose_needed };
     if chain.len() < needed {
         return None;
@@ -113,8 +111,6 @@ fn numbered(words: &[&str], loose_needed: usize) -> Option<String> {
         let stop = chain.get(i + 1).map_or(words.len(), |next| next.start);
         let mut body = &words[marker.end..stop];
         if i + 1 == chain.len() {
-            // Text after the last item's sentence is ordinary prose again,
-            // provided the earlier items were single sentences too.
             let single = items.iter().all(|item: &String| !item.contains(". "));
             if let Some(cut) = body
                 .iter()

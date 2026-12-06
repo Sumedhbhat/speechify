@@ -22,8 +22,6 @@ pub struct Live {
     pub(super) recognized_piece_count: usize,
     pub(super) no_voice_detector: bool,
     pub(super) last_recognition_ms: u64,
-    /// The piece being recognised elsewhere, if any. Dropping it, as a
-    /// cancel does, tells the recogniser to stop.
     pub(super) pending_recognition: Option<PendingRecognition>,
     pub(super) stream: Option<Stream>,
     pub(super) spans: Vec<Timed>,
@@ -38,11 +36,6 @@ impl Live {
         }
     }
 
-    /// A recording for a recogniser that took `last_recognition_ms` for its last piece.
-    /// A piece is never shorter than twice that, so recognising early can
-    /// never fall behind the speaker: on a slow machine (Whisper without a
-    /// graphics card spends half a minute on any piece) a short dictation is
-    /// recognised in one go at the end, as before.
     pub fn with_previous_recognition_time(last_recognition_ms: u64) -> Live {
         Live {
             last_recognition_ms,
@@ -50,8 +43,6 @@ impl Live {
         }
     }
 
-    /// How long the last piece with speech took to recognise. A piece of
-    /// silence is not recognised and leaves this as it was.
     pub fn last_recognition_ms(&self) -> u64 {
         self.last_recognition_ms
     }
@@ -60,9 +51,6 @@ impl Live {
         self.consumed_samples
     }
 
-    /// Whether `advance` can do anything: false once the recogniser turned
-    /// out to have no voice detector, or a stream was given up, so the
-    /// caller need not fetch audio.
     pub fn listening(&self) -> bool {
         !self.no_voice_detector && !self.stream.as_ref().is_some_and(|stream| stream.broken)
     }
@@ -103,14 +91,6 @@ impl Live {
         Ok(trimmed)
     }
 
-    /// Recognises the finished part of what has been recorded so far, if a
-    /// pause ends it. `pending` is the recording from `consumed_samples()` on. Returns
-    /// whether a piece was recognised. On an error nothing is lost: the same
-    /// audio is tried again later, at the latest when the recording ends.
-    ///
-    /// When the recogniser can be shared, the piece is recognised on a
-    /// thread of its own and this returns at once; a later call collects
-    /// the words and returns true then.
     pub fn advance(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer, hint: &Hint) -> Result<bool> {
         if self.stream.is_none() && self.consumed_samples == 0 && recognizer.streams() {
             self.stream = Some(Stream::default());
@@ -125,8 +105,6 @@ impl Live {
         }
         let length = self.consumed_samples + pending.len();
         let shortest = self.cuts.min_piece.max(self.last_recognition_ms as usize * 2 * MS);
-        // A piece a cancelled recording left behind may still be finishing:
-        // looking now would wait for it.
         if self.no_voice_detector
             || length < self.last_pause_check_samples + self.cuts.look_every
             || pending.len() < shortest

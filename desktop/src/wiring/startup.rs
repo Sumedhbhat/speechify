@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
-/// A short-lived child run by the first start to list compute devices.
-/// Registering GPU backends runs driver code that can crash; doing it here
-/// keeps a broken driver from taking down the app itself.
+/// Registering GPU backends runs driver code that can crash the process.
 pub fn answer_probe(args: &[String]) -> bool {
     let Some(at) = args.iter().position(|arg| arg == "--probe-devices") else {
         return false;
@@ -52,8 +50,6 @@ fn probe_devices(runtime_dir: &Path) -> Vec<Device> {
 }
 
 pub fn runtime_dir(app: &AppHandle) -> PathBuf {
-    // Only builds from source honour the override; an installed app always
-    // loads the runtime it shipped with.
     if let Some(dir) = std::env::var_os("SPEECHIFY_NATIVE_DIR").filter(|_| cfg!(debug_assertions)) {
         return PathBuf::from(dir);
     }
@@ -62,9 +58,6 @@ pub fn runtime_dir(app: &AppHandle) -> PathBuf {
         .resource_dir()
         .map(|dir| dir.join("resources").join("native"))
         .unwrap_or_default();
-    // A debug build run from source also finds the runtime in the source
-    // tree. A release build only ever uses its bundled copy; if that is
-    // missing, loading fails and names the bundled path.
     if bundled.exists() || !cfg!(debug_assertions) {
         return bundled;
     }

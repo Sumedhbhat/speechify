@@ -335,8 +335,6 @@ fn silence_streams_to_nothing_and_a_phantom_is_dropped() {
     let mut live = Live::default();
     assert!(!live.advance(&quiet, &mut asr, &HINT).unwrap());
     assert_eq!(live.finish(&quiet, &mut asr, &HINT).unwrap(), None);
-    // Without a detector, all the audio counts as speech: not enough
-    // for "Thank you." said in earnest.
     let short = tone(600, 0.3);
     let mut asr = Talker::new(&[""], "Thank you.");
     asr.detects = false;
@@ -417,8 +415,6 @@ fn a_stream_that_falls_behind_is_given_up() {
 #[test]
 fn a_feed_that_has_finished_counts_before_the_lag_is_judged() {
     let recording = tone(6000, 0.3);
-    // Feeds the first second, then three and a half more, and lets the
-    // second feed finish without looking at it yet.
     let start = |asr: &mut Shared<Talker>| {
         let mut live = Live::default();
         eventually(|| {

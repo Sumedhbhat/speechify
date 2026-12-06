@@ -116,7 +116,7 @@ impl Recognizer for Engine {
     }
 
     fn stream_feed(&mut self, audio: &[f32], stop: &AtomicBool) -> Result<Streamed> {
-        // The runtime refuses an empty feed; nothing new leaves the text as it was.
+        // The runtime refuses an empty feed.
         self.step(stop, |api, session| unsafe {
             if audio.is_empty() {
                 0

@@ -5,8 +5,6 @@ pub const RATE: u32 = 16_000;
 const FRAME: usize = 320;
 pub const MIN_SPEECH_MS: u64 = 160;
 
-/// Mixes to mono and resamples to 16 kHz by linear interpolation, which
-/// is plenty for speech recognition and costs almost nothing.
 pub fn to_mono_16k(samples: &[f32], channels: u16, rate: u32) -> Vec<f32> {
     let channels = channels.max(1) as usize;
     let mono: Vec<f32> = samples
@@ -19,9 +17,6 @@ pub fn to_mono_16k(samples: &[f32], channels: u16, rate: u32) -> Vec<f32> {
     out
 }
 
-/// Converts mono audio to 16 kHz as it arrives, so a recording can be
-/// recognised while it is still going. Feeding a recording in any number of
-/// parts gives exactly the samples `to_mono_16k` gives for the whole of it.
 #[derive(Debug, Clone)]
 pub struct Resampler {
     step: f64,
@@ -45,7 +40,6 @@ impl Resampler {
     pub fn push(&mut self, input: &[f32]) -> Vec<f32> {
         self.held.extend_from_slice(input);
         self.received += input.len();
-        // An output sample needs the input sample after it, unless it is the last.
         self.emit(|index, received| index + 1 < received)
     }
 
@@ -82,41 +76,25 @@ fn rms(frame: &[f32]) -> f32 {
     (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt()
 }
 
-/// Loudness from 0 to 1 for the bar's animation: -50 dB and below is 0.
 pub fn level(samples: &[f32]) -> f32 {
     let db = 20.0 * rms(samples).max(1e-6).log10();
     ((db + 50.0) / 40.0).clamp(0.0, 1.0)
 }
 
-/// The voice detector's settings. A lower threshold than Silero's default
-/// (0.5) keeps soft and whispered speech; the minimum length still rejects
-/// taps and clicks. Chosen on the development half of the test set in
-/// docs/evaluation.md, not on the half it is reported on.
 pub const DETECTION: crate::native::Detection = crate::native::Detection {
     threshold: 0.35,
     min_speech_ms: 200,
     min_silence_ms: 300,
 };
 
-/// The second, lower threshold for recordings the detector rejects but that
-/// have sustained sound above their background: very soft whispers. Chosen
-/// on the development half: it kept every whispered clip there, and let
-/// through a third of non-speech sounds, half as many as loudness alone.
 pub const FALLBACK_THRESHOLD: f64 = 0.15;
 
-/// Below this the microphone delivered no usable signal (about -80 dBFS):
-/// it is muted, unplugged or switched off.
 const NO_SIGNAL: f32 = 1e-4;
 const TARGET_PEAK: f32 = 0.25;
-/// At most 50 dB of gain, so a near-silent microphone is not turned into hiss.
 const MAX_GAIN: f32 = 316.0;
 const LEAD_SAMPLES: usize = 3200;
 const TAIL_SAMPLES: usize = 4800;
 
-/// Raises a quiet recording to a normal level. The gain comes from the
-/// 99.5th-percentile sample, so a single loud click does not stop a soft
-/// voice from being raised. Loud recordings are left as they are. Returns
-/// `None` when there is no signal at all.
 pub fn normalize(samples: &[f32]) -> Option<Vec<f32>> {
     let mut magnitudes: Vec<f32> = samples.iter().map(|sample| sample.abs()).collect();
     let rank = magnitudes.len().checked_sub(1)? * 995 / 1000;
@@ -128,10 +106,6 @@ pub fn normalize(samples: &[f32]) -> Option<Vec<f32>> {
     Some(samples.iter().map(|sample| (sample * gain).clamp(-1.0, 1.0)).collect())
 }
 
-/// Cuts a recording down to the detected speech, with a little room around
-/// it. No regions means no speech. `also` widens the cut: the voice detector
-/// is least sure at the soft start and end of whispered speech, and cutting
-/// there loses words, so the loudness span is kept as well.
 pub fn trim_to(samples: &[f32], regions: &[std::ops::Range<usize>], also: Option<std::ops::Range<usize>>) -> Trimmed {
     let (Some(first), Some(last)) = (regions.first(), regions.last()) else { return Trimmed::default() };
     let (lead, tail) = also.map_or((usize::MAX, 0), |span| (span.start, span.end));
@@ -156,8 +130,6 @@ pub fn trim(samples: &[f32]) -> Trimmed {
     let Some((span, speech_ms, peak)) = loudness(samples) else { return Trimmed::default() };
     let (start, end) = (span.start, span.end);
     Trimmed {
-        // Raise only quiet, already-detected speech. Bound both amplification
-        // and sample peaks; silence/noise is never amplified into speech.
         samples: {
             let amplitude = samples[start..end].iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
             let gain = (0.02 / peak).min(16.0).min(0.9 / amplitude).max(1.0);
@@ -168,10 +140,6 @@ pub fn trim(samples: &[f32]) -> Trimmed {
     }
 }
 
-/// Where a recording is louder than its own background, with room around
-/// it: (sample span, sound time, loudest frame). `None` for no sustained sound.
-/// Being relative to the room, it follows soft whispered syllables that a
-/// voice detector is less sure of.
 pub fn loudness_span(samples: &[f32]) -> Option<std::ops::Range<usize>> {
     loudness(samples).map(|(span, _, _)| span)
 }
@@ -182,14 +150,10 @@ fn loudness(samples: &[f32]) -> Option<(std::ops::Range<usize>, u64, f32)> {
     sorted.sort_by(|a, b| a.total_cmp(b));
     let noise = sorted.get(sorted.len() / 10).copied().unwrap_or(0.0);
     let peak = sorted.last().copied().unwrap_or(0.0);
-    // Quiet speech needs contrast with the room, not a fixed microphone gain.
-    // Retain the ceiling for recordings spoken throughout at normal volume.
     let threshold = (noise * 3.0).min(0.03).max(peak * 0.12).max(1e-6);
     let speech: Vec<usize> = (0..energies.len()).filter(|i| energies[*i] > threshold).collect();
     let speech_ms = speech.len() as u64 * 20;
     let (first, last) = (speech.first()?, speech.last()?);
-    // Isolated clicks can accumulate 160 ms over a long recording. Require
-    // at least one sustained 80 ms sound as well as enough total speech.
     let sustained = energies
         .windows(4)
         .any(|run| run.iter().all(|energy| *energy > threshold));
@@ -274,7 +238,6 @@ pub fn chime(kind: Chime, rate: u32) -> Vec<f32> {
     for frequency in notes {
         for i in 0..per_note {
             let elapsed_seconds = i as f32 / rate as f32;
-            // Fast attack, smooth decay: a soft "tick" rather than a beep.
             let envelope = (i as f32 / 60.0).min(1.0) * (1.0 - i as f32 / per_note as f32).powi(2);
             samples.push((elapsed_seconds * frequency * std::f32::consts::TAU).sin() * envelope * 0.25);
         }

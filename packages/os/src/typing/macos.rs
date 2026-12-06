@@ -30,8 +30,7 @@ fn on_main_thread() -> bool {
 
 pub(super) fn chord(keys: &[Key], last: Key) -> Result<(), String> {
     // Enigo resolves Unicode shortcut keys through TIS/TSM keyboard-layout
-    // APIs. macOS can assert if these run on the dictation worker. Only key
-    // injection moves to the main queue; clipboard waits remain on the worker.
+    // APIs. macOS can assert if these run on the dictation worker.
     if !on_main_thread() {
         let mut result = Err("Could not dispatch keyboard input.".into());
         dispatch2::DispatchQueue::main().exec_sync(|| result = chord_on_input_thread(keys, last));

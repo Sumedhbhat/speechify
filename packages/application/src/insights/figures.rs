@@ -2,10 +2,8 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Day {
-    /// YYYY-MM-DD in the user's time zone.
     pub date: String,
     pub words: u32,
-    /// 0 none, then 1-249, 250-499, 500-749 and 750 or more.
     pub band: u8,
 }
 
@@ -34,16 +32,11 @@ pub struct Insights {
     pub apps: Vec<Share>,
     pub categories: Vec<Share>,
     pub hours: Vec<u32>,
-    /// Words by weekday, Monday first.
     pub weekdays: Vec<u32>,
-    /// Time from releasing the key to the text appearing.
     pub median_ms: u32,
     pub p95_ms: u32,
     pub rewritten_share: f64,
-    /// Reserved for validated accuracy. Teacher agreement is not accuracy;
-    /// keep this null for clients that still label it that way.
     pub accuracy: Option<f64>,
-    /// 1 minus mean teacher disagreement, not ground-truth accuracy.
     pub teacher_agreement: Option<f64>,
     pub reviewed: u32,
 }

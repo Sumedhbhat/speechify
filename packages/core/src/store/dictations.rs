@@ -180,7 +180,6 @@ impl Store {
         Ok(())
     }
 
-    /// Records the user's corrected text. An empty or unchanged edit clears it.
     pub fn set_edited(&self, id: i64, text: &str) -> Result<()> {
         let current = self.dictation(id)?;
         let edited = Some(text.trim()).filter(|t| !t.is_empty() && *t != current.text);

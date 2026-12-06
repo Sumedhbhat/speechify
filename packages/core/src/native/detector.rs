@@ -23,12 +23,9 @@ pub struct Detector {
     pub(super) session: *mut c_void,
 }
 
-// Owned by one worker thread at a time, like `Engine`.
 unsafe impl Send for Detector {}
 
 impl Detector {
-    /// Loads the detector model. It always runs on the CPU (it is tiny), but
-    /// `device` fixes which backends the process may use, as for `Engine`.
     pub fn open(runtime_dir: &Path, model: &Path, device: &str) -> Result<Detector> {
         let runtime = runtime(&RUNTIME, runtime_dir, if device == "cpu" { MASK_CPU } else { MASK_ALL })?;
         let api = &runtime.api;
@@ -67,7 +64,7 @@ impl Detector {
             params.threshold = how.threshold;
             params.min_speech_ms = how.min_speech_ms;
             params.min_silence_ms = how.min_silence_ms;
-            // The runtime rejects empty input; empty audio simply has no speech.
+            // The runtime rejects empty input.
             let samples = audio.len().max(1);
             let padded = [0.0f32];
             let pcm = if audio.is_empty() { padded.as_ptr() } else { audio.as_ptr() };

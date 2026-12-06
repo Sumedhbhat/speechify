@@ -44,7 +44,6 @@ pub fn place_bar(app: &AppHandle, bar: &Bar) {
     }
     let (width, height) = bar_size(bar);
     let _ = window.set_size(LogicalSize::new(width, height));
-    // A hidden window may report no current monitor; use the primary one then.
     let monitor = window
         .current_monitor()
         .ok()

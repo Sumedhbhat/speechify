@@ -4,9 +4,6 @@ use speechify_core::settings::Retention;
 use speechify_core::{teacher, Result};
 
 impl<P: Platform, E: Engines> Controller<P, E> {
-    /// Runs the nightly review if it is due and the app is idle. Returns the
-    /// report when a review ran. `keep_going` lets the shell stop it the
-    /// moment the user wants to dictate.
     pub fn review_if_due(&mut self, force: bool, keep_going: &dyn Fn() -> bool) -> Option<Result<teacher::Report>> {
         let settings = self.store.settings();
         let clock = self.platform.clock();

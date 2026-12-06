@@ -14,8 +14,6 @@ type StreamResult = (Streamed, u64, Instant, Duration);
 #[derive(Debug, Default)]
 pub(super) struct Stream {
     pub(super) started: bool,
-    /// The model has answered a feed, so how far behind it is means something
-    /// (the first feed also warms the model up).
     answered: bool,
     pub(super) broken: bool,
     settled: String,
@@ -36,7 +34,6 @@ impl Live {
                 stream.keep_up(pending.len());
                 return Ok(false);
             };
-            // Lag is judged only once what the model has finished is counted.
             let length = *length;
             stream.feeding = None;
             let settled = self.record_stream_result(length, answer);
@@ -56,7 +53,6 @@ impl Live {
                 let samples = pending.to_vec();
                 let language = hint.language.to_string();
                 let job = Job::start(move |stop| {
-                    // A feed cancelled before it began starts no stream.
                     if begin {
                         let hint = Hint {
                             language: &language,
@@ -162,8 +158,6 @@ impl Live {
         }
         let raw = if is_phantom(&raw, self.speech_ms) { String::new() } else { raw };
         let handed = stream.settled[..stream.handed.min(stream.settled.len())].trim();
-        // The sentences handed out must still be whole sentences of the final
-        // text: "Hello." does not begin "Hello... there".
         let revised = !handed.is_empty()
             && !raw
                 .strip_prefix(handed)
@@ -208,9 +202,6 @@ fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic
     Ok((streamed, (speech / MS) as u64, started, started.elapsed()))
 }
 
-/// Where the last whole sentence in `text` after byte `from` ends: just
-/// after its full stop, question or exclamation mark, once the next word
-/// has begun, so the sentence cannot still be going on.
 #[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn sentences_end(text: &str, from: usize) -> Option<usize> {
     let tail = text.get(from..)?;

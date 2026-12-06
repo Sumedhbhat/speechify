@@ -27,11 +27,6 @@ enum Kind {
 const REACH: usize = 15;
 const WEAK_TAIL: usize = 4;
 
-/// Whether a correction in `text` could reach back into what was said
-/// before it: "scratch that" and the like anywhere (several in a row erase
-/// one sentence each, further and further back), another unambiguous marker
-/// within reach of the start, or any marker as the very first words.
-/// Fillers do not count as words.
 #[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(crate) fn reaches_back(text: &str) -> bool {
     let words: Vec<String> = text
@@ -166,8 +161,6 @@ fn correct(words: &[String], at: usize, len: usize, kind: Kind) -> Option<Vec<St
     }
     let single = tail.len() == 1;
     let multiplier = |word: &str| numbers::is_multiplier(&core(word));
-    // May is a month only with case or nearby calendar evidence. Sentence-
-    // initial "May I" and ordinary modal verbs must not become dates.
     let calendar = before.iter().chain(tail).any(|w| matches!(class(w), Some(1 | 2)));
     let contextual_class = |word: &str, mid_sentence: bool| {
         if core(word) == "may" && (calendar || (mid_sentence && word.starts_with('M'))) {
@@ -177,7 +170,6 @@ fn correct(words: &[String], at: usize, len: usize, kind: Kind) -> Option<Vec<St
         }
     };
     let same_class = contextual_class(first, at > 0).and_then(|wanted| {
-        // "two lakh, actually three": a lone number replaces the count, not the "lakh".
         let found = (floor..at).rev().find(|&i| {
             contextual_class(&before[i], i > 0 && !ends_sentence(&before[i - 1])) == Some(wanted)
                 && (!single || multiplier(&before[i]) == multiplier(first))
@@ -194,12 +186,10 @@ fn correct(words: &[String], at: usize, len: usize, kind: Kind) -> Option<Vec<St
     };
     let target = match same_class {
         Some(i) => i,
-        // "the store, no wait, the mall": the speaker restarts from a repeated word.
         None => restart()?,
     };
     let mut fixed = before[..target].to_vec();
     if same_class.is_some() && single && target + 1 < at {
-        // "at 2 pm actually 3": only the number changes; "pm" stays.
         let mark = terminal(first).to_string();
         fixed.push(first.trim_end_matches(['.', '!', '?', ',']).to_string());
         let mut kept = before[target + 1..].to_vec();

@@ -76,8 +76,7 @@ pub(super) fn abi_size_is_supported(actual: usize, reserved: usize) -> bool {
 }
 
 pub(super) unsafe fn check_abi(api: &Api) -> Result<()> {
-    // (index in transcribe_abi_struct, bytes this file relies on, bytes reserved)
-    let sizes = [
+    let reserved_size_by_abi_index = [
         (0, std::mem::size_of::<LoadParams>()),
         (1, std::mem::size_of::<SessionParams>()),
         (2, std::mem::size_of::<RunParams>()),
@@ -92,9 +91,9 @@ pub(super) unsafe fn check_abi(api: &Api) -> Result<()> {
         (3, std::mem::size_of::<StreamParams>()),
         (10, std::mem::size_of::<StreamText>()),
     ];
-    let fits = sizes
+    let fits = reserved_size_by_abi_index
         .iter()
-        .all(|(which, reserved)| abi_size_is_supported((api.transcribe_abi_struct_size)(*which), *reserved));
+        .all(|(abi_index, reserved)| abi_size_is_supported((api.transcribe_abi_struct_size)(*abi_index), *reserved));
     fits.then_some(())
         .ok_or_else(|| "The speech runtime does not match this version of Speechify; reinstall it".into())
 }

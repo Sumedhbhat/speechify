@@ -4,8 +4,6 @@ use crate::{err, Result};
 use rusqlite::params;
 
 impl Store {
-    /// Keeps a worked example (what was heard → the ideal text) for the
-    /// everyday model's prompt. Only the newest 200 are kept.
     pub fn add_example(&self, category: Category, raw: &str, gold: &str, clock: Clock) -> Result<()> {
         self.remove_example(raw, None)?;
         self.conn

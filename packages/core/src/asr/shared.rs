@@ -7,7 +7,6 @@ use std::time::Duration;
 pub struct Shared<R> {
     inner: Arc<Mutex<R>>,
     name: String,
-    /// Known without the lock, which a stream on another thread may hold.
     streams: bool,
 }
 
@@ -72,8 +71,6 @@ impl<R: Recognizer + Send + 'static> Recognizer for Shared<R> {
         self.streams
     }
     fn stream_start(&mut self, hint: &Hint, stop: &AtomicBool) -> Result<()> {
-        // `stop` is read under the lock, so a cancelled job cannot start
-        // after a newer recording has begun its own stream.
         self.lock().stream_start(hint, stop)
     }
     fn stream_feed(&mut self, audio: &[f32], stop: &AtomicBool) -> Result<Streamed> {

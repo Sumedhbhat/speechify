@@ -1,7 +1,4 @@
-/// Joins tokens into words with the recogniser's confidence in each: the
-/// lowest probability among a word's tokens. A token starting with a space
-/// begins a new word; control tokens such as `<|en|>` are skipped. Models that
-/// report no probabilities (NaN) give no words at all.
+/// Models that report no token probabilities give NaN.
 #[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(super) fn group(pieces: impl Iterator<Item = (String, f32)>) -> Vec<crate::asr::Heard> {
     let mut words: Vec<crate::asr::Heard> = Vec::new();

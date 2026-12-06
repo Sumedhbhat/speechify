@@ -6,8 +6,6 @@ use std::time::Duration;
 
 impl Library {
     pub fn try_format(&self, text: &str, app: &str) -> String {
-        // Formatting may wait for the language server. Do not hold the UI DB
-        // mutex: the dictation worker also needs it to place the bar.
         let Ok(store) = self.connect() else {
             return String::new();
         };

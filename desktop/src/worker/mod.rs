@@ -36,9 +36,6 @@ pub struct Shared {
     pub library: Library,
     tracker: Mutex<Option<Tracker>>,
     binding_revision: AtomicUsize,
-    /// Settings is recording a new shortcut: the keys are for it, not for
-    /// dictation. Expires on its own so a closed page cannot leave every
-    /// shortcut switched off.
     shortcuts_paused_until: Mutex<Option<Instant>>,
     pub speech: Arc<Mutex<SpeechStatus>>,
     pub teacher_running: AtomicBool,
@@ -67,8 +64,6 @@ impl Shared {
     pub fn rebind(&self) -> speechify_application::Result<()> {
         let tracker = Tracker::new(&self.library.settings().hotkeys)?;
         let previous_tracker = lock(&self.tracker).replace(tracker);
-        // The new tracker waits for held keys to be let go without reporting
-        // it, so a shortcut held now must not be left down.
         for bind in previous_tracker.as_ref().map(Tracker::down).unwrap_or_default() {
             self.send(WorkerMessage::Input(Event::Up(bind)));
         }
@@ -80,8 +75,6 @@ impl Shared {
 pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> {
     let library = crate::wiring::library(&app)?;
     let (message_sender, message_receiver) = channel();
-    // The key reader is tied to the thread that creates it, so this one only
-    // answers "can we read keys at all?".
     let keyboard_available = crate::diagnostics::trace_duration("keyboard.open", || Keyboard::new().available());
     crate::diagnostics::event("keyboard.available", if keyboard_available { "yes" } else { "no" });
     let shared = Arc::new(Shared {

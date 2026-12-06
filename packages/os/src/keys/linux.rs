@@ -17,8 +17,7 @@ pub(super) fn pressed(state: &DeviceState) -> Vec<String> {
 }
 
 // device_query 4.0.1's Linux query_keymap passes a pointer to a temporary
-// array after its lifetime ends. Keep an owned buffer alive through XQueryKeymap
-// instead. This connection is created, queried and closed on a single thread.
+// array after its lifetime ends. Keep an owned buffer alive through XQueryKeymap instead.
 #[link(name = "X11")]
 extern "C" {
     fn XOpenDisplay(name: *const c_char) -> *mut c_void;

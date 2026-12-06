@@ -54,8 +54,6 @@ fn inspect(automation: &UIAutomation) -> Editable {
             | ControlType::TitleBar
             | ControlType::ToolBar,
         ) => Editable::No,
-        // Panes, groups and custom controls are how terminals, games and
-        // many web views present themselves; they may well accept text.
         _ => Editable::Unknown,
     }
 }

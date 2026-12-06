@@ -10,8 +10,7 @@ pub(super) fn trusted(device: &str) -> bool {
     !device.to_lowercase().contains("paravirtual")
 }
 
-/// Every compute device the runtime can place a model on. Registers the
-/// GPU backends, so call it before anything has opened a model on the CPU.
+/// Registers the GPU backends, so call it before anything has opened a model on the CPU.
 pub fn devices(runtime_dir: &Path) -> Result<Vec<crate::catalog::Device>> {
     let runtime = runtime(&RUNTIME, runtime_dir, MASK_ALL)?;
     let api = &runtime.api;

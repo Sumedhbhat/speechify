@@ -6,10 +6,6 @@ use speechify_core::pipeline::Destination;
 use speechify_core::settings::Settings;
 
 impl<P: Platform, E: Engines> Controller<P, E> {
-    /// Recognises what has been said so far, up to the last pause, and
-    /// cleans up finished sentences, so that little is left to do when the
-    /// recording stops. A failure here costs nothing: that audio is
-    /// recognised again when the recording ends.
     pub(super) fn listen(&mut self, settings: &Settings) {
         if !self.draft.live.listening() {
             return;

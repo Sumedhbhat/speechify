@@ -1,8 +1,6 @@
 use super::Keyboard;
 pub(super) use device_query::DeviceState;
 
-/// Check without prompting. A denied app should keep retrying quietly, not
-/// create a new system permission prompt every time it polls.
 fn accessibility_trusted() -> bool {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {

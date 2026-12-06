@@ -78,7 +78,6 @@ pub fn align<'a>(before: &'a str, after: &'a str) -> Vec<AlignmentOperation<'a>>
     operations
 }
 
-/// Word error rate of `hypothesis` against `reference`, from 0 upward.
 pub fn word_error_rate(reference: &str, hypothesis: &str) -> f64 {
     let total = words(reference).len();
     let errors: usize = align(reference, hypothesis)

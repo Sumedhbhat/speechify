@@ -20,8 +20,6 @@ impl Engine {
         if !self.streaming {
             return Err("No speech is being recognised as it comes".into());
         }
-        // Work nobody wants any more, such as a cancelled feed that only now
-        // got the model, must not touch a stream a newer dictation started.
         if stop.load(Ordering::SeqCst) {
             return Err(explain(13));
         }

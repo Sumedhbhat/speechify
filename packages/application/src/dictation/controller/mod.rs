@@ -35,7 +35,6 @@ fn matches_configured_speech_model(recorded_model: &str, speech_settings: &speec
 }
 
 pub struct Controller<P: Platform, E: Engines> {
-    // Field order makes the draft cancel pending work before the engines are dropped.
     draft: Draft,
     platform: P,
     pub engines: E,
@@ -45,10 +44,6 @@ pub struct Controller<P: Platform, E: Engines> {
     command: bool,
     retry_recording: Option<(Vec<f32>, Target, bool, String)>,
     muted: bool,
-    /// A recording started by a modifier-only shortcut, which may still be a
-    /// quick tap until this time (`SETTLE_MS` after the press): its chime,
-    /// mute and Listening bar are held back until then, and for good if it
-    /// was a tap waiting for a second press.
     deferred_feedback: Option<(u64, Option<Bar>)>,
     last_piece_recognition_ms: u64,
     timed_speech_settings: speechify_core::settings::Speech,
@@ -60,8 +55,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     #[cfg_attr(feature = "fakes", visibility::make(pub))]
     pub(crate) fn new(platform: P, engines: E, store: Store) -> Self {
         let rewrite_settings = store.settings().rewrite;
-        // Until a piece has been timed, the last dictation says how slow the
-        // recogniser is, so even the first recording cannot block for long.
         let speech_settings = store.settings().speech;
         let last_piece_recognition_ms = store
             .last()

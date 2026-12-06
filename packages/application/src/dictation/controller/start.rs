@@ -8,7 +8,6 @@ use speechify_core::settings::Settings;
 
 impl<P: Platform, E: Engines> Controller<P, E> {
     pub(super) fn start(&mut self, settings: &Settings, defer_feedback: bool, at: u64) -> bool {
-        // Remember where the text is headed before the bar or anything else can take focus.
         self.target = self.platform.target();
         if self.timed_speech_settings != settings.speech {
             self.last_piece_recognition_ms = 0;

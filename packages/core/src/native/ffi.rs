@@ -82,7 +82,6 @@ pub(super) struct Capabilities {
     pub(super) spare: Spare,
 }
 
-// Streaming, from transcribe.h 0.4.1.
 #[repr(C)]
 pub(super) struct StreamParams {
     pub(super) struct_size: u64,
@@ -105,7 +104,6 @@ pub(super) struct StreamText {
     pub(super) spare: Spare,
 }
 
-// The voice detector's structs, from transcribe/vad.h 0.4.1.
 #[repr(C)]
 pub(super) struct Token {
     pub(super) struct_size: u64,

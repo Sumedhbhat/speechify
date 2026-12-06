@@ -24,7 +24,6 @@ pub struct Engine {
     pub(super) streaming: bool,
 }
 
-// An engine is owned by one worker thread at a time.
 unsafe impl Send for Engine {}
 
 impl Engine {
@@ -37,12 +36,10 @@ impl Engine {
         let cpu_only = device == "cpu";
         let runtime = runtime(&RUNTIME, runtime_dir, if cpu_only { MASK_CPU } else { MASK_ALL })?;
         if !cpu_only && runtime.mask == MASK_CPU {
-            // GPU backends were never registered in this process and cannot be added now.
             return Err("Restart Speechify to switch from CPU to the graphics card".into());
         }
-        // TRANSCRIBE_BACKEND_* codes; anything else lets the runtime choose.
-        const BACKENDS: &[(&str, i32)] = &[("cpu", 1), ("metal", 2), ("vulkan", 3), ("cuda", 5)];
-        let backend = BACKENDS
+        const TRANSCRIBE_BACKEND_CODES: &[(&str, i32)] = &[("cpu", 1), ("metal", 2), ("vulkan", 3), ("cuda", 5)];
+        let backend = TRANSCRIBE_BACKEND_CODES
             .iter()
             .find(|(name, _)| *name == device)
             .map_or(0, |(_, code)| *code);
@@ -82,7 +79,6 @@ impl Engine {
 
         let mut session: SessionParams = std::mem::zeroed();
         (api.transcribe_session_params_init)(&mut session);
-        // More threads than physical cores slows CPU inference down.
         session.n_threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8) as i32;
         check((api.transcribe_session_init)(
             engine.model,
@@ -105,7 +101,6 @@ impl Engine {
         let device = (api.transcribe_model_device)(engine.model);
         let mut info: DeviceInfo = std::mem::zeroed();
         (api.transcribe_device_info_init)(&mut info);
-        // A failed query leaves the text fields null, which read as empty.
         let _ = !device.is_null() && (api.transcribe_device_get_info)(device, &mut info) == 0;
         let label = format!(
             "{} {}",
@@ -139,7 +134,6 @@ impl Engine {
         self
     }
 
-    /// Whether the model knows `language`; an empty one means "any".
     pub(super) fn knows(&self, language: &str) -> bool {
         language.is_empty() || self.languages.is_empty() || self.languages.iter().any(|known| known == language)
     }

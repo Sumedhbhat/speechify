@@ -8,7 +8,6 @@ pub struct Word {
     pub id: i64,
     pub heard: String,
     pub term: String,
-    /// "manual", "edit" (learned from a correction) or "teacher".
     pub source: String,
     pub hits: u32,
 }
@@ -50,8 +49,6 @@ impl Store {
             .is_some()
     }
 
-    /// Adds a word, or a correction when `heard` is given. Learned entries
-    /// (`source` other than "manual") are skipped if the user deleted them before.
     pub fn add_word(&self, heard: &str, term: &str, source: &str, clock: Clock) -> Result<bool> {
         let (heard, term) = (heard.trim().to_lowercase(), term.trim());
         if term.is_empty() {

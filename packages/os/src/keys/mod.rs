@@ -16,8 +16,6 @@ use self::macos as platform;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 use self::windows as platform;
 
-/// Reads global key state by polling, which works without installing a
-/// keyboard hook and can never miss a key-up.
 pub struct Keyboard {
     state: Option<DeviceState>,
     _thread: PhantomData<Rc<()>>,
@@ -31,7 +29,6 @@ impl Default for Keyboard {
 
 impl Keyboard {
     pub fn new() -> Keyboard {
-        // Not available in a Wayland session or without an X display.
         Keyboard {
             state: platform::open(),
             _thread: PhantomData,
@@ -47,9 +44,6 @@ impl Keyboard {
         self.available()
     }
 
-    /// The keys currently held, by the names the shortcut settings use
-    /// ("Left Ctrl", "Right Shift", "Space", "A", "F5"). Modifiers carry
-    /// their side. Keys with no name here are reported as "Other".
     pub fn pressed(&self) -> Vec<String> {
         let Some(state) = &self.state else {
             return vec![];

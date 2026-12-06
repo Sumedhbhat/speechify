@@ -1,11 +1,3 @@
-//! Work done on a thread of its own while a dictation goes on.
-//!
-//! Recognising a piece or cleaning up a block can take seconds. Done on the
-//! thread that handles keys, it would hold up a key release or a cancel
-//! until it was over. A job runs elsewhere instead: the caller looks in on
-//! it now and then, waits for it only when it needs the answer, and drops
-//! it when it no longer does.
-
 use crate::Result;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};

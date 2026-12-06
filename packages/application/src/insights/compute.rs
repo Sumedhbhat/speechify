@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 const TYPING_WPM: f64 = 40.0;
 const WEEKS: i64 = 26;
+const EPOCH_WEEKDAY_FROM_MONDAY: i64 = 3;
 
 fn local_day(dictation: &Dictation) -> i64 {
     (dictation.created_at + dictation.offset_min as i64 * 60).div_euclid(86_400)
@@ -92,8 +93,7 @@ pub(crate) fn compute(dictations: &[Dictation], clock: Clock) -> Insights {
         latencies.push(dictation.total_ms);
         let local_seconds = (dictation.created_at + dictation.offset_min as i64 * 60).rem_euclid(86_400);
         insights.hours[(local_seconds / 3600) as usize] += dictation.words;
-        // 1 January 1970 was a Thursday.
-        insights.weekdays[(day + 3).rem_euclid(7) as usize] += dictation.words;
+        insights.weekdays[(day + EPOCH_WEEKDAY_FROM_MONDAY).rem_euclid(7) as usize] += dictation.words;
         let app = if dictation.app.is_empty() { "Unknown".to_string() } else { dictation.app.clone() };
         let entry: &mut (u32, u32) = apps.entry(app).or_default();
         *entry = (entry.0 + dictation.words, entry.1 + 1);
@@ -114,13 +114,11 @@ pub(crate) fn compute(dictations: &[Dictation], clock: Clock) -> Insights {
         insights.longest_streak = insights.longest_streak.max(current_streak);
         previous_day = Some(*day);
     }
-    // Today not dictated yet does not break a streak that ran through yesterday.
     let anchor = if words_by_day.contains_key(&today) { today } else { today - 1 };
     insights.streak = (0..)
         .take_while(|back| words_by_day.contains_key(&(anchor - back)))
         .count() as u32;
-    // Start the calendar on a Monday so it draws as whole weeks.
-    let first = today - (today + 3).rem_euclid(7) - (WEEKS - 1) * 7;
+    let first = today - (today + EPOCH_WEEKDAY_FROM_MONDAY).rem_euclid(7) - (WEEKS - 1) * 7;
     insights.days = (first..=today)
         .map(|day| {
             let words = words_by_day.get(&day).copied().unwrap_or(0);

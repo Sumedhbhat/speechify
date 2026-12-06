@@ -20,7 +20,7 @@ extern "C" {
 
 const UTF8: u32 = 0x0800_0100;
 
-/// Copies an accessibility attribute. The caller releases the result.
+/// The caller releases the result.
 unsafe fn attribute(element: CFTypeRef, name: &CStr) -> Option<CFTypeRef> {
     let key = CFStringCreateWithCString(std::ptr::null(), name.as_ptr(), UTF8);
     if key.is_null() {
@@ -59,7 +59,6 @@ pub fn editable() -> Editable {
             "AXTextField" | "AXTextArea" | "AXComboBox" | "AXSearchField" => Editable::Yes,
             "AXButton" | "AXMenuItem" | "AXMenuBarItem" | "AXCheckBox" | "AXRadioButton" | "AXSlider" | "AXLink"
             | "AXToolbar" => Editable::No,
-            // Web areas, groups and scroll areas may hold an editable region.
             _ => Editable::Unknown,
         }
     }

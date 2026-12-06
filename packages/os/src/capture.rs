@@ -43,8 +43,6 @@ where
 }
 
 impl Recorder {
-    /// Opens the named microphone, or the system default when `microphone`
-    /// is empty or no longer plugged in.
     pub fn start(microphone: &str, mut on_chunk: OnChunk) -> Result<Recorder, String> {
         let named = device::inputs()
             .into_iter()
@@ -97,9 +95,6 @@ impl Recorder {
     }
 }
 
-/// Plays a short sound on the default output without blocking. `make`
-/// synthesises it for the device's sample rate. Failures are silent: a
-/// missing speaker must never get in the way of dictation.
 pub fn play(make: impl FnOnce(u32) -> Vec<f32> + Send + 'static) {
     std::thread::spawn(move || {
         let Some((device, supported)) = device::default_output()

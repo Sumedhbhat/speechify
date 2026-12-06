@@ -15,12 +15,9 @@ pub(super) const MASK_ALL: u32 = u32::MAX;
 pub(super) struct Runtime {
     pub(super) api: Api,
     pub(super) mask: u32,
-    // Keeps the function pointers valid for the life of the process.
     _library: Library,
 }
 
-// The runtime is only reached through `Engine`, which is used from one
-// thread at a time; the library itself is thread-safe per session.
 unsafe impl Send for Runtime {}
 unsafe impl Sync for Runtime {}
 

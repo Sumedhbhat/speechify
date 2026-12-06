@@ -4,8 +4,6 @@ use speechify_application::models::{self, Progress, RewriteStatus, SpeechModel};
 use speechify_application::Result;
 use tauri::{AppHandle, Emitter};
 
-/// Asks only the language-model server; the Models page calls this as a
-/// heartbeat, so it skips the rest of `get_status` (microphones and so on).
 #[tauri::command(async)]
 pub fn rewrite_status(shared: App) -> RewriteStatus {
     models::rewrite_status(&shared.library.settings())

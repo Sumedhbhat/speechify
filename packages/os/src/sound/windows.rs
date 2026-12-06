@@ -11,7 +11,6 @@ struct MutedOutput {
 
 impl Drop for MutedOutput {
     fn drop(&mut self) {
-        // Restore this endpoint even if the default device changed.
         let _ = unsafe { self.volume.SetMute(self.previous, std::ptr::null()) };
     }
 }

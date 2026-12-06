@@ -1,10 +1,3 @@
-//! How long the user waits after letting go of the key, for long dictations.
-//!
-//! Joins evaluation clips into long recordings, then plays each one in real
-//! time: a "whole" run recognises it after it ends (the old way), a "live"
-//! run lets `Live` recognise pieces while it plays, as the controller does
-//! on its 100 ms ticks. The wait is measured from the moment the recording
-//! ends to the transcript being ready.
 use crate::{read, samples, save, settings, target, Clip, CLOCK, ROOT};
 use serde_json::{json, Value};
 use speechify_core::{
@@ -77,9 +70,6 @@ fn raw_transcript(outcome: Outcome) -> String {
     }
 }
 
-/// Saved rows count as done only for the same settings: a different
-/// model, device, gap or cut setting is a different experiment, and mixing
-/// them in one file is refused rather than silently skipped.
 fn check_resumable(rows: &[Value], setup: &Value) -> Result<()> {
     match rows.iter().find(|row| row["setup"] != *setup) {
         Some(row) => Err(format!(
@@ -123,7 +113,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
         json!({"model": model, "device": device, "gap_ms": gap, "seconds": seconds, "cuts": format!("{:?}", cuts())});
     let mut rows = prepare(output)?;
     check_resumable(&rows, &setup)?;
-    // One warm-up, so the first measured run does not pay for it.
     let warm = samples(&clips[0].audio)?;
     pipeline::run(&request(&warm), &settings_for_run, &store, &mut engine, None)?;
     for (id, samples, reference) in recordings(&clips, seconds, gap, limit)? {
@@ -141,7 +130,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
             let started = Instant::now();
             let ends = started + duration;
             if mode == "pieces" {
-                // Not in real time: as if recognition always kept up, for tuning where pieces end.
                 let vocabulary = store.vocabulary();
                 let hint = Hint {
                     language: "en",
@@ -196,7 +184,6 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
                 None,
                 (&mut RewriteCircuit::default(), 0),
             )?;
-            // Offline runs have no real end time: count only the finishing work.
             let wait_ms = if mode == "pieces" {
                 finish_started.elapsed().as_secs_f64() * 1000.0
             } else {
@@ -272,7 +259,6 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
                 .advance(&samples[draft.live.consumed_samples()..available], &mut engine, &hint)
             {
                 let begun = Instant::now();
-                // A fresh breaker each time: this measures every block, not the breaker.
                 if draft.clean(&to, (&mut RewriteCircuit::default(), 0)) {
                     blocks += 1;
                     early_ms += begun.elapsed().as_secs_f64() * 1000.0;
@@ -319,8 +305,6 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
     Ok(())
 }
 
-/// The model asked on the caller's own thread, so that each block's
-/// cleanup is timed where it happens. The app asks it on another thread.
 struct Inline<'a>(&'a Chat);
 
 impl Rewriter for Inline<'_> {

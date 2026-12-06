@@ -3,16 +3,13 @@ use speechify_core::Result;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Key {
-    /// Either Ctrl key. The keyboard reports a side; a shortcut may name one.
     Ctrl,
     Alt,
     Shift,
-    /// Windows key, Command on a Mac, Super on Linux.
     Meta,
     LeftCtrl,
     RightCtrl,
     LeftAlt,
-    /// Also AltGr.
     RightAlt,
     LeftShift,
     RightShift,
@@ -25,8 +22,6 @@ pub enum Key {
     Tab,
     Char(char),
     Function(u8),
-    /// Any key that cannot be part of a shortcut. It still counts as held,
-    /// so Ctrl+Meta+Left is not mistaken for Ctrl+Meta.
     Other,
 }
 
@@ -45,8 +40,6 @@ impl Key {
         })
     }
 
-    /// Whether holding `pressed` holds this shortcut key. Shift is held by
-    /// either Shift key; Right Shift only by the right one.
     pub(super) fn held_by(self, pressed: Key) -> bool {
         self == pressed || pressed.either_side() == Some(self)
     }

@@ -118,7 +118,6 @@ impl Session {
         use Event::*;
         match (self.state, event) {
             (_, Down(PasteLast)) => {
-                // Pasting while the shortcut's own keys are down would send Alt+Shift+V.
                 self.paste_pending = !self.is_recording();
                 vec![]
             }

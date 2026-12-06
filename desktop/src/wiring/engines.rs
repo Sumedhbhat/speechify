@@ -123,12 +123,7 @@ fn chat(settings: &Settings, model: &str, timeout: Duration) -> DiagnosedChat {
 pub const RELEASE_WAIT: Duration = Duration::from_secs(60);
 
 impl Drop for Models {
-    /// A piece still being recognised elsewhere holds the model too. The
-    /// model must be gone once the worker stops (Metal asserts at exit that
-    /// nothing is left on the GPU), so wait for it to let go. The piece was
-    /// told to stop, but the runtime cannot stop inside the encoder, so this
-    /// can take as long as one piece. The bound only guards against a
-    /// runtime that never returns.
+    /// The runtime cannot stop inside the encoder, so a piece still being recognised holds the model until it ends.
     fn drop(&mut self) {
         if let Some((_, recognizer)) = &self.everyday {
             if !recognizer.wait_alone(RELEASE_WAIT) {
@@ -186,8 +181,7 @@ impl Engines for Models {
     }
 
     fn warm(&mut self, settings: &Settings) {
-        // Ollama unloads idle models; nudge it while the user is still speaking
-        // so the cleanup that follows does not wait for a reload.
+        // Ollama unloads idle models.
         let recently = self.warmed.is_some_and(|at| at.elapsed() < Duration::from_secs(240));
         if !settings.rewrite.enabled || recently {
             return;
