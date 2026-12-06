@@ -1,6 +1,6 @@
 # Policy: security fixes ship immediately (cooldown never applies to them);
 # every other new version waits 14 days after release.
-# Hosted Cargo updates require member manifests in Git. See docs/releases.md.
+# Hosted Cargo updates require member manifests in Git.
 version: 2
 updates:
   - package-ecosystem: npm

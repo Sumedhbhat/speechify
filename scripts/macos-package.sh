@@ -8,7 +8,7 @@
 # macOS keeps Accessibility access only while an app's signature matches the
 # one it was granted to. An ad-hoc signature pins one exact build, so every
 # update loses it. Signing every release with the same certificate pins that
-# certificate instead, and the permission survives updates. See docs/releases.md.
+# certificate instead, and the permission survives updates.
 #
 # Environment:
 #   MACOS_CERTIFICATE_P12         base64 .p12 holding the signing certificate and key

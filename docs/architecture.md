@@ -22,9 +22,7 @@ speechify/
   .moon/                      workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups), tasks/rust.yml (regenerates the crate manifests before every Rust task)
 ```
 
-`desktop/` is the one executable, and stays at the top. The libraries it is built from are under `packages/`. The two offline quality tools are under `tools/performance/`, outside `tools/ci/`: the CI and moon setup is an input of every task, so a change to `bench` alone reaches only `bench`.
-
-The arrows go one way. `perf` and `bench` use `core` only, so nothing in `application`, `os`, `desktop` or `ui` can change what they measure, and the compiler enforces it.
+`desktop/` is the one executable. The libraries it is built from are under `packages/`, and the offline quality tools under `tools/performance/`. Dependencies go one way:
 
 ```
 ui ──────────────┐
@@ -38,8 +36,6 @@ core ──┬─────────┘   (startup and model wiring only)
 
 ## Layers
 
-See the [layer dependency matrix](layers.md) for the allowed direct dependencies at a glance.
-
 Each project has a moon `layer` and two tags. The `layer/*` tag is its role and sets what it may depend on; the `scope/*` tag only groups related projects and grants nothing.
 
 | Project | moon layer | Role | Scope | May depend on |
@@ -48,16 +44,16 @@ Each project has a moon `layer` and two tags. The `layer/*` tag is its role and 
 | `ui` | `library` | `layer/presentation` | `scope/desktop` | nothing in the workspace |
 | `application` | `library` | `layer/application` | `scope/product` | `core` |
 | `os` | `library` | `layer/platform` | `scope/desktop` | nothing in the workspace |
-| `core` | `library` | `layer/engine` | `scope/speech` | `foundation`, if one is ever split out |
+| `core` | `library` | `layer/engine` | `scope/speech` | nothing in the workspace |
 | `bench` | `tool` | `layer/benchmark` | `scope/quality` | `core` |
 | `perf` | `tool` | `layer/performance` | `scope/quality` | `core` |
 | `e2e` | `automation` | `layer/e2e` | `scope/desktop` | `application` and `core` (test backend), `ui` (served by Vite) |
 
-`application` describes what it needs from the operating system through the `Platform` trait, and `desktop` supplies the concrete adapters. The Moon configuration reserves `layer/foundation` for a future project that `core` could use. A split also needs its files added to the inputs of `core`'s tasks and of `perf:release` and `perf:measure`. Moon's `project://^` input covers direct dependencies only, so a change to `foundation` would otherwise miss the performance gate.
+`application` describes what it needs from the operating system through the `Platform` trait, and `desktop` supplies the concrete adapters.
 
-Moon enforces the project graph in `.moon/workspace.yml` through `enforceLayerRelationships` and `tagRelationships`. Moon allows projects with the same role tag to depend on each other. `bench` and `perf` have distinct roles so both can use `core` independently. `ui` and `os` each have a unique role that allows only that role, which makes them dependency leaves in this workspace.
+Moon enforces the project graph in `.moon/workspace.yml` through `enforceLayerRelationships` and `tagRelationships`. Projects with the same role tag may depend on each other. `core` may also use a `layer/foundation` project; none exists. Moon's `project://^` input covers direct dependencies only, so such a project's files would have to be added to the inputs of `core`'s tasks and of `perf:release` and `perf:measure`.
 
-Inside a project, the module layout records the design. Desktop’s direct engine access belongs in `desktop/src/wiring/`, and commands call `speechify-application`. The [interface layout](#the-interface) describes the direction of UI imports.
+Desktop’s direct engine access belongs in `desktop/src/wiring/`, and commands call `speechify-application`. The [interface layout](#the-interface) describes the direction of UI imports.
 
 ## Projects and their gates
 
@@ -77,7 +73,7 @@ Only the root `Cargo.toml` is in git. It holds the workspace, the version and ev
 
 `tools/ci/check-graph.mjs` reads the manifests through `cargo metadata` and fails CI if their path dependencies and Moon's edges differ.
 
-Hosted Cargo Dependabot requires member manifests in Git. Apply Cargo updates directly under the [release dependency policy](releases.md#dependencies). To bump a direct dependency, edit `[workspace.dependencies]` in the root `Cargo.toml`, then run `cargo update -p <crate> --precise <version>`. The tracked `Cargo.lock` records every resolved crate.
+Dependabot does not update Cargo dependencies, because the member manifests are not in git. To bump a direct dependency, edit `[workspace.dependencies]` in the root `Cargo.toml`, then run `cargo update -p <crate> --precise <version>`. The tracked `Cargo.lock` records every resolved crate.
 
 | Project | Targets | Runs when |
 | --- | --- | --- |
@@ -90,7 +86,7 @@ Hosted Cargo Dependabot requires member manifests in Git. Apply Cargo updates di
 | `bench` | `lint`, `test` | `tools/performance/bench/` or `packages/core/` changes |
 | `e2e` | `lint`, `test`, `run` | `run` drives the interface in Chromium and is affected by changes to `tests/e2e/`, `ui`, `application`, `core`, or the shared Rust and npm files. `lint` checks the specs and adapter. `test` runs the Rust fixture tests |
 
-`measure` is the performance gate. It leaves `Cargo.lock` out of Moon's inputs. What a crate uses is in its `moon.yml`, so changes to `packages/core/moon.yml` reach the gate. The root `Cargo.toml` is also an input, so any edit to it, including a pin `perf` does not use, runs the gate. On a platform where the pull request's `perf` binary is the same as the base's, only the pull request's build is measured; see [the performance gate](testing.md#performance-and-cleanup-scenarios). A lockfile-only change still runs every Rust test.
+`measure` is the performance gate. It leaves `Cargo.lock` out of Moon's inputs. What a crate uses is in its `moon.yml`, so changes to `packages/core/moon.yml` reach the gate. The root `Cargo.toml` is also an input, so any edit to it, including a pin `perf` does not use, runs the gate. On a platform where the pull request's `perf` binary is the same as the base's, only the pull request's build is measured. A lockfile-only change still runs every Rust test.
 
 The CI and moon setup means `.moon/`, `tools/ci/` and `.github/workflows/ci.yml`. A change there reaches every task. A change only to `docs/` or a top-level Markdown file reaches none.
 
@@ -103,20 +99,18 @@ echo '{"files":["packages/core/src/llm/prompts.rs"]}' | npx moon query affected 
 npx moon query projects                                    # projects and their edges
 ```
 
-## Why the logic lives in `core` and `application`
+## `core` and `application`
 
-Dictation touches a microphone, global key state, the clipboard and other people's windows. None of that can run in a headless test. So neither crate touches any of it. The controller asks for what it needs through traits in `packages/application/src/services/`, one file each, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `application`'s tests turn on.
+Neither crate touches a device. The controller asks for what it needs through traits in `packages/application/src/services/`, one file each, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `application`'s tests turn on.
 
 - **`Platform`** is the operating system: start and stop capture, report the focused app and whether it takes text, read the selection, paste, copy, press Enter, play a chime, mute audio, show the bar, save and load WAV files, and tell the time. It is the union of small service traits, and anything that implements them all is a `Platform`: `Microphone` (`start_capture`, `stop_capture`, `recorded`), `FocusedApp` (`target`, `focus`, `selection`), `Paster` (`paste`, `press_enter`), `Clipboard` (`copy`), `Sounds` (`chime`, `mute`), `Overlay` (`show`, with the `Bar` states), `AudioFiles` (`save_audio`, `load_audio`, `delete_audio`) and `Time` (`clock`, `monotonic_ms`).
 - **`Engines`** is the loaded models: the everyday recogniser and rewriter, the teacher's larger pair, and a `warm` hook.
 
-`Controller<P: Platform, E: Engines>` owns the state machine and drives the pipeline. The state machine, `Session` in `dictation/session/`, is pure: an event and the time in, a list of effects out, with each state's transitions in its own file. The controller runs each effect through its handler in `dictation/controller/`, one file per effect, joined by one `match`, so a new effect does not compile until it has a handler. Its tests run whole dictations ("hold, speak, paste") with a fake `Platform` and fake engines, so the behaviour of the app is tested without a screen. The clock is also passed in (`Clock { now, offset_min }`), so nothing in `core` reads the time itself.
+`Controller<P: Platform, E: Engines>` owns the state machine and drives the pipeline. The state machine, `Session` in `dictation/session/`, is pure: an event and the time in, a list of effects out, with each state's transitions in its own file. The controller runs each effect through its handler in `dictation/controller/`, one file per effect, joined by one `match`. Its tests run whole dictations with a fake `Platform` and fake engines. The clock is also passed in (`Clock { now, offset_min }`), so nothing in `core` reads the time itself.
 
 The commands the interface calls are use cases too. `Library` in `packages/application/src/library/` holds the interface's database connection and builds the worker's `Controller` on a connection of its own, choosing the first run's models. The operations behind the pages live beside it: history, editing and learning from a correction, deleting dictations with their recordings (`history/`), the nightly review's status and training export (`review/`), the model catalog, downloads and the language model server (`models/`), the Style page's preview (`preview/`), and saving settings, which checks the shortcuts, then sets the login item, then stores. Each Tauri command in `desktop/src/commands/`, one file per feature, translates its request into one of these calls and its result into the reply or event the interface expects.
 
-This is why the coverage gate can demand every line of `core` and `application`. The other crates are kept thin on purpose.
-
-`os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `desktop` joins them. `desktop/src/wiring/` is its composition root, the only place that may use `core` directly and the only place that picks concrete types: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `mod.rs` holds `Desktop`, and one file per service trait (`microphone.rs`, `focused_app.rs`, `paster.rs`, `clipboard.rs`, `sounds.rs`, `overlay.rs`, `audio_files.rs`, `time.rs`) implements it for `Desktop` with the `os` adapters, converting capture to the engine's 16 kHz samples and WAV; and `engines.rs` implements `Engines` with the real runtime and Ollama client, wrapped by `diagnosed.rs` so each recognition and rewrite writes its stage to the diagnostics log as it happens.
+`os` has no dependency on `core`. `desktop` joins them. `desktop/src/wiring/` is its composition root, the only place that may use `core` directly and the only place that picks concrete types: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `mod.rs` holds `Desktop`, and one file per service trait (`microphone.rs`, `focused_app.rs`, `paster.rs`, `clipboard.rs`, `sounds.rs`, `overlay.rs`, `audio_files.rs`, `time.rs`) implements it for `Desktop` with the `os` adapters, converting capture to the engine's 16 kHz samples and WAV; and `engines.rs` implements `Engines` with the real runtime and Ollama client, wrapped by `diagnosed.rs` so each recognition and rewrite writes its stage to the diagnostics log as it happens.
 
 ## Modules
 
@@ -181,7 +175,7 @@ This is why the coverage gate can demand every line of `core` and `application`.
 Three threads matter, all started in `desktop/src/worker/`.
 
 1. **UI thread.** Tauri's event loop and webviews. Commands from the UI (`desktop/src/commands/`, mirrored one-to-one by `packages/ui/src/shared/api.ts`) run here or on Tauri's async pool, and use the UI's own database connection (`Shared::library`).
-2. **Keyboard thread** (`key_poller.rs`). Polls the key state every 12 ms. When it changes, the `Tracker` turns it into `Down`, `Up` and `Released` edges and sends them to the worker. Polling state instead of listening for events means a missed key-up cannot leave dictation stuck on. It does not read keys at all on Wayland.
+2. **Keyboard thread** (`key_poller.rs`). Polls the key state every 12 ms. When it changes, the `Tracker` turns it into `Down`, `Up` and `Released` edges and sends them to the worker. It does not read keys at all on Wayland.
 3. **Worker thread** (`run.rs`). Owns the microphone, the models and the `Controller`, with its own database connection. It waits on a channel for input events, settings reloads and "run the teacher". With nothing to do it sends a `Tick` (every 100 ms while recording or processing) to drive tap timeouts and the 20-minute limit, and once a minute checks whether the nightly review is due.
 
 Model downloads and Ollama pulls run on their own short-lived threads and report progress as events. The mute call and the clipboard restore also run off-thread.
@@ -252,13 +246,12 @@ Times are stored as Unix seconds plus the local offset at the time, so day bound
 
 ## Recognising while recording
 
-Waiting for the whole recording before recognising any of it made the wait after a long dictation grow with its length: on the development laptop's CPU, about 18 s after a minute of speech with Parakeet. `pipeline::recognize::Live` recognises the recording in pieces while it is still being made, so when the user stops only the words since the last pause are left. The wait is then about the same however long the dictation was (about 1.3 s after a minute on the same CPU).
+`pipeline::recognize::Live` recognises the recording in pieces while it is still being made, so when the user stops only the words since the last pause are left.
 
-- A piece ends only in a pause the voice detector found: at the middle of a silence of at least 400 ms, once the piece is at least 3 s long, or, after 20 s without such a pause, at the longest silence there is. Never inside a word. These values were chosen on the Svarah recordings in `tools/performance/bench/` (`speechify-bench latency … pieces`): longer pauses and pieces gave no better accuracy and left more to do at the end.
+- A piece ends only in a pause the voice detector found: at the middle of a silence of at least 400 ms, once the piece is at least 3 s long, or, after 20 s without such a pause, at the longest silence there is. Never inside a word.
 - Each piece is normalised, trimmed and checked for phantom phrases on its own. Whisper is given the end of the text so far as its prompt, so it carries on in the same style.
-- A recogniser without a voice detector (a remote server) gets the whole recording at the end, as before; `Live` stops asking for audio once it knows.
-- Recognising in pieces also fixes long recordings: Parakeet given a minute or more at once loses words (half of one 67 s recording in the evaluation).
-- The worker thread never recognises a piece itself. It finds the cut, then hands the piece to a `job::Job` on a thread of its own, holding another handle on the same model (`asr::Shared`, which lets one thread at a time use the model). Later ticks collect the words. Key events therefore never wait for a piece. A cancel drops the job, which sets its stop flag; transcribe.cpp checks it between decoding steps (it cannot stop in the middle of the encoder), and the answer is thrown away. A key-up stops the microphone straight away and then waits only for the piece already under way, since its words are needed, before recognising the rest.
+- A recogniser without a voice detector (a remote server) gets the whole recording at the end; `Live` stops asking for audio once it knows.
+- The worker thread never recognises a piece itself. It finds the cut, then hands the piece to a `job::Job` on a thread of its own, holding another handle on the same model (`asr::Shared`, which lets one thread at a time use the model). Later ticks collect the words, so key events never wait for a piece. A cancel drops the job, which sets its stop flag; transcribe.cpp checks it between decoding steps (it cannot stop in the middle of the encoder), and the answer is thrown away. A key-up stops the microphone straight away and then waits only for the piece already under way, since its words are needed, before recognising the rest.
 
 When the language model is on, `pipeline::Draft` does the same for cleanup: once at least 40 words ending in a full sentence have been recognised, they are cleaned up as a block while the user goes on speaking. The model sees the end of the text cleaned up so far, so it can carry on a numbered list. Blocks are joined (list items on their own lines) and the destination's style is applied once to the whole, so a style that drops the closing full stop does not drop one in the middle. Command Mode is never cleaned up early: the instruction only means something whole.
 
@@ -268,7 +261,7 @@ The model is asked on a thread of its own too. A cancel forgets the block. A key
 
 Dictation always uses Parakeet Unified (`catalog::dictation()`), a model trained to recognise speech as it arrives rather than a finished recording (`streaming: true`). It is the only dictation model in the catalog and there is no setting to choose another. The nightly review always uses Whisper large-v3 (`catalog::teacher()`), the catalog's only other model. A remote speech server, when set, still replaces the local dictation model.
 
-`Live` notices a streaming recogniser (`Recognizer::streams`) on its first tick and then does not look for pauses at all. Every 480 ms of new audio goes to the model through transcribe.cpp's stream API (`transcribe_stream_begin`, `_feed`, `_finalize`), on a job thread like a piece. The model reports the text it has settled on, which later audio cannot change. Each settled sentence, once the next one has begun, becomes a piece, so `Draft` cleans up blocks exactly as before. On key-up only the audio since the last feed is left: it is fed, the stream is finalised (which flushes the model's one-second lookahead), and the final text is used.
+`Live` notices a streaming recogniser (`Recognizer::streams`) on its first tick and then does not look for pauses at all. Every 480 ms of new audio goes to the model through transcribe.cpp's stream API (`transcribe_stream_begin`, `_feed`, `_finalize`), on a job thread like a piece. The model reports the text it has settled on, which later audio cannot change. Each settled sentence, once the next one has begun, becomes a piece, so `Draft` cleans up blocks the same way. On key-up only the audio since the last feed is left: it is fed, the stream is finalised (which flushes the model's one-second lookahead), and the final text is used.
 
 - The finalised text is the model's last word. If it no longer begins with the sentences handed out while recording, the transcript is marked `revised` and the whole dictation is cleaned up again, as after a "scratch that".
 - If feeding fails, or ending the stream does, the whole recording is recognised again at the end with the same model (streaming models also work on a finished recording).
@@ -276,22 +269,11 @@ Dictation always uses Parakeet Unified (`catalog::dictation()`), a model trained
 - A cancel drops the feed in flight, and the abort callback stops it at the next decoding step. A stream left unfinished is reset before the model is used again.
 - The voice detector still runs on each fed chunk, only to count the speech (words per minute, the phantom check).
 
-Parakeet Unified re-encodes 5.6 s of left context plus 1.04 s of lookahead for every 1.04 s of new audio, so it does about seven times the work of recognising the recording once. The stream API lets the caller choose the left context, but this model file offers only 5.6 s, so it cannot be lowered. A graphics card does this faster than real time; a laptop CPU does not, which is why the model is marked `wants_gpu`.
-
-Measured on the development laptop's CPU (Ryzen 5 3500U) with the same Svarah recordings as the pieces work, word error rate pooled over each set:
-
-| | ~60 s (6 recordings) | ~20 s (8 recordings) |
-| --- | --- | --- |
-| Parakeet v3, whole recording | 23.2% | 14.9% |
-| Parakeet v3, pieces | 15.7% | 19.0% |
-| Parakeet Unified, whole recording | 13.0% | 15.4% |
-| Parakeet Unified, streaming | **10.9%** | **9.9%** |
-
-Streaming took 2.6 to 3.5 s of CPU per second of audio, so on this CPU it cannot keep up in real time. Fed as fast as it could go, finishing the stream after the last word took a median of 3 s on the CPU, mostly the final 7.7 s window. GPU timings are not measured yet.
+Parakeet Unified re-encodes 5.6 s of left context plus 1.04 s of lookahead for every 1.04 s of new audio, about seven times the work of recognising the recording once, so it is marked `wants_gpu`.
 
 ## Speech recognition
 
-`packages/core/src/native/` loads the transcribe.cpp runtime (`runtime.rs`) with `libloading`, from the directory `desktop/resources/native` (bundled into the installer), or `SPEECHIFY_NATIVE_DIR` when set. It declares the C structs the runtime uses, with spare space at the end of each, and checks the ABI at load time. That way one binary uses the CPU, Vulkan or Metal backend depending on the machine, and the app needs no C++ toolchain. `scripts/fetch-native.py` downloads the pinned wheel (version 0.4.1) for the platform and verifies its SHA-256 before unpacking.
+`packages/core/src/native/` loads the transcribe.cpp runtime (`runtime.rs`) with `libloading`, from the directory `desktop/resources/native` (bundled into the installer), or `SPEECHIFY_NATIVE_DIR` when set. It declares the C structs the runtime uses, with spare space at the end of each, and checks the ABI at load time. One binary uses the CPU, Vulkan or Metal backend depending on the machine. `scripts/fetch-native.py` downloads the pinned wheel (version 0.4.1) for the platform and verifies its SHA-256 before unpacking.
 
 The device setting is "auto", "cpu", "vulkan", "metal" or "cuda". With "auto" the runtime picks its preferred device. If that turns out to be a virtual-machine Metal device ("paravirtual"), which produces garbage, the model is reloaded on the CPU. The runtime registers its backends once per process, so switching from CPU to a graphics device needs a restart of the app; the error says so.
 
@@ -313,7 +295,7 @@ for each dictation, oldest first
   gold = user's edit, else ideal; if it differs from what was typed ─▶ add_example
 ```
 
-When the run ends, the teacher's models are released. `learn_from_edit` is the same machinery, triggered by editing a dictation in History, and it accepts a correction at once because a hand edit needs no second opinion.
+When the run ends, the teacher's models are released. `learn_from_edit` is the same machinery, triggered by editing a dictation in History, and it accepts a correction at once.
 
 ## The interface
 
@@ -340,7 +322,6 @@ The bar is its own window (`packages/ui/bar.html`), transparent, always on top, 
 1. The rule's logic goes in `packages/core/src/format/`, in the pass that owns the behaviour or a new file declared in `format/mod.rs`. A pass takes text and `&mut Edits` and returns text. Increment the matching counter in `Edits` for each change, and add a field there if it is a new kind of change. `Edits::total` is the "fixes made" figure.
 2. A step runs it: copy a file in `packages/core/src/pipeline/text/steps/` (for example `fillers.rs`), declare it in `steps/mod.rs`, and fill in its `STEP`: a name, a priority and a scope. The file ends with `inventory::submit! { DictationStep(STEP) }`. The priority places it in the chain (see the table above): before 90 means it only shapes the rule-based text, after 90 means it also applies to the language model's answer. The step decides for itself when to do nothing, by reading its settings and the `TextContext`.
 3. If the nightly review should use it too, add `TeacherStep(<step>::STEP)` to `packages/core/src/pipeline/teacher/text_steps.rs`. The teacher runs part-scope steps only, since it never cleans up in blocks.
-4. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/behaviour/format/` (a new pass gets a new test file there and a `mod` line in `packages/core/tests/behaviour/format/mod.rs`; see [Where tests live](testing.md#where-tests-live)). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
-5. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm/prompts.rs`. The rule still matters, because it is the fallback.
-6. Run `cargo test -p speechify-core` and `npx moon run core:coverage` with the [test fixtures loaded](testing.md#commands). The change also runs the performance gate on the pull request, so check the scenarios in its comment.
-7. Add an example to [features.md](features.md), copied from the test.
+4. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/behaviour/format/` (a new pass gets a new test file there and a `mod` line in `packages/core/tests/behaviour/format/mod.rs`). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
+5. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm/prompts.rs`.
+6. Run `cargo test -p speechify-core` and `npx moon run core:coverage` with the test fixtures loaded (see [Testing](../README.md#testing)). The change also runs the performance gate on the pull request, so check the scenarios in its comment.

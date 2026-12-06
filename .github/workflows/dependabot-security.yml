@@ -18,7 +18,7 @@ jobs:
       # GITHUB_TOKEN can't read Dependabot alerts, so without this secret no PR
       # can be recognised as a security fix and nothing is auto-merged.
       - if: env.HAS_ALERTS_TOKEN != 'true'
-        run: echo "::warning::DEPENDABOT_ALERTS_TOKEN is not set, so security fixes won't auto-merge. See docs/releases.md."
+        run: echo "::warning::DEPENDABOT_ALERTS_TOKEN is not set, so security fixes won't auto-merge. See README.md#releasing."
 
       - id: meta
         if: env.HAS_ALERTS_TOKEN == 'true'

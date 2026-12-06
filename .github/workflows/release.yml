@@ -47,7 +47,7 @@ jobs:
               # created without it.
               retired="$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/release/$line" --jq 'map(select(.type == "update")) | length')"
               if [ "$retired" != 0 ]; then
-                echo "release/$line is not the current release line, so it publishes nothing. Use scripts/cut-release.sh (docs/releases.md)." >&2
+                echo "release/$line is not the current release line, so it publishes nothing. Use scripts/cut-release.sh." >&2
                 exit 1
               fi
               channel=stable
@@ -216,7 +216,7 @@ jobs:
           - **macOS** (Apple silicon): [Speechify-$VERSION-mac-arm64.dmg]($url/Speechify-$VERSION-mac-arm64.dmg)
           - **Ubuntu, Debian**: [Speechify-$VERSION-linux-amd64.deb]($url/Speechify-$VERSION-linux-amd64.deb)
 
-          On macOS, Speechify updates itself: use Check for Updates in the menu bar or Settings. Elsewhere, install the new version over the old one. Your dictations, dictionary, settings and models are kept. See docs/releases.md for channels."
+          On macOS, Speechify updates itself: use Check for Updates in the menu bar or Settings. Elsewhere, install the new version over the old one. Your dictations, dictionary, settings and models are kept."
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Speechify $VERSION" \
             --notes "$notes" --generate-notes $prerelease
 
