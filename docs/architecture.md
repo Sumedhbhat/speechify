@@ -83,8 +83,8 @@ Hosted Cargo Dependabot requires member manifests in Git. Apply Cargo updates di
 | --- | --- | --- |
 | `core` | `lint`, `test`, `coverage` | `packages/core/` changes, or `Cargo.lock`, the toolchain, or the CI and moon setup |
 | `application` | `lint`, `test`, `coverage` | `packages/application/` or `packages/core/` changes, or the shared Rust files above |
-| `os` | `lint`, `test` | `packages/os/` changes, or the shared Rust files |
-| `desktop` | `lint`, `test`, `build` | anything it is built from: `desktop/`, `application`, `core`, `os`, or the `ui` build |
+| `os` | `lint`, `test`, `coverage` | `packages/os/` changes, or the shared Rust files |
+| `desktop` | `lint`, `test`, `build`, `coverage` | anything it is built from: `desktop/`, `application`, `core`, `os`, or the `ui` build |
 | `ui` | `lint`, `test`, `build`, `coverage` | `packages/ui/`, `package.json` or `package-lock.json` changes |
 | `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `tools/performance/perf/` or `packages/core/` changes, or the root `Cargo.toml`, the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone |
 | `bench` | `lint`, `test` | `tools/performance/bench/` or `packages/core/` changes |

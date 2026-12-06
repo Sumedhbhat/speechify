@@ -173,12 +173,14 @@ pub fn copy(text: &str) -> Result<(), String> {
     })
 }
 
+#[cfg(target_os = "macos")]
 fn modifier() -> Key {
-    if cfg!(target_os = "macos") {
-        Key::Meta
-    } else {
-        Key::Control
-    }
+    Key::Meta
+}
+
+#[cfg(not(target_os = "macos"))]
+fn modifier() -> Key {
+    Key::Control
 }
 
 #[cfg(target_os = "macos")]
@@ -368,7 +370,3 @@ pub fn press_enter() {
         let _ = chord(&[], Key::Return);
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/typing.rs"]
-mod tests;

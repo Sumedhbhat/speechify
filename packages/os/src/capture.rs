@@ -1,8 +1,10 @@
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample};
+use cpal::traits::{DeviceTrait, StreamTrait};
+use cpal::{FromSample, SizedSample};
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+
+mod device;
 
 pub type OnChunk = Box<dyn FnMut(&[f32]) + Send>;
 
@@ -14,11 +16,9 @@ fn name(device: &cpal::Device) -> String {
 }
 
 pub fn microphones() -> Vec<String> {
-    let Ok(devices) = cpal::default_host().input_devices() else {
-        return vec![];
-    };
-    devices
-        .map(|device| name(&device))
+    device::inputs()
+        .iter()
+        .map(name)
         .filter(|name| !name.is_empty())
         .collect()
 }
@@ -29,32 +29,6 @@ pub struct Recorder {
     rate: u32,
     // CPAL backends have thread-affine lifetime requirements.
     _thread: PhantomData<Rc<()>>,
-}
-
-fn input<T>(
-    device: &cpal::Device,
-    config: cpal::StreamConfig,
-    samples: Arc<Mutex<Vec<f32>>>,
-    mut on_chunk: OnChunk,
-) -> Result<cpal::Stream, cpal::Error>
-where
-    T: SizedSample,
-    f32: FromSample<T>,
-{
-    let channels = config.channels.max(1) as usize;
-    let mut mono = Vec::new();
-    device.build_input_stream(
-        config,
-        move |data: &[T], _: &cpal::InputCallbackInfo| {
-            to_mono(data, channels, &mut mono);
-            on_chunk(&mono);
-            if let Ok(mut all) = samples.lock() {
-                all.extend_from_slice(&mono);
-            }
-        },
-        |_| {},
-        None,
-    )
 }
 
 fn to_mono<T: SizedSample>(data: &[T], channels: usize, mono: &mut Vec<f32>)
@@ -71,37 +45,25 @@ where
 impl Recorder {
     /// Opens the named microphone, or the system default when `microphone`
     /// is empty or no longer plugged in.
-    pub fn start(microphone: &str, on_chunk: OnChunk) -> Result<Recorder, String> {
-        let host = cpal::default_host();
-        let named = host
-            .input_devices()
-            .ok()
-            .and_then(|mut devices| devices.find(|device| !microphone.is_empty() && name(device) == microphone));
+    pub fn start(microphone: &str, mut on_chunk: OnChunk) -> Result<Recorder, String> {
+        let named = device::inputs()
+            .into_iter()
+            .find(|device| !microphone.is_empty() && name(device) == microphone);
         let device = named
-            .or_else(|| host.default_input_device())
+            .or_else(device::default_input)
             .ok_or("No microphone found. Plug one in or check your sound settings.")?;
         let supported = device
             .default_input_config()
             .map_err(|e| format!("The microphone could not be opened: {e}"))?;
-        let config = supported.config();
-        let rate = config.sample_rate;
+        let rate = supported.config().sample_rate;
         let samples = Arc::new(Mutex::new(Vec::with_capacity(rate as usize * 30)));
-        let stream = match supported.sample_format() {
-            SampleFormat::I8 => input::<i8>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::U8 => input::<u8>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::I24 => input::<cpal::I24>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::U24 => input::<cpal::U24>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::U32 => input::<u32>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::I64 => input::<i64>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::U64 => input::<u64>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::F64 => input::<f64>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::F32 => input::<f32>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::I16 => input::<i16>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::U16 => input::<u16>(&device, config, samples.clone(), on_chunk),
-            SampleFormat::I32 => input::<i32>(&device, config, samples.clone(), on_chunk),
-            other => return Err(format!("The microphone uses an unsupported format ({other:?}).")),
-        }
-        .map_err(|e| format!("The microphone could not be opened: {e}. Check that Speechify is allowed to use it."))?;
+        let recorded = samples.clone();
+        let stream = device::input(&device, &supported, move |mono| {
+            on_chunk(mono);
+            if let Ok(mut all) = recorded.lock() {
+                all.extend_from_slice(mono);
+            }
+        })?;
         stream
             .play()
             .map_err(|e| format!("The microphone could not be started: {e}"))?;
@@ -135,64 +97,21 @@ impl Recorder {
     }
 }
 
-fn output<T>(device: &cpal::Device, config: cpal::StreamConfig, sound: Vec<f32>) -> Result<cpal::Stream, cpal::Error>
-where
-    T: SizedSample + FromSample<f32>,
-{
-    let channels = config.channels.max(1) as usize;
-    let mut position = 0;
-    device.build_output_stream(
-        config,
-        move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-            for frame in data.chunks_mut(channels) {
-                let value = sound.get(position).copied().unwrap_or(0.0);
-                position += 1;
-                frame.fill(T::from_sample_(value));
-            }
-        },
-        |_| {},
-        None,
-    )
-}
-
 /// Plays a short sound on the default output without blocking. `make`
 /// synthesises it for the device's sample rate. Failures are silent: a
 /// missing speaker must never get in the way of dictation.
 pub fn play(make: impl FnOnce(u32) -> Vec<f32> + Send + 'static) {
     std::thread::spawn(move || {
-        let Some(device) = cpal::default_host().default_output_device() else {
+        let Some((device, supported)) = device::default_output()
+            .and_then(|device| device.default_output_config().ok().map(|supported| (device, supported)))
+        else {
             return;
         };
-        let Ok(supported) = device.default_output_config() else {
-            return;
-        };
-        let config = supported.config();
-        let sound = make(config.sample_rate);
-        let length =
-            std::time::Duration::from_millis(sound.len() as u64 * 1000 / config.sample_rate.max(1) as u64 + 120);
-        let stream = match supported.sample_format() {
-            SampleFormat::I8 => output::<i8>(&device, config, sound),
-            SampleFormat::U8 => output::<u8>(&device, config, sound),
-            SampleFormat::I24 => output::<cpal::I24>(&device, config, sound),
-            SampleFormat::U24 => output::<cpal::U24>(&device, config, sound),
-            SampleFormat::I32 => output::<i32>(&device, config, sound),
-            SampleFormat::U32 => output::<u32>(&device, config, sound),
-            SampleFormat::I64 => output::<i64>(&device, config, sound),
-            SampleFormat::U64 => output::<u64>(&device, config, sound),
-            SampleFormat::F64 => output::<f64>(&device, config, sound),
-            SampleFormat::F32 => output::<f32>(&device, config, sound),
-            SampleFormat::I16 => output::<i16>(&device, config, sound),
-            SampleFormat::U16 => output::<u16>(&device, config, sound),
-            _ => return,
-        };
-        if let Ok(stream) = stream {
-            if stream.play().is_ok() {
-                std::thread::sleep(length);
-            }
+        let rate = supported.config().sample_rate;
+        let sound = make(rate);
+        let length = std::time::Duration::from_millis(sound.len() as u64 * 1000 / rate.max(1) as u64 + 120);
+        if let Some(_stream) = device::output(&device, &supported, sound).filter(|stream| stream.play().is_ok()) {
+            std::thread::sleep(length);
         }
     });
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/capture.rs"]
-mod tests;
