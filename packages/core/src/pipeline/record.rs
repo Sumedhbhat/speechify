@@ -22,6 +22,18 @@ impl StepRun {
         after: String,
     ) -> StepRun {
         let changed = before != after;
+        StepRun::with_change(stage, step, start, took, changed, before, after)
+    }
+
+    pub fn with_change(
+        stage: &'static str,
+        step: &'static str,
+        start: Instant,
+        took: Duration,
+        changed: bool,
+        before: String,
+        after: String,
+    ) -> StepRun {
         let (before, after) = if changed { (before, after) } else { (String::new(), String::new()) };
         StepRun {
             stage,

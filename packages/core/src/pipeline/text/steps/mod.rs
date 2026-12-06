@@ -18,5 +18,5 @@ use super::TextContext;
 use crate::settings::{Cleanup, Settings};
 
 fn formatting(settings: &Settings, context: &TextContext) -> bool {
-    settings.rewrite.level != Cleanup::None && !context.literal()
+    !context.literal() && (context.rewritten || settings.rewrite.level != Cleanup::None)
 }

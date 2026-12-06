@@ -10,16 +10,23 @@ struct Built<'a> {
     step: Box<dyn TextStep + 'a>,
 }
 
-pub struct TextChain<'a> {
-    steps: Vec<Built<'a>>,
+impl Built<'_> {
+    fn apply(&self, text: String, context: &mut TextContext, record: Option<&mut Vec<StepRun>>) -> String {
+        if context.spoken.is_empty() || context.discarded {
+            return text;
+        }
+        let before = record.is_some().then(|| (text.clone(), Instant::now()));
+        let after = self.step.apply(text, context);
+        if let (Some(record), Some((before, start))) = (record, before) {
+            let took = start.elapsed();
+            record.push(StepRun::new("text", self.name, start, took, before, after.clone()));
+        }
+        after
+    }
 }
 
-#[derive(Debug)]
-pub struct Checkpoint {
-    pub text: String,
-    pub context: TextContext,
-    pub next: usize,
-    pub recorded: Option<usize>,
+pub struct TextChain<'a> {
+    steps: Vec<Built<'a>>,
 }
 
 impl<'a> TextChain<'a> {
@@ -42,40 +49,40 @@ impl<'a> TextChain<'a> {
         context: &mut TextContext,
         record: Option<&mut Vec<StepRun>>,
     ) -> String {
-        self.run_from(0, scope, text, context, record, None)
+        self.run_from(0, scope, text, context, record)
     }
 
-    pub fn run_from(
+    pub(crate) fn run_from(
         &self,
         first: usize,
         scope: Scope,
         text: String,
         context: &mut TextContext,
         mut record: Option<&mut Vec<StepRun>>,
-        mut checkpoint: Option<&mut Option<Checkpoint>>,
     ) -> String {
-        let steps = self.steps.iter().enumerate().skip(first);
-        let steps = steps.filter(|(_, built)| built.scope == scope);
-        steps.fold(text, |text, (index, built)| {
-            if context.spoken.is_empty() || context.discarded {
-                return text;
-            }
-            let rewritten = context.rewritten;
-            let before = record.is_some().then(|| (text.clone(), Instant::now()));
-            let after = built.step.apply(text, context);
-            if let (Some(record), Some((before, start))) = (record.as_deref_mut(), before) {
-                let took = start.elapsed();
-                record.push(StepRun::new("text", built.name, start, took, before, after.clone()));
-            }
-            if let Some(slot) = checkpoint.as_deref_mut().filter(|_| context.rewritten && !rewritten) {
-                *slot = Some(Checkpoint {
-                    text: after.clone(),
-                    context: context.clone(),
-                    next: index + 1,
-                    recorded: record.as_deref().map(Vec::len),
-                });
-            }
-            after
+        self.from(first, scope).fold(text, |text, (_, built)| {
+            built.apply(text, context, record.as_deref_mut())
         })
+    }
+
+    pub(crate) fn run_until_rewritten(
+        &self,
+        scope: Scope,
+        mut text: String,
+        context: &mut TextContext,
+        mut record: Option<&mut Vec<StepRun>>,
+    ) -> (String, Option<usize>) {
+        for (index, built) in self.from(0, scope) {
+            text = built.apply(text, context, record.as_deref_mut());
+            if context.rewritten {
+                return (text, Some(index + 1));
+            }
+        }
+        (text, None)
+    }
+
+    fn from(&self, first: usize, scope: Scope) -> impl Iterator<Item = (usize, &Built<'a>)> {
+        let steps = self.steps.iter().enumerate().skip(first);
+        steps.filter(move |(_, built)| built.scope == scope)
     }
 }

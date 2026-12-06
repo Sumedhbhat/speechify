@@ -5,9 +5,7 @@ use crate::pipeline::compose::{conclude, services, CleanedPart, Destination};
 use crate::pipeline::recognize::Live;
 use crate::pipeline::record::{self, StepRun};
 use crate::pipeline::text::steps::press_enter::PRESS_ENTER;
-use crate::pipeline::text::{
-    clean_checkpointed, clean_part, dictation_steps, finish_from, Checkpoint, Cleaned, Composed, Part, Where,
-};
+use crate::pipeline::text::{clean_part, clean_until_rewritten, dictation_steps, Cleaned, Composed, Part, Ran, Where};
 use crate::services::{RewriteCircuit, Services, SharedServices, Vocabulary};
 use crate::trace::{self, Detail, Stage, StepSpan, Timed};
 use crate::Result;
@@ -30,7 +28,7 @@ pub struct Draft {
 
 #[derive(Debug)]
 struct Cleaning {
-    job: Job<(Cleaned, Option<Checkpoint>)>,
+    job: Job<Ran>,
     block: Waiting,
 }
 
@@ -163,7 +161,7 @@ impl Draft {
                 category,
                 record_steps: true,
             };
-            Ok(clean_checkpointed(&text, &at, dictation_steps(), &owned.reach()))
+            Ok(clean_until_rewritten(&text, &at, dictation_steps(), &owned.reach()))
         });
         self.cleaning = Some(Cleaning {
             job,
@@ -188,18 +186,10 @@ impl Draft {
         }
     }
 
-    fn land(
-        &mut self,
-        block: Waiting,
-        answer: Result<(Cleaned, Option<Checkpoint>)>,
-        to: &Destination,
-        circuit: (&mut RewriteCircuit, u64),
-    ) {
+    fn land(&mut self, block: Waiting, answer: Result<Ran>, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
         let cleaned = match answer {
-            Ok((cleaned, None)) => cleaned,
-            Ok((cleaned, Some(rewritten))) => {
-                finish_from(rewritten, cleaned.steps, dictation_steps(), &landing(&block, to))
-            }
+            Ok(Ran::Finished(cleaned)) => cleaned,
+            Ok(Ran::Rewritten(rewritten)) => rewritten.finish(to.category, dictation_steps(), &landing(&block, to)),
             Err(lost) => without_model(&block, to, lost),
         };
         let part = conclude(cleaned, &block.vocabulary, to, circuit, false);

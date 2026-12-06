@@ -1,4 +1,4 @@
-use super::{Checkpoint, Composed, Part, Scope, TextChain, TextContext, TextStepFactory};
+use super::{Composed, Part, Scope, TextChain, TextContext, TextStepFactory};
 use crate::context::{Category, Target};
 use crate::pipeline::record::StepRun;
 use crate::services::Services;
@@ -22,57 +22,75 @@ pub struct Where<'t> {
     pub record_steps: bool,
 }
 
+#[derive(Debug)]
+pub(crate) enum Ran {
+    Finished(Cleaned),
+    Rewritten(Rewritten),
+}
+
+#[derive(Debug)]
+pub(crate) struct Rewritten {
+    text: String,
+    context: TextContext,
+    next: usize,
+    steps: Option<Vec<StepRun>>,
+}
+
+impl Rewritten {
+    pub(crate) fn finish(
+        self,
+        category: Category,
+        factories: &[&'static TextStepFactory],
+        services: &Services,
+    ) -> Cleaned {
+        let Rewritten {
+            text,
+            mut context,
+            next,
+            mut steps,
+        } = self;
+        context.category = category;
+        let chain = TextChain::build(factories, services);
+        let text = chain.run_from(next, Scope::Part, text, &mut context, steps.as_mut());
+        cleaned(text, context, steps.unwrap_or_default())
+    }
+}
+
 pub fn clean_part(raw: &str, at: &Where, factories: &[&'static TextStepFactory], services: &Services) -> Cleaned {
-    clean(raw, at, factories, services, None)
-}
-
-pub fn clean_checkpointed(
-    raw: &str,
-    at: &Where,
-    factories: &[&'static TextStepFactory],
-    services: &Services,
-) -> (Cleaned, Option<Checkpoint>) {
-    let mut checkpoint = None;
-    let cleaned = clean(raw, at, factories, services, Some(&mut checkpoint));
-    (cleaned, checkpoint)
-}
-
-pub fn finish_from(
-    checkpoint: Checkpoint,
-    mut steps: Vec<StepRun>,
-    factories: &[&'static TextStepFactory],
-    services: &Services,
-) -> Cleaned {
-    let Checkpoint {
-        text,
-        mut context,
-        next,
-        recorded,
-    } = checkpoint;
-    let record = recorded.map(|recorded| {
-        steps.truncate(recorded);
-        &mut steps
-    });
     let chain = TextChain::build(factories, services);
-    let text = chain.run_from(next, Scope::Part, text, &mut context, record, None);
+    let (heard, mut context) = hear(raw, at);
+    let mut steps = vec![];
+    let record = at.record_steps.then_some(&mut steps);
+    let text = chain.run(Scope::Part, heard, &mut context, record);
     cleaned(text, context, steps)
 }
 
-fn clean(
+pub(crate) fn clean_until_rewritten(
     raw: &str,
     at: &Where,
     factories: &[&'static TextStepFactory],
     services: &Services,
-    checkpoint: Option<&mut Option<Checkpoint>>,
-) -> Cleaned {
+) -> Ran {
     let chain = TextChain::build(factories, services);
+    let (heard, mut context) = hear(raw, at);
+    let mut steps = vec![];
+    let record = at.record_steps.then_some(&mut steps);
+    match chain.run_until_rewritten(Scope::Part, heard, &mut context, record) {
+        (text, None) => Ran::Finished(cleaned(text, context, steps)),
+        (text, Some(next)) => Ran::Rewritten(Rewritten {
+            text,
+            context,
+            next,
+            steps: at.record_steps.then_some(steps),
+        }),
+    }
+}
+
+fn hear(raw: &str, at: &Where) -> (String, TextContext) {
     let mut context = TextContext::new(at.part, at.before, at.target, at.category);
     let heard = raw.trim().to_string();
     context.hear(&heard);
-    let mut steps = vec![];
-    let record = at.record_steps.then_some(&mut steps);
-    let text = chain.run_from(0, Scope::Part, heard, &mut context, record, checkpoint);
-    cleaned(text, context, steps)
+    (heard, context)
 }
 
 fn cleaned(text: String, context: TextContext, steps: Vec<StepRun>) -> Cleaned {

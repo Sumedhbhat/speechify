@@ -248,6 +248,8 @@ jobs:
               --notes "Read by Speechify's in-app updater. Not a download: get installers from the versioned releases."
           fi
           gh release download updates --pattern "$CHANNEL.json" --output current.json 2>/dev/null || true
+          # The signature of the archive the release really holds: a rerun can
+          # rebuild dist/ while keeping the release's existing files.
           gh release download "$tag" --pattern "$archive.sig" --output published.sig
           status=0
           python3 scripts/update-feed.py "$VERSION" published.sig \

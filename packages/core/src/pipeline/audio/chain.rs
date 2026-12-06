@@ -19,20 +19,16 @@ pub fn run_audio(
         if let Some(record) = record.as_deref_mut() {
             let took = start.elapsed();
             let changed = input != &output.samples[..];
-            let (before, after) = if changed {
-                (samples(input.len()), samples(output.samples.len()))
-            } else {
-                (String::new(), String::new())
-            };
-            record.push(StepRun {
-                stage: "audio",
-                step: factory.name,
+            let (before, after) = (samples(input.len()), samples(output.samples.len()));
+            record.push(StepRun::with_change(
+                "audio",
+                factory.name,
                 start,
                 took,
                 changed,
                 before,
                 after,
-            });
+            ));
         }
         trimmed = Some(output);
     }

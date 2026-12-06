@@ -19,7 +19,7 @@ pub(super) struct Runtime {
 }
 
 // SAFETY: the library is thread-safe per session, and the runtime is reached only through an
-// `Engine`, which one thread uses at a time.
+// `Engine` or a `Detector`, each used by one thread at a time.
 unsafe impl Send for Runtime {}
 unsafe impl Sync for Runtime {}
 

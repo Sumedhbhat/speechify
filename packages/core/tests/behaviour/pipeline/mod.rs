@@ -302,7 +302,7 @@ fn a_dictionary_change_while_the_model_thinks_counts_the_right_entry() {
 #[test]
 fn a_block_the_model_rewrote_is_finished_with_the_settings_current_when_it_lands() {
     const SAID: &str = "um so the new color for the launch page is simple we finish the review on monday we fix whatever it finds on tuesday and wednesday and we ship on thursday morning if nothing else comes up before then and the build stays green.";
-    let land = |answer: Result<String>, spelling: Spelling| {
+    let land = |answer: Result<String>, landing: Settings, category: Category| {
         let store = Store::memory();
         let audio = spoken();
         let mut asr = Fixed::detecting(&[SAID]);
@@ -310,32 +310,49 @@ fn a_block_the_model_rewrote_is_finished_with_the_settings_current_when_it_lands
         let llm = speechify_core::llm::Sharing::new(vec![answer]);
         let target = Target::default();
         let launched = Settings::default();
-        let landing = Settings {
-            spelling,
-            ..Settings::default()
-        };
-        let to = |settings| Destination {
+        let to = |settings, category| Destination {
             target: &target,
-            category: Category::Other,
+            category,
             settings,
             store: &store,
             rewriter: Some(&llm),
         };
         let mut circuit = RewriteCircuit::default();
         let thinking = llm.0.lock().unwrap();
-        assert!(!draft.clean(&to(&launched), (&mut circuit, 0)));
+        assert!(!draft.clean(&to(&launched, Category::Other), (&mut circuit, 0)));
         drop(thinking);
-        draft.settle(&to(&landing), (&mut circuit, 0));
+        draft.settle(&to(&landing, category), (&mut circuit, 0));
+        let steps = draft.steps(Instant::now());
+        let mut text_steps: Vec<_> = steps
+            .iter()
+            .filter(|span| span.stage == "text")
+            .map(|span| &span.step)
+            .collect();
+        let ran = text_steps.len();
+        text_steps.dedup();
+        assert_eq!(text_steps.len(), ran);
         draft.blocks()[0].1.clone()
     };
+    let spelled = |spelling| Settings {
+        spelling,
+        ..Settings::default()
+    };
     let answer = || Ok("The new color for the launch page is simple.".to_string());
-    let kept = land(answer(), Spelling::Indian);
-    let changed = land(answer(), Spelling::American);
+    let kept = land(answer(), spelled(Spelling::Indian), Category::Other);
+    let changed = land(answer(), spelled(Spelling::American), Category::Other);
     assert_eq!(kept.text, "The new colour for the launch page is simple.");
     assert_eq!(changed.text, "The new color for the launch page is simple.");
     assert!(changed.rewritten);
     assert_eq!(changed.fixes + 1, kept.fixes);
-    let failed = land(Err("down".into()), Spelling::American);
+    let terminal = land(answer(), spelled(Spelling::Indian), Category::Terminal);
+    assert_eq!(terminal.text, "The new color for the launch page is simple.");
+    assert_eq!(terminal.fixes, changed.fixes);
+    let mut raw = spelled(Spelling::Indian);
+    raw.rewrite.level = Cleanup::None;
+    let unformatted = land(answer(), raw, Category::Other);
+    assert_eq!(unformatted.text, kept.text);
+    assert_eq!(unformatted.fixes, kept.fixes);
+    let failed = land(Err("down".into()), spelled(Spelling::American), Category::Other);
     assert!(!failed.rewritten);
     assert!(failed.text.contains("colour"));
 }
