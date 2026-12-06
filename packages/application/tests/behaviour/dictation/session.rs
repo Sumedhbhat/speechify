@@ -1,5 +1,5 @@
-use speechify_application::hotkey::Bind;
-use speechify_application::session::{Effect, Event, Notice, Session, LATE_MS, LIMIT_MS, TAP_MS, WARN_MS};
+use speechify_application::dictation::{Effect, Event, Notice, Session, LATE_MS, LIMIT_MS, TAP_MS, WARN_MS};
+use speechify_application::shortcuts::Bind;
 use Bind::*;
 use Event::*;
 

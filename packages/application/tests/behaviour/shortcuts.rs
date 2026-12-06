@@ -1,5 +1,5 @@
-use speechify_application::hotkey::{Bind, Chord, Edge, Key, Shortcut, Tracker, SETTLE_MS};
-use speechify_application::session::TAP_MS;
+use speechify_application::dictation::TAP_MS;
+use speechify_application::shortcuts::{Bind, Chord, Edge, Key, Shortcut, Tracker, SETTLE_MS};
 use speechify_core::settings::Hotkeys;
 use std::collections::BTreeSet;
 use Key::*;

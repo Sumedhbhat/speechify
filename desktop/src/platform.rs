@@ -1,5 +1,6 @@
 use crate::{diagnostics, shell};
-use speechify_application::app::{Bar, Focus, Platform};
+use speechify_application::services::{AudioFiles, Bar, Clipboard, Focus, FocusedApp, Microphone};
+use speechify_application::services::{Overlay, Paster, Sounds, Time};
 use speechify_core::audio::{self, Chime};
 use speechify_core::context::{PasteKeys, Target};
 use speechify_core::store::Clock;
@@ -57,7 +58,7 @@ impl Drop for Desktop {
     }
 }
 
-impl Platform for Desktop {
+impl Microphone for Desktop {
     fn start_capture(&mut self, microphone: &str) -> Result<()> {
         if self.quitting.load(Ordering::SeqCst) {
             return Err("Speechify is quitting.".into());
@@ -95,7 +96,9 @@ impl Platform for Desktop {
         }
         self.converted.get(from..).unwrap_or_default().to_vec()
     }
+}
 
+impl FocusedApp for Desktop {
     fn target(&mut self) -> Target {
         diagnostics::trace_duration("focus.target", focus::active_window)
             .map(|window| Target {
@@ -117,7 +120,9 @@ impl Platform for Desktop {
     fn selection(&mut self) -> String {
         diagnostics::trace_duration("typing.selection", typing::selection)
     }
+}
 
+impl Paster for Desktop {
     fn paste(&mut self, text: &str, keys: PasteKeys, restore_ms: u64) -> Result<()> {
         if self.quitting.load(Ordering::SeqCst) {
             return Err("Speechify is quitting.".into());
@@ -130,16 +135,20 @@ impl Platform for Desktop {
         diagnostics::trace_result("typing.paste", || typing::paste(text, keys, restore_ms))
     }
 
-    fn copy(&mut self, text: &str) -> Result<()> {
-        diagnostics::trace_result("typing.copy", || typing::copy(text))
-    }
-
     fn press_enter(&mut self) {
         if !self.quitting.load(Ordering::SeqCst) {
             diagnostics::trace_duration("typing.enter", typing::press_enter);
         }
     }
+}
 
+impl Clipboard for Desktop {
+    fn copy(&mut self, text: &str) -> Result<()> {
+        diagnostics::trace_result("typing.copy", || typing::copy(text))
+    }
+}
+
+impl Sounds for Desktop {
     fn chime(&mut self, chime: Chime) {
         capture::play(move |rate| audio::chime(chime, rate));
     }
@@ -148,7 +157,9 @@ impl Platform for Desktop {
         sound::mute(on);
         self.muted = on;
     }
+}
 
+impl Overlay for Desktop {
     fn show(&mut self, bar: Bar) {
         diagnostics::event(
             "bar",
@@ -167,7 +178,9 @@ impl Platform for Desktop {
             let _ = self.app.emit("history-changed", ());
         }
     }
+}
 
+impl AudioFiles for Desktop {
     fn save_audio(&mut self, name: &str, samples: &[f32]) -> Result<()> {
         std::fs::create_dir_all(&self.audio_dir).map_err(|e| format!("Could not save the recording: {e}"))?;
         std::fs::write(self.audio_dir.join(name), audio::encode_wav(samples))
@@ -183,7 +196,9 @@ impl Platform for Desktop {
     fn delete_audio(&mut self, name: &str) {
         let _ = std::fs::remove_file(self.audio_dir.join(name));
     }
+}
 
+impl Time for Desktop {
     fn clock(&self) -> Clock {
         clock()
     }

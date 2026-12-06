@@ -105,18 +105,18 @@ npx moon query projects                                    # projects and their 
 
 ## Why the logic lives in `core` and `application`
 
-Dictation touches a microphone, global key state, the clipboard and other people's windows. None of that can run in a headless test. So neither crate touches any of it. The controller asks for what it needs through two traits in `packages/application/src/app.rs`, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `application`'s tests turn on.
+Dictation touches a microphone, global key state, the clipboard and other people's windows. None of that can run in a headless test. So neither crate touches any of it. The controller asks for what it needs through traits in `packages/application/src/services/`, one file each, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `application`'s tests turn on.
 
-- **`Platform`** is the operating system: start and stop capture, report the focused app and whether it takes text, read the selection, paste, copy, press Enter, play a chime, mute audio, show the bar, save and load WAV files, and tell the time.
+- **`Platform`** is the operating system: start and stop capture, report the focused app and whether it takes text, read the selection, paste, copy, press Enter, play a chime, mute audio, show the bar, save and load WAV files, and tell the time. It is the union of small service traits, and anything that implements them all is a `Platform`: `Microphone` (`start_capture`, `stop_capture`, `recorded`), `FocusedApp` (`target`, `focus`, `selection`), `Paster` (`paste`, `press_enter`), `Clipboard` (`copy`), `Sounds` (`chime`, `mute`), `Overlay` (`show`, with the `Bar` states), `AudioFiles` (`save_audio`, `load_audio`, `delete_audio`) and `Time` (`clock`, `monotonic_ms`).
 - **`Engines`** is the loaded models: the everyday recogniser and rewriter, the teacher's larger pair, and a `warm` hook.
 
-`Controller<P: Platform, E: Engines>` owns the state machine and drives the pipeline. Its tests run whole dictations ("hold, speak, paste") with a fake `Platform` and fake engines, so the behaviour of the app is tested without a screen. The clock is also passed in (`Clock { now, offset_min }`), so nothing in `core` reads the time itself.
+`Controller<P: Platform, E: Engines>` owns the state machine and drives the pipeline. The state machine, `Session` in `dictation/session/`, is pure: an event and the time in, a list of effects out, with each state's transitions in its own file. The controller runs each effect through its handler in `dictation/controller/`, one file per effect, joined by one `match`, so a new effect does not compile until it has a handler. Its tests run whole dictations ("hold, speak, paste") with a fake `Platform` and fake engines, so the behaviour of the app is tested without a screen. The clock is also passed in (`Clock { now, offset_min }`), so nothing in `core` reads the time itself.
 
-The commands the interface calls are use cases too. `Library` in `packages/application/src/library.rs` holds the interface's database connection and builds the worker's `Controller` on a connection of its own, choosing the first run's models. The operations behind the pages live beside it: history, editing and learning from a correction, deleting dictations with their recordings (`history.rs`), the nightly review's status and training export (`review.rs`), the model catalog, downloads and the language model server (`models.rs`), the Style page's preview (`preview.rs`), and saving settings, which checks the shortcuts, then sets the login item, then stores. Each Tauri command in `desktop/src/commands.rs` translates its request into one of these calls and its result into the reply or event the interface expects.
+The commands the interface calls are use cases too. `Library` in `packages/application/src/library/` holds the interface's database connection and builds the worker's `Controller` on a connection of its own, choosing the first run's models. The operations behind the pages live beside it: history, editing and learning from a correction, deleting dictations with their recordings (`history/`), the nightly review's status and training export (`review/`), the model catalog, downloads and the language model server (`models/`), the Style page's preview (`preview/`), and saving settings, which checks the shortcuts, then sets the login item, then stores. Each Tauri command in `desktop/src/commands.rs` translates its request into one of these calls and its result into the reply or event the interface expects.
 
 This is why the coverage gate can demand every line of `core` and `application`. The other crates are kept thin on purpose.
 
-`os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `desktop` joins them. Three modules are its wiring, and the only ones that may use `core` directly: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `platform.rs` implements `Platform` with the `os` adapters, converting capture to the engine's 16 kHz samples and WAV; and `models.rs` implements `Engines` with the real runtime and Ollama client.
+`os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `desktop` joins them. Three modules are its wiring, and the only ones that may use `core` directly: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `platform.rs` implements each of `Platform`'s service traits with the `os` adapters, converting capture to the engine's 16 kHz samples and WAV; and `models.rs` implements `Engines` with the real runtime and Ollama client.
 
 ## Modules
 
@@ -124,16 +124,17 @@ This is why the coverage gate can demand every line of `core` and `application`.
 
 | Module | Role |
 | --- | --- |
-| `app` | `Controller`, `Platform`, `Engines`, the `Bar` states |
-| `library` | `Library`: the interface's database connection; settings, dictionary, suggestions, snippets, notes and rules |
-| `history` | History, edits and what they teach, deleting with recordings, statistics |
-| `review` | The nightly review's status and training export |
-| `models` | Speech model catalog, downloads and deletion; the language model server's status and pulls |
-| `preview` | The Style page's formatting preview (private; an operation on `Library`) |
-| `session` | The state machine: hold, tap, double-tap lock, cancel, limits |
-| `hotkey` | Parses shortcuts, tracks chords over raw key state |
-| `pointer` | Which parts of the bar take clicks |
-| `insights` | Statistics from history |
+| `dictation/session/` | `Session`, the state machine: hold, tap, double-tap lock, cancel, limits. `mod.rs` has `Event`, `Effect`, `Notice` and the rules every state shares; `idle.rs`, `held.rs`, `tap_wait.rs`, `locked.rs` and `busy.rs` each hold one state's transitions |
+| `dictation/controller/` | `Controller`: `mod.rs` turns events into effects and runs each through its handler, one file per effect (`start.rs`, `mode.rs`, `stop.rs`, `discard.rs`, `retry.rs`, `paste_last.rs`, `copy_last.rs`, `notice.rs`), with the work they share beside them: `listen.rs` (pieces while recording), `process.rs` (running the pipeline), `deliver.rs` (focus check, paste, copy card), `remember.rs` (history, recordings, retention), `feedback.rs` (the held-back chime, mute and bar) and `review.rs` (`review_if_due`) |
+| `services/` | `Platform` and the service traits it joins, one file each, with `Focus` and the `Bar` states; `Engines` |
+| `shortcuts/` | Parses shortcuts (`key.rs`, `chord.rs`, `shortcut.rs`, `bind.rs`), tracks chords over raw key state (`tracker.rs`) |
+| `library/` | `Library`: the interface's database connection (`connection.rs`), settings and rules, the vocabulary (dictionary, suggestions, snippets) and notes |
+| `history/` | History, edits and what they teach, deleting with recordings, statistics |
+| `review/` | The nightly review's last run and report, its status and training export |
+| `models/` | Speech model catalog and deletion, downloads, progress; the language model server's status and pulls |
+| `preview/` | The Style page's formatting preview (private; an operation on `Library`) |
+| `pointer/` | Which parts of the bar take clicks |
+| `insights/` | Statistics from history |
 
 `core`:
 
@@ -176,14 +177,14 @@ The app starts a second instance only to talk to the first one: `speechify --tog
 ## The dictation, key-down to paste
 
 1. The keyboard thread sees the push-to-talk chord held. The OS layer reports modifiers with their side, so a shortcut can be Right Shift alone while plain Shift matches either side. `Tracker` emits `Down(PushToTalk)`. Extra keys are accepted only when they extend the shortcut into another one (Ctrl+Meta into Ctrl+Meta+Space). Ctrl+Meta+Left is somebody else's shortcut. A shortcut made only of modifiers is also how people type capitals, so it goes down only after 150 ms held alone (`SETTLE_MS`), or as Down and Up together when let go cleanly sooner, so double-tap still works. A foreign key within those 150 ms means typing: nothing starts, and the press is spent until its keys are let go. Once settled it is dictation, and later keys are ignored as for any shortcut. The chime, mute and Listening bar come as soon as it settles; a tap let go sooner stays quiet unless its second press locks hands-free. Keys held when the tracker is built or when Settings stops pausing shortcuts (while it records one) are spent too.
-2. The worker feeds the event to `Session::handle`, which returns effects: `Start` and `Mode`.
+2. The worker feeds the event to `Controller::handle`, which passes it to `Session::handle` and gets back effects: `Start` and `Mode`. It runs each through its handler.
 3. `Controller::start` asks the `Platform` for the focused window (`Target`: app, process, title) before anything else can take focus, opens the microphone, optionally mutes output, plays the start chime and calls `Engines::warm`, which nudges Ollama so its model is loaded by the time you stop.
-4. The bar shows "listening". Capture sends a loudness value about 20 times a second for the waveform. On every `Tick` while recording, `Controller::listen` asks for the audio recorded since the last piece (`Platform::recorded`) and hands it to `pipeline::recognize::Live`. When the voice detector finds a pause of 400 ms or more after at least 3 s of new audio, everything up to the middle of the pause is recognised there and then (see "Recognising while recording" below).
+4. The bar shows "listening". Capture sends a loudness value about 20 times a second for the waveform. On every `Tick` while recording, `Controller::listen` asks for the audio recorded since the last piece (`Microphone::recorded`) and hands it to `pipeline::recognize::Live`. When the voice detector finds a pause of 400 ms or more after at least 3 s of new audio, everything up to the middle of the pause is recognised there and then (see "Recognising while recording" below).
 5. Key-up of the chord after at least 500 ms gives `Stop`. Under 500 ms it is a tap: the session waits 500 ms for a second press, which locks hands-free, and discards the recording otherwise.
 6. `Controller::process` shows "processing". For Command Mode it first reads the selection by copying it.
 7. `pipeline::run_live` recognises what is left since the last pause (for a short dictation, all of it): it trims silence, builds the glossary from the dictionary, and calls the recogniser. Pieces that come out empty or as phantom phrases are dropped. It sorts the target into a `Category`.
 8. `pipeline::compose` makes the text through the text stage (see below). Command Mode instead sends the selection and the instruction to the rewriter.
-9. `Controller::deliver` checks `Platform::focus`. If the focus is clearly not a text field, the bar shows a copy card. Otherwise it calls `Platform::paste` with the paste keys for the category and OS. A failed paste also shows the card.
+9. `Controller::deliver` checks `FocusedApp::focus`. If the focus is clearly not a text field, the bar shows a copy card. Otherwise it calls `Paster::paste` with the paste keys for the category and OS. A failed paste also shows the card.
 10. `paste` puts the text on the clipboard (excluded from clipboard history where the OS supports it), waits for modifier keys to be released, sends the paste keys, and restores your previous text clipboard after a delay if nothing else was copied in the meantime.
 11. If "press enter" was said, Enter is sent.
 12. `Controller::remember` saves the recording as a WAV and the dictation row, then prunes by the retention setting. The bar shows a check and the word count.

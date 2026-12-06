@@ -7,8 +7,8 @@ mod startup;
 mod updates;
 mod worker;
 
-use speechify_application::app::Bar;
-use speechify_application::session::Event;
+use speechify_application::dictation::Event;
+use speechify_application::services::Bar;
 use std::sync::Arc;
 use tauri::{App, Context, Manager, RunEvent, WindowEvent};
 

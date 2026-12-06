@@ -1,14 +1,14 @@
 use crate::shell;
 use crate::worker::{Shared, WorkerMessage};
 use serde::Serialize;
-use speechify_application::app::Bar;
+use speechify_application::dictation::Event;
 use speechify_application::history::{Dictation, Replacement};
 use speechify_application::insights::Insights;
 use speechify_application::library::{Note, Rule, Settings, Snippet, Suggestion, Word};
 use speechify_application::models::{self, Progress, RewriteStatus, SpeechModel};
 use speechify_application::pointer::Area;
 use speechify_application::review::TeacherStatus;
-use speechify_application::session::Event;
+use speechify_application::services::Bar;
 use speechify_application::Result;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;

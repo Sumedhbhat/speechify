@@ -1,7 +1,6 @@
+use super::{Dictation, Replacement};
 use crate::insights::{self, Insights};
 use crate::library::Library;
-pub use speechify_core::format::Replacement;
-pub use speechify_core::store::Dictation;
 use speechify_core::{teacher, Result};
 
 const PAGE_LIMIT: u32 = 500;

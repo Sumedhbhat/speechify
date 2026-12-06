@@ -1,9 +1,9 @@
 use crate::models::SpeechStatus;
-use speechify_application::app::Bar;
-use speechify_application::hotkey::{Bind, Edge, Key, Tracker};
+use speechify_application::dictation::Event;
 use speechify_application::library::Library;
 use speechify_application::models::Downloads;
-use speechify_application::session::Event;
+use speechify_application::services::Bar;
+use speechify_application::shortcuts::{Bind, Edge, Key, Tracker};
 use speechify_os::keys::Keyboard;
 use std::collections::BTreeSet;
 use std::path::PathBuf;

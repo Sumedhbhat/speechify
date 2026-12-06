@@ -35,6 +35,14 @@ _Avoid_: Chunk, segment
 At least 40 recognised words ending in a full sentence, cleaned up while the user goes on speaking.
 _Avoid_: Paragraph, piece
 
+**Event**:
+Something that happens to a dictation from outside: a shortcut pressed or let go, a click on the bar, the clock ticking, or processing finishing.
+_Avoid_: Input, message
+
+**Effect**:
+What the dictation asks the app to do in answer to an event: start or stop recording, switch mode, discard the recording, retry, paste or copy the last dictation, or show a notice.
+_Avoid_: Action, side effect
+
 ## Pipeline
 
 **Pipeline**:

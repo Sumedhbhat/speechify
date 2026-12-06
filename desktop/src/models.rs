@@ -1,5 +1,5 @@
 use crate::diagnostics;
-use speechify_application::app::Engines;
+use speechify_application::services::Engines;
 use speechify_core::asr::{Recognizer, Remote, Shared};
 use speechify_core::llm::{Chat, Rewriter};
 use speechify_core::native::{Detector, Engine, DETECTOR_FILE};

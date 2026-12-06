@@ -1,10 +1,7 @@
-use crate::app::{Controller, Engines, Platform};
-use crate::hotkey::Tracker;
+use crate::dictation::Controller;
+use crate::services::{Engines, Platform};
 use speechify_core::catalog::{self, Device};
-pub use speechify_core::context::Rule;
-pub use speechify_core::settings::Settings;
 use speechify_core::store::{Clock, Store};
-pub use speechify_core::store::{Note, Snippet, Suggestion, Word};
 use speechify_core::Result;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -71,68 +68,6 @@ impl Library {
 
     pub fn audio_dir(&self) -> PathBuf {
         self.data_dir.join("audio")
-    }
-
-    pub fn settings(&self) -> Settings {
-        self.store().settings()
-    }
-
-    pub fn save_settings(&self, settings: &Settings, launch_at_login: impl FnOnce(bool) -> Result<()>) -> Result<()> {
-        Tracker::new(&settings.hotkeys)?;
-        launch_at_login(settings.launch_at_login)?;
-        self.store().save_settings(settings)
-    }
-
-    pub fn dictionary(&self) -> Result<Vec<Word>> {
-        self.store().dictionary()
-    }
-
-    pub fn add_word(&self, heard: &str, term: &str) -> Result<()> {
-        self.store().add_word(heard, term, "manual", self.now()).map(|_| ())
-    }
-
-    pub fn remove_word(&self, id: i64) -> Result<()> {
-        self.store().remove_word(id)
-    }
-
-    pub fn suggestions(&self) -> Result<Vec<Suggestion>> {
-        self.store().suggestions()
-    }
-
-    pub fn resolve_suggestion(&self, id: i64, accept: bool) -> Result<()> {
-        self.store().resolve_suggestion(id, accept, "teacher", self.now())
-    }
-
-    pub fn snippets(&self) -> Result<Vec<Snippet>> {
-        self.store().snippets()
-    }
-
-    pub fn save_snippet(&self, id: Option<i64>, trigger: &str, expansion: &str) -> Result<i64> {
-        self.store().save_snippet(id, trigger, expansion)
-    }
-
-    pub fn delete_snippet(&self, id: i64) -> Result<()> {
-        self.store().delete_snippet(id)
-    }
-
-    pub fn notes(&self) -> Result<Vec<Note>> {
-        self.store().notes()
-    }
-
-    pub fn save_note(&self, id: Option<i64>, title: &str, body: &str) -> Result<i64> {
-        self.store().save_note(id, title, body, self.now())
-    }
-
-    pub fn delete_note(&self, id: i64) -> Result<()> {
-        self.store().delete_note(id)
-    }
-
-    pub fn rules(&self) -> Vec<Rule> {
-        self.store().rules()
-    }
-
-    pub fn save_rules(&self, rules: &[Rule]) -> Result<()> {
-        self.store().save_rules(rules)
     }
 }
 

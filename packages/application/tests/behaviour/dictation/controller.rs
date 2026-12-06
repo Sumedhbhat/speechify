@@ -1,7 +1,8 @@
-use speechify_application::app::{app_name, matches_configured_speech_model, targets_share_application};
-use speechify_application::app::{Bar, Controller, Engines, Focus, Platform};
-use speechify_application::hotkey::{Bind, SETTLE_MS};
-use speechify_application::session::{Event, WARN_MS};
+use speechify_application::dictation::{app_name, matches_configured_speech_model, targets_share_application};
+use speechify_application::dictation::{Controller, Event, WARN_MS};
+use speechify_application::services::{AudioFiles, Bar, Clipboard, Engines, Focus, FocusedApp, Microphone};
+use speechify_application::services::{Overlay, Paster, Sounds, Time};
+use speechify_application::shortcuts::{Bind, SETTLE_MS};
 use speechify_application::Result;
 use speechify_core::asr::Recognizer;
 use speechify_core::asr::{Fixed, Shared};
@@ -34,7 +35,7 @@ struct Fake {
     switched_to: Option<(&'static str, &'static str)>,
 }
 
-impl Platform for Fake {
+impl Microphone for Fake {
     fn start_capture(&mut self, microphone: &str) -> Result<()> {
         self.log.push(format!("start:{microphone}"));
         self.mic_error.clone().map_or(Ok(()), Err)
@@ -46,6 +47,9 @@ impl Platform for Fake {
     fn recorded(&mut self, from: usize) -> Vec<f32> {
         self.audio.get(from..).unwrap_or_default().to_vec()
     }
+}
+
+impl FocusedApp for Fake {
     fn target(&mut self) -> Target {
         let (app, process) = self.switched_to.unwrap_or(("Slack", "slack.exe"));
         Target {
@@ -61,6 +65,9 @@ impl Platform for Fake {
         self.selection_reads += 1;
         self.selected.clone().unwrap_or_else(|| "selected words".into())
     }
+}
+
+impl Paster for Fake {
     fn paste(&mut self, text: &str, keys: PasteKeys, restore_ms: u64) -> Result<()> {
         // The clipboard-restore delay differs by operating system; the tests
         // only care that the controller asked for the right one.
@@ -69,22 +76,34 @@ impl Platform for Fake {
         self.log.push(format!("paste:{text}|{keys:?}|{delay}"));
         self.paste_error.clone().map_or(Ok(()), Err)
     }
+    fn press_enter(&mut self) {
+        self.log.push("enter".into());
+    }
+}
+
+impl Clipboard for Fake {
     fn copy(&mut self, text: &str) -> Result<()> {
         self.log.push(format!("copy:{text}"));
         self.copy_error.clone().map_or(Ok(()), Err)
     }
-    fn press_enter(&mut self) {
-        self.log.push("enter".into());
-    }
+}
+
+impl Sounds for Fake {
     fn chime(&mut self, chime: Chime) {
         self.log.push(format!("chime:{chime:?}"));
     }
     fn mute(&mut self, on: bool) {
         self.log.push(format!("mute:{on}"));
     }
+}
+
+impl Overlay for Fake {
     fn show(&mut self, bar: Bar) {
         self.bars.push(bar);
     }
+}
+
+impl AudioFiles for Fake {
     fn save_audio(&mut self, name: &str, samples: &[f32]) -> Result<()> {
         if self.save_fails {
             return Err("disk full".into());
@@ -98,6 +117,9 @@ impl Platform for Fake {
     fn delete_audio(&mut self, name: &str) {
         self.log.push(format!("delete:{name}"));
     }
+}
+
+impl Time for Fake {
     fn clock(&self) -> Clock {
         Clock {
             now: 1_800_000_000 + self.now as i64 / 1000,

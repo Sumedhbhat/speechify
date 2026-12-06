@@ -1,8 +1,8 @@
 use crate::worker::{Shared, WorkerMessage};
-use speechify_application::app::Bar;
-use speechify_application::hotkey::Bind;
+use speechify_application::dictation::Event;
 use speechify_application::pointer::{self, Seen};
-use speechify_application::session::Event;
+use speechify_application::services::Bar;
+use speechify_application::shortcuts::Bind;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};

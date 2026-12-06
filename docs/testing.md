@@ -30,7 +30,7 @@ npx vitest                                 # watch mode
 
 ## Where tests live
 
-Tests never sit in source files. There are two layouts while the stack is being rewritten, and `core` and `application` have moved to the second:
+Tests never sit in source files. There are three layouts: behaviour tests (`core`, `application`), integration tests against public seams (`os`, `desktop`), and child-module tests (`perf`, `bench`):
 
 **Behaviour tests (`core`, `application`).** `packages/core/tests/behaviour/` and `packages/application/tests/behaviour/` are each one Cargo integration test target. `main.rs` declares one module per file, and the files mirror `src/`: the tests for `packages/core/src/format/numbers.rs` are in `packages/core/tests/behaviour/format/numbers.rs`. Integration tests compile the crate the way its users do, so they reach only what is public. That is the point: a test breaks when behaviour changes, not when a private function is renamed or a file is split. All of a crate's tests share one target because each file in `tests/` would otherwise be its own binary linking the whole crate.
 
@@ -41,11 +41,11 @@ They still need two things outside the public API:
 
 Test-only helpers shared by several test files are `pub(crate)` items in a test file (for example `Talker` in `packages/core/tests/behaviour/asr.rs`), or in `packages/core/src/testing.rs` when `application`'s tests need them too.
 
-**Child-module tests (`os`, `desktop`, `perf`, `bench`).** These are in the crate's `tests/unit/` folder, mirroring `src/`, and the source file ends with the only line that points at them:
+**Child-module tests (`perf`, `bench`).** These are in the crate's `tests/unit/` folder, mirroring `src/`, and the source file ends with the only line that points at them:
 
 ```rust
 #[cfg(test)]
-#[path = "../tests/unit/session.rs"]
+#[path = "../tests/unit/perf.rs"]
 mod tests;
 ```
 
@@ -58,7 +58,7 @@ Neither Cargo nor Clippy has a lint for this, so an [ast-grep](https://ast-grep.
 ## What is tested, and how
 
 - **`packages/core/`**: behaviour tests in `packages/core/tests/behaviour/`, one file per module. The formatter passes are tables of input and output pairs. The HTTP client, the model download and the Ollama calls run against a small local test server (`packages/core/src/testing.rs`). The SQLite store runs in memory.
-- **`packages/application/`**: `session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `app.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature. The interface's operations (`library.rs`, `history.rs`, `review.rs`, `models.rs`, `preview.rs`) run against a database in a scratch folder, and the language model server and download progress against `core`'s local test server and a fake fetch.
+- **`packages/application/`**: behaviour tests in `packages/application/tests/behaviour/`, one file per block. `dictation/session.rs` drives the state machine with explicit timestamps, so hold, tap, double-tap and the 20-minute limit are tested without sleeping. `dictation/controller.rs` runs whole dictations through a fake `Platform` and the fake engines that `core` exports behind its `fakes` feature. The interface's operations (`library.rs`, `history.rs`, `review.rs`, `models.rs`, `preview.rs`) run against a database in a scratch folder, and the language model server and download progress against `core`'s local test server and a fake fetch.
 - **`packages/ui/`**: Vitest with jsdom. `packages/ui/tests/fakes.ts` provides a fake `api` and fake events, so each page and the bar are tested as DOM without Tauri.
 - **`packages/os/` and `desktop/`**: tested against real devices on Linux, each test process with a private display, sound server and session bus, so nothing reaches the desktop it runs on. `packages/os/tests/support/mod.rs` starts `Xvfb`, a `pulseaudio` with two null sinks (the microphone is the monitor of one, `room`, so tests "speak" by playing into it with `pacat`; the speaker is the other, recorded with `parec`) and writes an ALSA configuration that points at them. An X11 test window plays the focused app: it records the keys it receives, reads the clipboard on Ctrl+V and copies on Ctrl+C. Keys are pressed with XTest, which `XQueryKeymap` sees like real presses. PipeWire's `wpctl` is a script on `PATH`; `pactl` is real. `desktop/tests/app.rs` launches the real app in-process, calls commands through Tauri's IPC with JSON exactly as the interface does, and clicks tray items over D-Bus as a desktop panel would (it registers a `StatusNotifierWatcher` and sends `com.canonical.dbusmenu` events). Speech runs through the test models padded to the catalog size of the models they stand in for, or through a local HTTP server that answers the speech, language model, model download and update feed requests. `desktop/tests/launches.rs` starts the built `speechify` binary, each in its own session, for what needs a separate process: `--version`, the device probe, a foreground start in a Wayland session, `--toggle`, and a log folder that cannot be created. Both need the test fixtures (`.build/test-env.sh`). The tests are Linux-only; on Windows and macOS these files compile to nothing.
 - **`tests/e2e/`**: the Speechify interface in Chromium with a seeded SQLite library per test. See [End-to-end tests](#end-to-end-tests).

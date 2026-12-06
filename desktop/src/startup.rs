@@ -1,7 +1,7 @@
 use crate::models::Models;
 use crate::platform::{self, Desktop};
 use crate::worker::Shared;
-use speechify_application::app::Controller;
+use speechify_application::dictation::Controller;
 use speechify_application::library::Library;
 use speechify_core::catalog::Device;
 use std::path::{Path, PathBuf};
