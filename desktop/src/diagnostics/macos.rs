@@ -1,7 +1,15 @@
 use super::LIMIT;
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager};
+
+pub fn crash_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .home_dir()
+        .ok()
+        .map(|home| home.join("Library/Logs/DiagnosticReports"))
+}
 
 fn summarize_crash(bytes: &[u8]) -> Option<serde_json::Value> {
     let split = bytes.iter().position(|byte| *byte == b'\n')?;

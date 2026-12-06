@@ -1,7 +1,8 @@
 use crate::dictation::session::{Effect, Event, Session};
 use crate::services::{Bar, Engines, Platform};
 use speechify_core::context::Target;
-use speechify_core::pipeline::{Draft, RewriteCircuit};
+use speechify_core::pipeline::Draft;
+use speechify_core::services::RewriteCircuit;
 use speechify_core::settings::Settings;
 use speechify_core::store::Store;
 

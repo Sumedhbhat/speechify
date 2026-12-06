@@ -1,5 +1,4 @@
 use super::{Dictation, Replacement};
-use crate::insights::{self, Insights};
 use crate::library::Library;
 use speechify_core::{teacher, Result};
 
@@ -32,10 +31,5 @@ impl Library {
             return Ok(None);
         }
         Ok(std::fs::read(self.audio_dir().join(audio)).ok())
-    }
-
-    pub fn insights(&self) -> Result<Insights> {
-        let dictations = self.store().all()?;
-        Ok(insights::compute(&dictations, self.now()))
     }
 }

@@ -3,11 +3,18 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 use tauri::Emitter;
 
-pub(super) fn handle() -> Option<bool> {
-    Some(true)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Review {
+    Due,
+    Forced,
 }
 
-pub(super) fn review(worker: &mut Worker, forced: bool) {
+pub(super) fn handle() -> Option<Review> {
+    Some(Review::Forced)
+}
+
+pub(super) fn review(worker: &mut Worker, review: Review) {
+    let forced = review == Review::Forced;
     let state = worker.state;
     state.teacher_running.store(true, Ordering::Relaxed);
     let result = if state.queued_inputs.load(Ordering::SeqCst) == 0 {

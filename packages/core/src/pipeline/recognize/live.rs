@@ -5,6 +5,7 @@ use super::transcript::Transcript;
 use crate::asr::{Heard, Hint, Recognizer};
 use crate::audio::Trimmed;
 use crate::pipeline::audio::isolate_speech;
+use crate::pipeline::record::StepRun;
 use crate::trace::{Detail, Stage, Timed};
 use crate::Result;
 use std::time::{Duration, Instant};
@@ -26,6 +27,7 @@ pub struct Live {
     pub(super) pending_recognition: Option<PendingRecognition>,
     pub(super) stream: Option<Stream>,
     pub(super) spans: Vec<Timed>,
+    pub(super) steps: Vec<StepRun>,
 }
 
 impl Live {
@@ -73,6 +75,10 @@ impl Live {
         std::mem::take(&mut self.spans)
     }
 
+    pub fn take_steps(&mut self) -> Vec<StepRun> {
+        std::mem::take(&mut self.steps)
+    }
+
     pub(super) fn mark(&mut self, stage: Stage, start: Instant, took: Duration, detail: Detail) {
         let chunk = self.spans.iter().filter(|span| span.stage == stage).count() as u32;
         self.spans.push(Timed {
@@ -88,7 +94,7 @@ impl Live {
 
     pub(super) fn isolate(&mut self, recognizer: &mut dyn Recognizer, audio: &[f32]) -> Result<Trimmed> {
         let started = Instant::now();
-        let trimmed = isolate_speech(recognizer, audio)?;
+        let trimmed = isolate_speech(recognizer, audio, &mut self.steps)?;
         let detail = Detail {
             audio_ms: Some((audio.len() / MS) as u32),
             ..Detail::default()

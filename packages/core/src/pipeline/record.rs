@@ -7,11 +7,33 @@ pub struct StepRun {
     pub step: &'static str,
     pub start: Instant,
     pub took: Duration,
+    pub changed: bool,
     pub before: String,
     pub after: String,
 }
 
 impl StepRun {
+    pub fn new(
+        stage: &'static str,
+        step: &'static str,
+        start: Instant,
+        took: Duration,
+        before: String,
+        after: String,
+    ) -> StepRun {
+        let changed = before != after;
+        let (before, after) = if changed { (before, after) } else { (String::new(), String::new()) };
+        StepRun {
+            stage,
+            step,
+            start,
+            took,
+            changed,
+            before,
+            after,
+        }
+    }
+
     pub fn at(&self, released: Instant) -> StepSpan {
         let at_ms = match self.start.checked_duration_since(released) {
             Some(after) => after.as_millis() as i64,
@@ -22,6 +44,7 @@ impl StepRun {
             step: self.step.to_string(),
             at_ms,
             us: self.took.as_micros().min(u32::MAX as u128) as u32,
+            changed: self.changed,
             before: self.before.clone(),
             after: self.after.clone(),
         }

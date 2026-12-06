@@ -110,8 +110,8 @@ fn run(mut worker: Worker, message_receiver: &Receiver<QueuedMessage>) {
                 worker.accept_after = Instant::now();
             }
         }
-        if let Some(forced) = review {
-            teacher::review(&mut worker, forced);
+        if let Some(review) = review {
+            teacher::review(&mut worker, review);
         }
     }
 }

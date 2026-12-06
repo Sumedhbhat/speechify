@@ -106,6 +106,8 @@ pub struct StepSpan {
     pub step: String,
     pub at_ms: i64,
     pub us: u32,
+    #[serde(default)]
+    pub changed: bool,
     pub before: String,
     pub after: String,
 }

@@ -1,8 +1,9 @@
 use super::run::Worker;
+use super::teacher::Review;
 use std::time::Instant;
 use tauri::Emitter;
 
-pub(super) fn handle(worker: &mut Worker) -> Option<bool> {
+pub(super) fn handle(worker: &mut Worker) -> Option<Review> {
     worker.reload = true;
     None
 }

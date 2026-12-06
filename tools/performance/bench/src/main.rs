@@ -344,7 +344,7 @@ fn formatting(cases_path: &Path, output: &Path, llm: bool, timeout_secs: u64) ->
         inner: &chat,
         answers: RefCell::new(vec![]),
     };
-    let mut circuit = pipeline::RewriteCircuit::default();
+    let mut circuit = speechify_core::services::RewriteCircuit::default();
     let began = Instant::now();
     for c in cases {
         if rows.iter().any(|v| v["id"] == c.id) {

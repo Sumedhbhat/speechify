@@ -8,7 +8,7 @@ pub trait TextStep {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
-    Piece,
+    Part,
     Whole,
 }
 

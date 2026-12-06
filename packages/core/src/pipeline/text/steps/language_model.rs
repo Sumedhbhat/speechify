@@ -9,7 +9,7 @@ use std::time::Instant;
 pub const STEP: TextStepFactory = TextStepFactory {
     name: "language_model",
     priority: 90,
-    scope: Scope::Piece,
+    scope: Scope::Part,
     build,
 };
 

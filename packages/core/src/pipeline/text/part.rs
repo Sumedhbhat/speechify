@@ -1,7 +1,6 @@
-use super::{Part, Scope, TextChain, TextContext, TextStepFactory};
+use super::{Composed, Part, Scope, TextChain, TextContext, TextStepFactory};
 use crate::context::{Category, Target};
 use crate::pipeline::record::StepRun;
-use crate::pipeline::Composed;
 use crate::services::Services;
 use crate::trace::Timed;
 
@@ -20,7 +19,7 @@ pub struct Where<'t> {
     pub before: &'t str,
     pub target: &'t Target,
     pub category: Category,
-    pub recording: bool,
+    pub record_steps: bool,
 }
 
 pub fn clean_part(raw: &str, at: &Where, factories: &[&'static TextStepFactory], services: &Services) -> Cleaned {
@@ -29,8 +28,8 @@ pub fn clean_part(raw: &str, at: &Where, factories: &[&'static TextStepFactory],
     let heard = raw.trim().to_string();
     context.hear(&heard);
     let mut steps = vec![];
-    let record = at.recording.then_some(&mut steps);
-    let text = chain.run(Scope::Piece, heard, &mut context, record);
+    let record = at.record_steps.then_some(&mut steps);
+    let text = chain.run(Scope::Part, heard, &mut context, record);
     let composed = Composed {
         text,
         rewritten: context.rewritten,

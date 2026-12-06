@@ -1,6 +1,6 @@
 use crate::format;
-use crate::pipeline::compose::{compose_part, services, Composed, Destination, Piece};
-use crate::pipeline::text::{Part, Scope, TextChain, TextContext, TextStepFactory};
+use crate::pipeline::compose::{compose_with, services, CleanedPart, Destination};
+use crate::pipeline::text::{Composed, Part, Scope, TextChain, TextContext, TextStepFactory, Where};
 use crate::services::RewriteCircuit;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -24,9 +24,9 @@ pub(crate) fn finish_blocks(
     blocks: Vec<(String, Composed)>,
     rest: &[String],
     to: &Destination,
-    circuit: (&mut RewriteCircuit, u64),
+    (circuit, now_ms): (&mut RewriteCircuit, u64),
     factories: &[&'static TextStepFactory],
-) -> Piece {
+) -> CleanedPart {
     let literal = to.category.literal();
     let before = join_blocks(
         blocks.iter().map(|(raw, block)| (raw.as_str(), block.text.as_str())),
@@ -34,14 +34,15 @@ pub(crate) fn finish_blocks(
     );
     let rest = rest.join(" ");
     let said = blocks.iter().map(|(raw, _)| raw.split_whitespace().count()).sum();
-    let last = compose_part(
-        &rest,
-        to,
-        circuit,
-        (Part::Block { said, last: true }, &before),
-        factories,
-        true,
-    );
+    let services = services(to, circuit.cooling(now_ms));
+    let at = Where {
+        part: Part::Block { said, last: true },
+        before: &before,
+        target: to.target,
+        category: to.category,
+        record_steps: true,
+    };
+    let last = compose_with(&rest, &at, to, &services, (circuit, now_ms), factories);
     let mut composed = last.composed.clone().unwrap_or_default();
     let all: Vec<(&str, &Composed)> = blocks
         .iter()
@@ -49,19 +50,19 @@ pub(crate) fn finish_blocks(
         .chain(last.composed.as_ref().map(|block| (rest.as_str(), block)))
         .collect();
     let joined = join_blocks(all.iter().map(|(raw, block)| (*raw, block.text.as_str())), literal);
-    let fired: Vec<(bool, i64)> = all.iter().flat_map(|(_, block)| block.fired.iter().copied()).collect();
-    let _ = to.store.record_origin_hits(&fired);
     let mut steps = last.steps;
     let mut context = TextContext::new(Part::Whole, "", to.target, to.category);
     context.hear(&joined);
-    let services = services(to, false);
     composed.text = TextChain::build(factories, &services).run(Scope::Whole, joined, &mut context, Some(&mut steps));
+    let mut fired: Vec<(bool, i64)> = all.iter().flat_map(|(_, block)| block.fired.iter().copied()).collect();
+    fired.extend(services.vocabulary.rules.origins_of(&context.fired));
+    let _ = to.store.record_origin_hits(&fired);
     composed.fired.clear();
     composed.rewritten = all.iter().any(|(_, block)| block.rewritten);
-    composed.fixes = all.iter().map(|(_, block)| block.fixes).sum();
+    composed.fixes = all.iter().map(|(_, block)| block.fixes).sum::<u32>() + context.edits.total();
     composed.fallback = all.iter().rev().find_map(|(_, block)| block.fallback.clone());
     let kept = !composed.text.is_empty() || composed.press_enter;
-    Piece {
+    CleanedPart {
         composed: kept.then_some(composed),
         asked: last.asked,
         steps,

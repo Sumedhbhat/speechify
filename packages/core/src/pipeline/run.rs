@@ -111,14 +111,14 @@ pub fn run_live(
         let (used, whole) = (draft.used, draft.whole);
         let rest = &heard.parts[used.min(heard.parts.len())..];
         let factories = dictation_steps();
-        let piece = if used == 0 || whole || heard.revised || format::reaches_back(&rest.join(" ")) {
-            compose_part(&raw, &to, (circuit, now_ms), (Part::Whole, ""), factories, true)
+        let part = if used == 0 || whole || heard.revised || format::reaches_back(&rest.join(" ")) {
+            compose_part(&raw, &to, (circuit, now_ms), Part::Whole, "", factories, true)
         } else {
             finish_blocks(blocks, rest, &to, (circuit, now_ms), factories)
         };
-        draft.note(piece.asked, piece.steps);
+        draft.note(part.asked, part.steps);
         draft.mark(Timed::since(Stage::Cleanup, cleaning));
-        let Some(composed) = piece.composed else {
+        let Some(composed) = part.composed else {
             return Ok(Outcome::Nothing);
         };
         record.text = composed.text;

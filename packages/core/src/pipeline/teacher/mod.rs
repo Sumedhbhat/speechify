@@ -1,9 +1,9 @@
 mod audio_steps;
-mod steps;
+mod text_steps;
 
 use super::audio::{self, AudioStepFactory};
-use super::compose::{compose_part, Composed, Destination};
-use super::text::{sorted, Part, TextStepFactory};
+use super::compose::{compose_part, Destination};
+use super::text::{sorted, Composed, Part, TextStepFactory};
 use crate::asr::Recognizer;
 use crate::audio::Trimmed;
 use crate::context::{Category, Target};
@@ -26,7 +26,7 @@ pub fn teacher_audio_steps() -> &'static [&'static AudioStepFactory] {
 }
 
 pub fn isolate_speech(detector: &mut dyn Recognizer, samples: &[f32]) -> Result<Trimmed> {
-    audio::run_audio(teacher_audio_steps(), samples, detector)
+    audio::run_audio(teacher_audio_steps(), samples, detector, None)
 }
 
 inventory::collect!(TeacherStep);
@@ -52,5 +52,5 @@ pub fn compose(
         rewriter,
     };
     let circuit = (&mut RewriteCircuit::default(), 0);
-    compose_part(raw, &to, circuit, (Part::Whole, ""), teacher_steps(), false).composed
+    compose_part(raw, &to, circuit, Part::Whole, "", teacher_steps(), false).composed
 }

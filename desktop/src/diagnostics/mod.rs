@@ -16,6 +16,8 @@ use self::macos as platform;
 #[cfg(not(target_os = "macos"))]
 use self::other as platform;
 
+pub use platform::crash_dir;
+
 const LIMIT: u64 = 1024 * 1024;
 static LOG: OnceLock<Mutex<Log>> = OnceLock::new();
 

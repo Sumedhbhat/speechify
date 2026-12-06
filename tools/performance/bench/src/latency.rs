@@ -15,7 +15,8 @@ use speechify_core::{
     llm::{Chat, Rewriter},
     native::{Detector, Engine, DETECTOR_FILE},
     pipeline::recognize::{Cuts, Live},
-    pipeline::{self, Destination, Draft, Outcome, Request, RewriteCircuit},
+    pipeline::{self, Destination, Draft, Outcome, Request},
+    services::RewriteCircuit,
     store::Store,
     Result,
 };

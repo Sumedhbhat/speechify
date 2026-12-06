@@ -37,7 +37,7 @@ Tests never sit in source files. There are three layouts: behaviour tests (`core
 They still need two things outside the public API:
 
 - **Fakes.** Each crate lists itself as a dev-dependency with its `fakes` feature on (`dev-features: { core: ["fakes"] }` in `packages/core/moon.yml`, `application: ["fakes"]` in `packages/application/moon.yml`), so `Fixed`, `Scripted`, `packages/core/src/testing.rs` and the test-only accessors are built for the tests.
-- **Internals some tests still reach.** A private item a test calls carries `#[cfg_attr(feature = "fakes", visibility::make(pub))]` ([`visibility`](https://crates.io/crates/visibility)): public in test builds, private in the app. A private field a test reads gets an accessor in a `#[cfg(feature = "fakes")] impl` block at the end of its file. `grep -rn 'visibility::make\|cfg(feature = "fakes")' packages/core/src packages/application/src` lists every such dependency; the rewrite should make that list shorter, never longer.
+- **Internals some tests still reach.** A private item a test calls carries `#[cfg_attr(feature = "fakes", visibility::make(pub))]` ([`visibility`](https://crates.io/crates/visibility)): public in test builds, private in the app. A private field a test reads gets an accessor in a `#[cfg(feature = "fakes")] impl` block at the end of its file. `grep -rn 'visibility::make\|cfg(feature = "fakes")' packages/core/src packages/application/src` lists every such dependency. There are about 77 today. Each one is debt: the test pull requests that harden the rewrite should cut the list down by testing through the public API instead, and no change should add to it.
 
 Test-only helpers shared by several test files are `pub(crate)` items in a test file (for example `Talker` in `packages/core/tests/behaviour/asr.rs`), or in `packages/core/src/testing.rs` when `application`'s tests need them too.
 
@@ -97,7 +97,7 @@ The Rust HTML line totals can differ from the gate. The HTML reports show LLVM's
 
 You need `cargo-llvm-cov` 0.9.1 (`cargo install cargo-llvm-cov --version 0.9.1 --locked`) and the `llvm-tools-preview` component, which `rust-toolchain.toml` already lists.
 
-A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `packages/core/tests/behaviour/pipeline.rs`.
+A habit the code follows: a line that can only run when a test is about to fail (a `panic!` in a test helper) is written on one line with `#[rustfmt::skip]` so it is not counted as unexecuted code. See `text()` in `packages/core/tests/behaviour/pipeline/mod.rs`.
 
 ## CI
 

@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock};
 pub const STEP: TextStepFactory = TextStepFactory {
     name: "press_enter",
     priority: 10,
-    scope: Scope::Piece,
+    scope: Scope::Part,
     build,
 };
 

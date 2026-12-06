@@ -1,11 +1,12 @@
 use super::run::Worker;
+use super::teacher::Review;
 use speechify_application::dictation::Event;
 use speechify_application::services::Bar;
 use speechify_application::shortcuts::Bind;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-pub(super) fn handle(worker: &mut Worker, event: Event, queued_at: Instant, occurred_at: Instant) -> Option<bool> {
+pub(super) fn handle(worker: &mut Worker, event: Event, queued_at: Instant, occurred_at: Instant) -> Option<Review> {
     worker.state.queued_inputs.fetch_sub(1, Ordering::SeqCst);
     if queued_at >= worker.accept_after || matches!(event, Event::Up(_)) {
         let was_idle = worker.controller.is_idle();

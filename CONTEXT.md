@@ -61,7 +61,7 @@ A step's place in its stage; lower runs first.
 _Avoid_: Order, rank
 
 **Scope**:
-Whether a text step runs on each block (piece scope) or once on the joined blocks (whole scope).
+Whether a text step runs on each block and on a dictation cleaned in one go (part scope), or once on the joined blocks (whole scope).
 
 **Factory**:
 What a step registers: how to build the step from the services.
@@ -83,7 +83,7 @@ The number of changes the steps made to a dictation, shown in insights.
 _Avoid_: Edits, corrections
 
 **Step record**:
-A step's start, duration, and text before and after, kept with the dictation.
+A step's start, duration, whether it changed its input, and, when it did, the text before and after (sample counts for an audio step), kept with the dictation.
 _Avoid_: Log, trace (which is the coarser timing of whole stages)
 
 **Teacher**:

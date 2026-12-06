@@ -7,7 +7,7 @@ use std::sync::Arc;
 pub const STEP: TextStepFactory = TextStepFactory {
     name: "numbers",
     priority: 70,
-    scope: Scope::Piece,
+    scope: Scope::Part,
     build,
 };
 

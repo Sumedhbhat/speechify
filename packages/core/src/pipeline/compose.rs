@@ -1,23 +1,12 @@
 use super::record::StepRun;
-use super::text::{clean_part, dictation_steps, Cleaned, Part, TextStepFactory, Where};
+use super::text::{clean_part, dictation_steps, Cleaned, Composed, Part, TextStepFactory, Where};
 use crate::context::{Category, Target};
 use crate::llm::Rewriter;
 use crate::services::{LanguageModel, RewriteCircuit, Services, Vocabulary};
-use crate::settings::Settings;
+use crate::settings::{Cleanup, Settings};
 use crate::store::Store;
 use crate::trace::Timed;
 use std::sync::Arc;
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Composed {
-    pub text: String,
-    pub rewritten: bool,
-    pub fixes: u32,
-    pub press_enter: bool,
-    pub rewrite_ms: u32,
-    pub fallback: Option<String>,
-    pub fired: Vec<(bool, i64)>,
-}
 
 pub struct Destination<'a> {
     pub target: &'a Target,
@@ -27,7 +16,14 @@ pub struct Destination<'a> {
     pub rewriter: Option<&'a dyn Rewriter>,
 }
 
-pub(crate) struct Piece {
+impl Destination<'_> {
+    pub(crate) fn asks_model(&self) -> bool {
+        let rewrite = &self.settings.rewrite;
+        rewrite.enabled && rewrite.level != Cleanup::None && self.rewriter.is_some()
+    }
+}
+
+pub(crate) struct CleanedPart {
     pub composed: Option<Composed>,
     pub asked: Option<Timed>,
     pub steps: Vec<StepRun>,
@@ -68,13 +64,13 @@ pub fn compose_guarded(
         store,
         rewriter,
     };
-    compose_part(raw, &to, circuit, (Part::Whole, ""), dictation_steps(), false).composed
+    compose_part(raw, &to, circuit, Part::Whole, "", dictation_steps(), false).composed
 }
 
 pub(crate) fn services<'a>(to: &Destination<'a>, cooling: bool) -> Services<'a> {
     Services {
         settings: Arc::new(to.settings.clone()),
-        vocabulary: Arc::new(Vocabulary::read(to.store, to.category, to.rewriter.is_some())),
+        vocabulary: Arc::new(Vocabulary::read(to.store, to.category, to.asks_model())),
         language_model: to.rewriter.map(|rewriter| LanguageModel::new(rewriter, cooling)),
     }
 }
@@ -83,26 +79,32 @@ pub(crate) fn compose_part(
     raw: &str,
     to: &Destination,
     (circuit, now_ms): (&mut RewriteCircuit, u64),
-    (part, before): (Part, &str),
+    part: Part,
+    before: &str,
     factories: &[&'static TextStepFactory],
-    recording: bool,
-) -> Piece {
+    record_steps: bool,
+) -> CleanedPart {
     let services = services(to, circuit.cooling(now_ms));
     let at = Where {
         part,
         before,
         target: to.target,
         category: to.category,
-        recording,
+        record_steps,
     };
-    let cleaned = clean_part(raw, &at, factories, &services);
-    conclude(
-        cleaned,
-        &services.vocabulary,
-        to,
-        (circuit, now_ms),
-        part == Part::Whole,
-    )
+    compose_with(raw, &at, to, &services, (circuit, now_ms), factories)
+}
+
+pub(crate) fn compose_with(
+    raw: &str,
+    at: &Where,
+    to: &Destination,
+    services: &Services,
+    circuit: (&mut RewriteCircuit, u64),
+    factories: &[&'static TextStepFactory],
+) -> CleanedPart {
+    let cleaned = clean_part(raw, at, factories, services);
+    conclude(cleaned, &services.vocabulary, to, circuit, at.part == Part::Whole)
 }
 
 pub(crate) fn conclude(
@@ -111,7 +113,7 @@ pub(crate) fn conclude(
     to: &Destination,
     (circuit, now_ms): (&mut RewriteCircuit, u64),
     whole: bool,
-) -> Piece {
+) -> CleanedPart {
     if let Some(success) = cleaned.answered {
         circuit.record(now_ms, success);
     }
@@ -121,7 +123,7 @@ pub(crate) fn conclude(
     } else if let Some(block) = composed.as_mut() {
         block.fired = vocabulary.rules.origins_of(&cleaned.fired);
     }
-    Piece {
+    CleanedPart {
         composed,
         asked: cleaned.asked,
         steps: cleaned.steps,

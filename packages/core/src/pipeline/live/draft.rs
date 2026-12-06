@@ -1,13 +1,12 @@
 use super::blocks::join_blocks;
 use crate::format;
 use crate::job::Job;
-use crate::pipeline::compose::{conclude, services, Composed, Destination, Piece};
+use crate::pipeline::compose::{conclude, services, CleanedPart, Destination};
 use crate::pipeline::recognize::Live;
 use crate::pipeline::record::{self, StepRun};
 use crate::pipeline::text::steps::press_enter::PRESS_ENTER;
-use crate::pipeline::text::{clean_part, dictation_steps, Cleaned, Part, Where};
+use crate::pipeline::text::{clean_part, dictation_steps, Cleaned, Composed, Part, Where};
 use crate::services::{RewriteCircuit, Services, SharedServices, Vocabulary};
-use crate::settings::Cleanup;
 use crate::trace::{self, Detail, Stage, StepSpan, Timed};
 use crate::Result;
 use std::sync::Arc;
@@ -57,7 +56,9 @@ impl Draft {
     }
 
     pub fn steps(&mut self, fallback: Instant) -> Vec<StepSpan> {
-        record::spans(&std::mem::take(&mut self.steps), self.released.unwrap_or(fallback))
+        let mut steps = std::mem::take(&mut self.steps);
+        steps.extend(self.live.take_steps());
+        record::spans(&steps, self.released.unwrap_or(fallback))
     }
 
     pub fn mark(&mut self, timed: Timed) {
@@ -78,9 +79,9 @@ impl Draft {
         self.steps.extend(steps);
     }
 
-    fn keep(&mut self, raw: String, piece: Piece) {
-        self.note(piece.asked, piece.steps);
-        self.blocks.extend(piece.composed.map(|block| (raw, block)));
+    fn keep(&mut self, raw: String, part: CleanedPart) {
+        self.note(part.asked, part.steps);
+        self.blocks.extend(part.composed.map(|block| (raw, block)));
     }
 
     fn written(&self, literal: bool) -> String {
@@ -101,7 +102,6 @@ impl Draft {
             landed = true;
         }
         let rewrite = &to.settings.rewrite;
-        let modelled = rewrite.enabled && rewrite.level != Cleanup::None && to.rewriter.is_some();
         let pending = self.live.pieces()[self.used..].join(" ");
         let words = pending.split_whitespace().count();
         let said = self.live.pieces()[..self.used].join(" ").split_whitespace().count();
@@ -110,7 +110,7 @@ impl Draft {
         if self.used > 0 && format::reaches_back(&pending) {
             self.whole = true;
         }
-        if !modelled
+        if !to.asks_model()
             || self.whole
             || circuit.cooling(now_ms)
             || words < BLOCK_WORDS
@@ -122,9 +122,9 @@ impl Draft {
         }
         let before = self.written(to.category.literal());
         let upto = self.live.pieces().len();
-        let services = services(to, circuit.cooling(now_ms));
+        let services = services(to, false);
         if let Some(owned) = services.shared() {
-            self.start(pending, (upto, said, before), to, owned);
+            self.start(pending, upto, said, before, to, owned);
             return landed;
         }
         let at = Where {
@@ -132,19 +132,21 @@ impl Draft {
             before: &before,
             target: to.target,
             category: to.category,
-            recording: true,
+            record_steps: true,
         };
         let cleaned = clean_part(&pending, &at, dictation_steps(), &services);
-        let piece = conclude(cleaned, &services.vocabulary, to, (circuit, now_ms), false);
+        let part = conclude(cleaned, &services.vocabulary, to, (circuit, now_ms), false);
         self.used = upto;
-        self.keep(pending, piece);
+        self.keep(pending, part);
         true
     }
 
     fn start(
         &mut self,
         raw: String,
-        (upto, said, before): (usize, usize, String),
+        upto: usize,
+        said: usize,
+        before: String,
         to: &Destination,
         owned: SharedServices,
     ) {
@@ -157,7 +159,7 @@ impl Draft {
                 before: &written,
                 target: &target,
                 category,
-                recording: true,
+                record_steps: true,
             };
             Ok(clean_part(&text, &at, dictation_steps(), &owned.reach()))
         });
@@ -186,9 +188,9 @@ impl Draft {
 
     fn land(&mut self, block: Waiting, answer: Result<Cleaned>, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
         let cleaned = answer.unwrap_or_else(|lost| without_model(&block, to, lost));
-        let piece = conclude(cleaned, &block.vocabulary, to, circuit, false);
+        let part = conclude(cleaned, &block.vocabulary, to, circuit, false);
         self.used = block.upto;
-        self.keep(block.raw, piece);
+        self.keep(block.raw, part);
     }
 }
 
@@ -206,7 +208,7 @@ fn without_model(cleaning: &Waiting, to: &Destination, lost: String) -> Cleaned 
         before: &cleaning.before,
         target: to.target,
         category: to.category,
-        recording: true,
+        record_steps: true,
     };
     let mut cleaned = clean_part(&cleaning.raw, &at, dictation_steps(), &services);
     if let Some(composed) = cleaned.composed.as_mut() {

@@ -32,33 +32,19 @@ impl<'a> TextChain<'a> {
         scope: Scope,
         text: String,
         context: &mut TextContext,
-        record: Option<&mut Vec<StepRun>>,
+        mut record: Option<&mut Vec<StepRun>>,
     ) -> String {
         let steps = self.steps.iter().filter(|built| built.scope == scope);
-        let Some(record) = record else {
-            return steps.fold(text, |text, built| {
-                if context.spoken.is_empty() || context.discarded {
-                    return text;
-                }
-                built.step.apply(text, context)
-            });
-        };
         steps.fold(text, |text, built| {
             if context.spoken.is_empty() || context.discarded {
                 return text;
             }
-            let before = text.clone();
-            let start = Instant::now();
+            let before = record.is_some().then(|| (text.clone(), Instant::now()));
             let after = built.step.apply(text, context);
-            let took = start.elapsed();
-            record.push(StepRun {
-                stage: "text",
-                step: built.name,
-                start,
-                took,
-                before,
-                after: after.clone(),
-            });
+            if let (Some(record), Some((before, start))) = (record.as_deref_mut(), before) {
+                let took = start.elapsed();
+                record.push(StepRun::new("text", built.name, start, took, before, after.clone()));
+            }
             after
         })
     }

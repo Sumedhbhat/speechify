@@ -466,3 +466,29 @@ fn failed_bulk_delete_rolls_back_and_preserves_audio_references() {
     assert_eq!(store.delete_dictations(None).unwrap(), vec!["a.wav", "b.wav"]);
     assert!(store.all().unwrap().is_empty());
 }
+
+#[test]
+fn step_records_load_only_for_one_dictation() {
+    let store = Store::memory();
+    let step = speechify_core::trace::StepSpan {
+        stage: "text".into(),
+        step: "fillers".into(),
+        at_ms: 3,
+        us: 40,
+        changed: true,
+        before: "um hello".into(),
+        after: "hello".into(),
+    };
+    let id = store
+        .add_dictation(&Dictation {
+            steps: vec![step.clone()],
+            ..dictation("hello", "Slack", 100)
+        })
+        .unwrap();
+    assert!(store.history("", 10, 0).unwrap()[0].steps.is_empty());
+    assert!(store.dictation(id).unwrap().steps.is_empty());
+    assert_eq!(store.steps(id).unwrap(), vec![step]);
+    assert!(store.steps(id + 1).is_err());
+    let json = serde_json::to_value(store.dictation(id).unwrap()).unwrap();
+    assert!(json.get("steps").is_none());
+}

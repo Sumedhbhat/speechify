@@ -1,6 +1,6 @@
 # Pipeline steps register themselves and run by priority
 
-Each pipeline step lives in its own file and registers a factory with `inventory::submit!`. The stage collects every registered factory and runs the steps sorted by their `priority`, so adding a step means adding one file, and no central list names the steps. The stage folders (`pipeline/text/steps/`, and later the audio and recognition stages) are where to look for everything that runs. The nightly review registers the same step blocks into its own list, so its pipeline can change without touching dictation's.
+Each pipeline step lives in its own file and registers a factory with `inventory::submit!`. The stage collects every registered factory and runs the steps sorted by their `priority`, so adding a step means adding one file and its `mod` line in the stage's `steps/mod.rs`, and no central list names the steps. The stage folders (`pipeline/audio/steps/` and `pipeline/text/steps/`) are where to look for everything that runs; the recognition stage has one recogniser and no steps. The nightly review registers the same step blocks into its own lists (`pipeline/teacher/text_steps.rs` and `audio_steps.rs`), so its pipeline can change without touching dictation's; a new step is added there too only if the review should run it.
 
 ## Considered options
 

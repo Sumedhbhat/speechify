@@ -7,6 +7,7 @@ use speechify_core::context::{Category, Target};
 use speechify_core::llm::Scripted;
 use speechify_core::pipeline::recognize::Live;
 use speechify_core::pipeline::*;
+use speechify_core::services::RewriteCircuit;
 use speechify_core::settings::{Cleanup, Settings, Style};
 use speechify_core::store::{Clock, Dictation, Store};
 use speechify_core::trace::{ModelTime, Stage};
@@ -130,6 +131,16 @@ fn a_long_dictation_is_cleaned_up_in_blocks_while_it_is_spoken() {
         (1, 1, 0)
     );
     assert!(!of(Stage::Detect).is_empty());
+    let audio_steps: Vec<_> = record.steps.iter().filter(|step| step.stage == "audio").collect();
+    assert_eq!(audio_steps.len(), 2);
+    assert!(audio_steps.iter().all(|step| step.step == "speech"));
+    assert!(audio_steps[0].changed && audio_steps[0].before.ends_with(" samples"));
+    assert!(record
+        .steps
+        .iter()
+        .any(|step| step.stage == "text" && step.changed && step.before.starts_with("um so")));
+    let unchanged = record.steps.iter().find(|step| !step.changed).unwrap();
+    assert_eq!((unchanged.before.as_str(), unchanged.after.as_str()), ("", ""));
     let seen = llm.seen.borrow();
     assert!(seen[1].1.contains("EARLIER (already typed") && seen[1].1.contains("build stays green."));
     assert!(seen[1].1.contains("RAW:\n<<<\nand that is all for this week\n>>>"));

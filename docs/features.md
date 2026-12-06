@@ -1,6 +1,6 @@
 # Features
 
-This page describes what Speechify does to your words between the microphone and the text field. The examples are taken from the unit tests in `packages/core/src/format/*.rs` and `packages/core/src/pipeline.rs`, so they show real behaviour. Inputs are what the speech model heard, written as it writes them.
+This page describes what Speechify does to your words between the microphone and the text field. The examples are taken from the behaviour tests in `packages/core/tests/behaviour/` (`format/` and `pipeline/`), so they show real behaviour. Inputs are what the speech model heard, written as it writes them.
 
 ## The two cleanup layers
 

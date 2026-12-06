@@ -66,11 +66,11 @@ pub struct Dictation {
     pub flagged: bool,
     pub heard: Vec<crate::asr::Heard>,
     pub trace: Vec<crate::trace::Span>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<crate::trace::StepSpan>,
 }
 
-const DICTATION_COLUMNS: &str = "id, created_at, offset_min, app, process, title, category, command, duration_ms, speech_ms, raw, text, words, rewritten, speech_model, rewrite_model, asr_ms, rewrite_ms, total_ms, outcome, fixes, audio, edited, teacher_raw, teacher_text, teacher_wer, reviewed_at, flagged, heard, trace, steps";
+const DICTATION_COLUMNS: &str = "id, created_at, offset_min, app, process, title, category, command, duration_ms, speech_ms, raw, text, words, rewritten, speech_model, rewrite_model, asr_ms, rewrite_ms, total_ms, outcome, fixes, audio, edited, teacher_raw, teacher_text, teacher_wer, reviewed_at, flagged, heard, trace";
 
 fn read_dictation(row: &Row) -> rusqlite::Result<Dictation> {
     Ok(Dictation {
@@ -104,7 +104,7 @@ fn read_dictation(row: &Row) -> rusqlite::Result<Dictation> {
         flagged: row.get(27)?,
         heard: serde_json::from_str(&row.get::<_, String>(28)?).unwrap_or_default(),
         trace: serde_json::from_str(&row.get::<_, String>(29)?).unwrap_or_default(),
-        steps: serde_json::from_str(&row.get::<_, String>(30)?).unwrap_or_default(),
+        steps: vec![],
     })
 }
 
@@ -148,6 +148,16 @@ impl Store {
         self.select("WHERE id = ?1", params![id])?
             .pop()
             .ok_or_else(|| "That dictation no longer exists".to_string())
+    }
+
+    pub fn steps(&self, id: i64) -> Result<Vec<crate::trace::StepSpan>> {
+        let steps: String = self
+            .conn
+            .query_row("SELECT steps FROM dictations WHERE id = ?1", params![id], |row| {
+                row.get(0)
+            })
+            .map_err(err)?;
+        Ok(serde_json::from_str(&steps).unwrap_or_default())
     }
 
     pub fn last(&self) -> Option<Dictation> {

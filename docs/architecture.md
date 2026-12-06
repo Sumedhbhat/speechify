@@ -143,11 +143,11 @@ This is why the coverage gate can demand every line of `core` and `application`.
 | `pipeline` | One dictation from audio to text. `run_live` is the entry point; `compose` turns words into typed text through the text stage |
 | `pipeline/text` | The text stage: the `TextStep` trait, `TextContext`, the chain that folds the steps in priority order, and `steps/`, one file per step, each registering itself |
 | `pipeline/live` | `Draft`: cleans up long dictations in blocks while they are spoken, and joins the blocks at the end |
-| `pipeline/teacher` | The nightly review's own text stage: the same step blocks, registered in a separate list so the two can grow apart |
-| `pipeline/record` | `StepRun`: each step's start, duration, and text before and after, saved with the dictation as `steps` |
+| `pipeline/teacher` | The nightly review's own pipeline: the same step blocks, registered in lists of its own so the two can grow apart. `text_steps.rs` registers its text steps and `audio_steps.rs` its audio steps; `isolate_speech` runs those audio steps on a recording and `compose` the text steps on its words |
+| `pipeline/record` | `StepRun`: a step record, saved with the dictation as `steps` (see below) |
 | `services` | What steps are built from: `Settings`, the `Vocabulary` snapshot (dictionary, snippets, terms, examples), the `LanguageModel`, and the `RewriteCircuit` |
 | `pipeline/audio` | The audio stage: the `AudioStep` trait and `steps/`, one file per step, each registering itself. Its one step, `speech`, raises quiet audio, runs the voice detector and cuts to where someone spoke |
-| `pipeline/recognize` | The recognition stage: `Live` recognises a recording piece by piece, at pauses, while it is still being made (`pieces.rs`), or feeds a streaming model as it comes (`stream.rs`), and runs every piece it recognises in one go through the audio stage first; a streaming model is fed the audio as it comes, untrimmed |
+| `pipeline/recognize` | The recognition stage, one recogniser and no steps: `Live` recognises a recording piece by piece, at pauses, while it is still being made, running each piece through the audio stage first (`pieces.rs`), or feeds a streaming model the untrimmed audio as it comes (`stream.rs`) |
 | `format/*` | The deterministic formatter, one file per pass |
 | `llm/` | `rewriter.rs` (the `Rewriter` trait), `chat.rs` (the Ollama/OpenAI-compatible client), `prompts.rs`, `vetting.rs` (checking answers), `fakes.rs` |
 | `asr/` | `recognizer.rs` (the `Recognizer` trait), `shared.rs`, `isolate.rs` (the speech step's rule), `prompt.rs`, `phantom.rs` (phantom-phrase guard), `remote.rs` (server client), `fakes.rs` |
@@ -159,6 +159,9 @@ This is why the coverage gate can demand every line of `core` and `application`.
 | `context` | Sorting apps into categories, paste keys, clipboard restore delay |
 | `settings` | Every setting and its default |
 | `audio`, `http` | Sample conversion, trimming, WAV, chimes; a small blocking HTTP client |
+| `trace` | Stage timings (`Stage`, `Timed`, `Span`) saved with a dictation as `trace`, and `StepSpan`, a saved step record |
+| `job` | `Job`: work on a thread of its own that can be polled, waited for, or dropped to cancel it |
+| `testing` | Helpers for tests in this crate and `application` (a sample dictation, temporary folders, a scripted HTTP server, test audio); built only with the `fakes` feature |
 
 `desktop`:
 
@@ -183,7 +186,7 @@ Three threads matter, all started in `desktop/src/worker/`.
 
 Model downloads and Ollama pulls run on their own short-lived threads and report progress as events. The mute call and the clipboard restore also run off-thread.
 
-`Shared.wanted` is set whenever an input event arrives. The teacher polls it between dictations, so a review yields as soon as you want to dictate.
+`Shared::send` counts each input event it queues in `queued_inputs`, and the worker counts it off when it takes the event. A review starts only when no input is queued, and between dictations it checks that none has arrived since and that `quitting` is not set, so a review yields as soon as you want to dictate or quit. The message handlers return whether to run a review afterwards: `Review::Forced` for the "run the teacher" message, `Review::Due` from the once-a-minute idle check, which also applies the retention setting.
 
 The app starts a second instance only to talk to the first one: `speechify --toggle` sends the bar-click event and `--cancel` sends cancel (`tauri-plugin-single-instance`). Launch at login passes `--background`, which keeps the main window hidden and leaves the app in the tray.
 
@@ -226,7 +229,7 @@ priority  step            what it does                                   skipped
 
 The model gets the spoken words (after `press_enter` and `restart`), not the rule-based text, so when it succeeds the rule steps' output is replaced and only the steps after it run on its answer. When it is off, fails or answers off the rails, the rule-based text goes on and the reason is kept as the fallback. The brief carries the style, category, locale, the focused app and title, the vocabulary and up to three worked examples.
 
-A step with `Scope::Piece` runs on each block and on a dictation cleaned in one go; a step with `Scope::Whole` runs once on the joined blocks. The chain stops when the spoken words are empty or the model's vetted answer was empty. Each step adds to `TextContext::edits` (the "fixes made" figure) and the replacements it fired (counted as dictionary and snippet use). The chain records each step's start, duration and text before and after; the dictation saves them as `steps`, beside the stage timings in `trace`.
+A step with `Scope::Part` runs on each block and on a dictation cleaned in one go; a step with `Scope::Whole` runs once on the joined blocks. The chain stops when the spoken words are empty or the model's vetted answer was empty. Each step adds to `TextContext::edits` (the "fixes made" figure) and the replacements it fired (counted as dictionary and snippet use). The chain records each step's start, duration and text before and after, and whether the step changed the text (`changed`); a step that changed nothing keeps its timing but stores empty text. The audio chain records its steps the same way, with stage `audio` and the sample counts before and after in place of text: `Live` collects them each time it runs a piece through the audio stage, and `Draft::steps` merges them with the text stage's. The dictation saves them as `steps`, beside the stage timings in `trace`. Lists of dictations (history, insights, the review) do not load them; `Store::steps` loads one dictation's.
 
 ## Data model
 
@@ -235,7 +238,7 @@ One SQLite file, `speechify.db`, in the app data folder. The schema is the `SCHE
 | Table | Holds |
 | --- | --- |
 | `kv` | Settings (JSON), category rules, `teacher_last_run`, `teacher_last_report` |
-| `dictations` | One row per dictation: time and UTC offset; app, process, title, category; Command Mode flag; `duration_ms`, `speech_ms`; `raw` and `text`; `words`; `rewritten`; speech and rewrite model names; `asr_ms`, `rewrite_ms`, `total_ms`; `outcome` (pasted, copied, cancelled, failed); `fixes`; the audio file name; `edited`; the teacher's `teacher_raw`, `teacher_text`, `teacher_wer`, `reviewed_at`; `flagged` |
+| `dictations` | One row per dictation: time and UTC offset; app, process, title, category; Command Mode flag; `duration_ms`, `speech_ms`; `raw` and `text`; `words`; `rewritten`; speech and rewrite model names; `asr_ms`, `rewrite_ms`, `total_ms`; `outcome` (pasted, copied, cancelled, failed); `fixes`; the audio file name; `edited`; the teacher's `teacher_raw`, `teacher_text`, `teacher_wer`, `reviewed_at`; `flagged`; `heard` (JSON: each recognised word with its probability); `trace` (JSON: the stage timings); `steps` (JSON: the step records, read only by `Store::steps`) |
 | `dictionary` | `heard`, `term`, `source` (manual, edit, teacher), `hits`; unique on the pair. An empty `heard` is a plain word |
 | `forgotten` | Corrections the user deleted, so they are not suggested again |
 | `snippets` | `trigger` (unique), `expansion`, `hits` |
@@ -336,7 +339,7 @@ The bar is its own window (`packages/ui/bar.html`), transparent, always on top, 
 
 1. The rule's logic goes in `packages/core/src/format/`, in the pass that owns the behaviour or a new file declared in `format/mod.rs`. A pass takes text and `&mut Edits` and returns text. Increment the matching counter in `Edits` for each change, and add a field there if it is a new kind of change. `Edits::total` is the "fixes made" figure.
 2. A step runs it: copy a file in `packages/core/src/pipeline/text/steps/` (for example `fillers.rs`), declare it in `steps/mod.rs`, and fill in its `STEP`: a name, a priority and a scope. The file ends with `inventory::submit! { DictationStep(STEP) }`. The priority places it in the chain (see the table above): before 90 means it only shapes the rule-based text, after 90 means it also applies to the language model's answer. The step decides for itself when to do nothing, by reading its settings and the `TextContext`.
-3. If the nightly review should use it too, add `TeacherStep(<step>::STEP)` to `packages/core/src/pipeline/teacher/steps.rs`. The teacher runs piece-scope steps only, since it never cleans up in blocks.
+3. If the nightly review should use it too, add `TeacherStep(<step>::STEP)` to `packages/core/src/pipeline/teacher/text_steps.rs`. The teacher runs part-scope steps only, since it never cleans up in blocks.
 4. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/behaviour/format/` (a new pass gets a new test file there and a `mod` line in `packages/core/tests/behaviour/format/mod.rs`; see [Where tests live](testing.md#where-tests-live)). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
 5. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm/prompts.rs`. The rule still matters, because it is the fallback.
 6. Run `cargo test -p speechify-core` and `npx moon run core:coverage` with the [test fixtures loaded](testing.md#commands). The change also runs the performance gate on the pull request, so check the scenarios in its comment.

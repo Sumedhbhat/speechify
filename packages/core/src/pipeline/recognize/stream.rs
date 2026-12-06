@@ -140,9 +140,10 @@ impl Live {
         };
         let Ok(ended) = ended else {
             let handed = !self.pieces.is_empty();
-            let spans = self.take_spans();
+            let (spans, steps) = (self.take_spans(), self.take_steps());
             *self = Live::with_previous_recognition_time(self.last_recognition_ms);
             self.spans = spans;
+            self.steps = steps;
             let trimmed = self.isolate(recognizer, recording)?;
             self.recognize_trimmed_audio(trimmed, recognizer, hint)?;
             return Ok(self.detected_speech.then(|| Transcript {
