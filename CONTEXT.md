@@ -72,7 +72,7 @@ Something steps are built from and depend on, such as settings, the vocabulary o
 _Avoid_: Dependency, engine
 
 **Vocabulary**:
-The dictionary corrections, snippets, terms and worked examples, as read at the start of a dictation.
+The dictionary corrections, snippets, terms and worked examples, as read when a part of a dictation is cleaned up.
 _Avoid_: Dictionary (which is only the corrections and terms)
 
 **Fallback**:

@@ -17,7 +17,7 @@ On Windows run the script under Git Bash and pass `python`: `bash scripts/fetch-
 
 `fetch-test-fixtures.sh` runs `fetch-native.py`, then downloads two models pinned by revision and SHA-256 and cached in `.build/models`: Whisper tiny.en (Q8_0, 46 MB) and Parakeet TDT/CTC 110M (Q4_K_M, 90 MB, the only small model that reports per-word confidence). It writes `.build/test-env.sh`, which sets `SPEECHIFY_NATIVE_DIR`, `SPEECHIFY_TEST_MODEL` and `SPEECHIFY_TEST_TOKEN_MODEL`. Rerunning it is cheap: files that match their checksums are not downloaded again.
 
-The speech-engine tests in `packages/core/tests/behaviour/native.rs` (for `packages/core/src/native.rs`) run against the real runtime and those models, using `packages/core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `core:coverage` set it, so a missing runtime cannot pass quietly.
+The speech-engine tests in `packages/core/tests/behaviour/native.rs` (for `packages/core/src/native/`) run against the real runtime and those models, using `packages/core/tests/fixtures/jfk.wav`. Without the variables they skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` is set, in which case they fail. CI and `core:coverage` set it, so a missing runtime cannot pass quietly.
 
 Useful narrower runs:
 

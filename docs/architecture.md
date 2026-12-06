@@ -99,7 +99,7 @@ To see what a change would run, and why (each task lists the files that reached 
 ```
 npx moon query affected --downstream deep                  # uncommitted changes
 npx moon query affected origin/main:HEAD --downstream deep        # the branch since main
-echo '{"files":["packages/core/src/llm.rs"]}' | npx moon query affected --downstream deep
+echo '{"files":["packages/core/src/llm/prompts.rs"]}' | npx moon query affected --downstream deep
 npx moon query projects                                    # projects and their edges
 ```
 
@@ -147,7 +147,7 @@ This is why the coverage gate can demand every line of `core` and `application`.
 | `pipeline/record` | `StepRun`: each step's start, duration, and text before and after, saved with the dictation as `steps` |
 | `services` | What steps are built from: `Settings`, the `Vocabulary` snapshot (dictionary, snippets, terms, examples), the `LanguageModel`, and the `RewriteCircuit` |
 | `pipeline/audio` | The audio stage: the `AudioStep` trait and `steps/`, one file per step, each registering itself. Its one step, `speech`, raises quiet audio, runs the voice detector and cuts to where someone spoke |
-| `pipeline/recognize` | The recognition stage: `Live` recognises a recording piece by piece, at pauses, while it is still being made (`pieces.rs`), or feeds a streaming model as it comes (`stream.rs`), and runs every piece through the audio stage first |
+| `pipeline/recognize` | The recognition stage: `Live` recognises a recording piece by piece, at pauses, while it is still being made (`pieces.rs`), or feeds a streaming model as it comes (`stream.rs`), and runs every piece it recognises in one go through the audio stage first; a streaming model is fed the audio as it comes, untrimmed |
 | `format/*` | The deterministic formatter, one file per pass |
 | `llm/` | `rewriter.rs` (the `Rewriter` trait), `chat.rs` (the Ollama/OpenAI-compatible client), `prompts.rs`, `vetting.rs` (checking answers), `fakes.rs` |
 | `asr/` | `recognizer.rs` (the `Recognizer` trait), `shared.rs`, `isolate.rs` (the speech step's rule), `prompt.rs`, `phantom.rs` (phantom-phrase guard), `remote.rs` (server client), `fakes.rs` |
@@ -230,7 +230,7 @@ A step with `Scope::Piece` runs on each block and on a dictation cleaned in one 
 
 ## Data model
 
-One SQLite file, `speechify.db`, in the app data folder. The schema is the `SCHEMA` constant in `packages/core/src/store.rs`, created with `IF NOT EXISTS`. Settings use partial JSON with defaults for every field, so older files keep loading.
+One SQLite file, `speechify.db`, in the app data folder. The schema is the `SCHEMA` constant in `packages/core/src/store/schema.rs`, created with `IF NOT EXISTS`. Settings use partial JSON with defaults for every field, so older files keep loading.
 
 | Table | Holds |
 | --- | --- |
@@ -288,7 +288,7 @@ Streaming took 2.6 to 3.5 s of CPU per second of audio, so on this CPU it cannot
 
 ## Speech recognition
 
-`packages/core/src/native.rs` loads the transcribe.cpp runtime with `libloading`, from the directory `desktop/resources/native` (bundled into the installer), or `SPEECHIFY_NATIVE_DIR` when set. It declares the C structs the runtime uses, with spare space at the end of each, and checks the ABI at load time. That way one binary uses the CPU, Vulkan or Metal backend depending on the machine, and the app needs no C++ toolchain. `scripts/fetch-native.py` downloads the pinned wheel (version 0.4.1) for the platform and verifies its SHA-256 before unpacking.
+`packages/core/src/native/` loads the transcribe.cpp runtime (`runtime.rs`) with `libloading`, from the directory `desktop/resources/native` (bundled into the installer), or `SPEECHIFY_NATIVE_DIR` when set. It declares the C structs the runtime uses, with spare space at the end of each, and checks the ABI at load time. That way one binary uses the CPU, Vulkan or Metal backend depending on the machine, and the app needs no C++ toolchain. `scripts/fetch-native.py` downloads the pinned wheel (version 0.4.1) for the platform and verifies its SHA-256 before unpacking.
 
 The device setting is "auto", "cpu", "vulkan", "metal" or "cuda". With "auto" the runtime picks its preferred device. If that turns out to be a virtual-machine Metal device ("paravirtual"), which produces garbage, the model is reloaded on the CPU. The runtime registers its backends once per process, so switching from CPU to a graphics device needs a restart of the app; the error says so.
 
@@ -330,14 +330,14 @@ The bar is its own window (`packages/ui/bar.html`), transparent, always on top, 
 1. Find the GGUF file in the handy-computer Hugging Face collection (`<id>-gguf`, file `<id>-Q8_0.gguf`) and pick a commit hash. Never point at `main`.
 2. Add a `Pin` to `PINS` in `packages/core/src/catalog.rs` with the id, display name, revision, SHA-256, exact byte size, `wants_gpu`, and a one-line note.
 3. Run `cargo test -p speechify-core catalog`. `catalog_is_consistent` checks the checksum length, that the URL is pinned, the size, and that the default model ids in `Settings` exist.
-4. The Models page lists whatever `catalog::models()` returns, so no UI change is needed. If the new model needs a newer runtime, update the version and wheel hashes in `scripts/fetch-native.py` and the struct mirrors in `native.rs`.
+4. The Models page lists whatever `catalog::models()` returns, so no UI change is needed. If the new model needs a newer runtime, update the version and wheel hashes in `scripts/fetch-native.py` and the struct mirrors in `native/ffi.rs`.
 
 ## Adding a formatter rule
 
 1. The rule's logic goes in `packages/core/src/format/`, in the pass that owns the behaviour or a new file declared in `format/mod.rs`. A pass takes text and `&mut Edits` and returns text. Increment the matching counter in `Edits` for each change, and add a field there if it is a new kind of change. `Edits::total` is the "fixes made" figure.
-2. A step runs it: copy a file in `packages/core/src/pipeline/text/steps/` (for example `fillers.rs`), declare it in `steps/mod.rs`, and give it a `NAME`, a `PRIORITY` and a `Scope`. The priority places it in the chain (see the table above): before 90 means it only shapes the rule-based text, after 90 means it also applies to the language model's answer. The step decides for itself when to do nothing, by reading its settings and the `TextContext`.
-3. If the nightly review should use it too, register the same `build` in `packages/core/src/pipeline/teacher/steps.rs`.
+2. A step runs it: copy a file in `packages/core/src/pipeline/text/steps/` (for example `fillers.rs`), declare it in `steps/mod.rs`, and fill in its `STEP`: a name, a priority and a scope. The file ends with `inventory::submit! { DictationStep(STEP) }`. The priority places it in the chain (see the table above): before 90 means it only shapes the rule-based text, after 90 means it also applies to the language model's answer. The step decides for itself when to do nothing, by reading its settings and the `TextContext`.
+3. If the nightly review should use it too, add `TeacherStep(<step>::STEP)` to `packages/core/src/pipeline/teacher/steps.rs`. The teacher runs piece-scope steps only, since it never cleans up in blocks.
 4. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/behaviour/format/` (a new pass gets a new test file there and a `mod` line in `packages/core/tests/behaviour/format/mod.rs`; see [Where tests live](testing.md#where-tests-live)). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
-5. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm.rs`. The rule still matters, because it is the fallback.
+5. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm/prompts.rs`. The rule still matters, because it is the fallback.
 6. Run `cargo test -p speechify-core` and `npx moon run core:coverage` with the [test fixtures loaded](testing.md#commands). The change also runs the performance gate on the pull request, so check the scenarios in its comment.
 7. Add an example to [features.md](features.md), copied from the test.
