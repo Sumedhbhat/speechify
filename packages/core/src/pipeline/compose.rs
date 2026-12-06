@@ -1,4 +1,5 @@
 use super::record::StepRun;
+use super::text::steps::press_enter::PRESS_ENTER;
 use super::text::{clean_part, dictation_steps, Cleaned, Composed, Part, TextStepFactory, Where};
 use crate::context::{Category, Target};
 use crate::llm::Rewriter;
@@ -67,8 +68,18 @@ pub fn compose_guarded(
     compose_part(raw, &to, circuit, Part::Dictation, "", dictation_steps(), false).composed
 }
 
-pub(crate) fn services<'a>(to: &Destination<'a>, cooling: bool, words: usize) -> Services<'a> {
-    let for_model = to.asks_model() && !cooling && words >= to.settings.rewrite.min_words;
+pub(crate) fn spoken_words(raw: &str, to: &Destination, last: bool) -> usize {
+    let heard = raw.trim();
+    if last && to.settings.press_enter {
+        PRESS_ENTER.replace(heard, "").split_whitespace().count()
+    } else {
+        heard.split_whitespace().count()
+    }
+}
+
+pub(crate) fn services<'a>(to: &Destination<'a>, cooling: bool, words: usize, said: usize) -> Services<'a> {
+    let long_enough = words > 0 && words + said >= to.settings.rewrite.min_words;
+    let for_model = to.asks_model() && !cooling && long_enough;
     Services {
         settings: Arc::new(to.settings.clone()),
         vocabulary: Arc::new(Vocabulary::read(to.store, to.category, for_model)),
@@ -85,12 +96,12 @@ pub(crate) fn compose_part(
     factories: &[&'static TextStepFactory],
     record_steps: bool,
 ) -> CleanedPart {
-    let said = match part {
-        Part::Block { said, .. } => said,
-        Part::Dictation => 0,
+    let (said, last) = match part {
+        Part::Block { said, last } => (said, last),
+        Part::Dictation => (0, true),
     };
-    let words = raw.split_whitespace().count() + said;
-    let services = services(to, circuit.cooling(now_ms), words);
+    let words = spoken_words(raw, to, last);
+    let services = services(to, circuit.cooling(now_ms), words, said);
     let at = Where {
         part,
         before,

@@ -1,5 +1,5 @@
 use crate::format;
-use crate::pipeline::compose::{compose_with, services, CleanedPart, Destination};
+use crate::pipeline::compose::{compose_with, services, spoken_words, CleanedPart, Destination};
 use crate::pipeline::text::{Composed, Part, Scope, TextChain, TextContext, TextStepFactory, Where};
 use crate::services::RewriteCircuit;
 use regex::Regex;
@@ -34,8 +34,8 @@ pub(crate) fn finish_blocks(
     );
     let rest = rest.join(" ");
     let said = blocks.iter().map(|(raw, _)| raw.split_whitespace().count()).sum();
-    let words = rest.split_whitespace().count() + said;
-    let services = services(to, circuit.cooling(now_ms), words);
+    let words = spoken_words(&rest, to, true);
+    let services = services(to, circuit.cooling(now_ms), words, said);
     let at = Where {
         part: Part::Block { said, last: true },
         before: &before,
