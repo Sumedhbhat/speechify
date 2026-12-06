@@ -15,8 +15,6 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       HAS_ALERTS_TOKEN: ${{ secrets.DEPENDABOT_ALERTS_TOKEN != '' }}
     steps:
-      # GITHUB_TOKEN can't read Dependabot alerts, so without this secret no PR
-      # can be recognised as a security fix and nothing is auto-merged.
       - if: env.HAS_ALERTS_TOKEN != 'true'
         run: echo "::warning::DEPENDABOT_ALERTS_TOKEN is not set, so security fixes won't auto-merge. See README.md#releasing."
 
@@ -30,7 +28,6 @@ jobs:
       - if: steps.meta.outputs.ghsa-id != '' && steps.meta.outputs.update-type != 'version-update:semver-major'
         run: gh pr merge --auto --squash "$PR_URL"
 
-      # Major security fixes: open now, but a person reviews them the same day.
       - if: steps.meta.outputs.ghsa-id != '' && steps.meta.outputs.update-type == 'version-update:semver-major'
         run: |
           gh label create security-major --color B60205 --description "Major-version security fix, needs same-day review" 2>/dev/null || true

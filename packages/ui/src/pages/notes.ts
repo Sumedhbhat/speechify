@@ -17,8 +17,6 @@ export function createNotesPage({ api }: PageDependencies): Page {
   let notes: Note[] = [];
   let current: Note | null = null;
   let saving: Promise<unknown> = Promise.resolve();
-  // Edits the shell refused to save, kept until a later save succeeds so a
-  // refresh never replaces them with the older stored copy.
   const unsaved = new Map<number, Note>();
 
   const list = createElement("ul", { className: "note-list", "aria-label": "Notes" });

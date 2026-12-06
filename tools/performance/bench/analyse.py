@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Independent standard-library corpus WER and paired clip bootstrap.
-
-Neither core's alignment nor teacher transcripts are used as ground truth.
-"""
 import argparse
 import json
 import math
@@ -138,7 +134,6 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('study',type=Path)
     arguments=parser.parse_args()
-    # Hand-check the metric against published WER definitions before trusting runs.
     assert errors('the quick brown fox','the quick red fox') == (1,4)
     assert errors('one two','one') == (1,2)
     assert errors('one two','one three four') == (2,2)

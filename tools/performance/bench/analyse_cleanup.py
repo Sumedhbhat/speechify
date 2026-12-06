@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Audit formatter exact matches, fallback causes, and cleanup-only learning."""
 import argparse
 import json
 from pathlib import Path

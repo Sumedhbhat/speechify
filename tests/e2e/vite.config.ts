@@ -12,7 +12,6 @@ export default defineConfig(
     plugins: [
       process.env.SPEECHIFY_E2E_COVERAGE === "1" &&
         babel({
-          // Count source lines before Vite strips TypeScript syntax.
           include: /[/\\]packages[/\\]ui[/\\]src[/\\].*\.ts$/,
           plugins: [
             [
@@ -39,8 +38,6 @@ export default defineConfig(
                 delivery.port1.onmessage = ({ data }) => delivered.push(data);
                 mockIPC(async (command, args) => {
                   const reply = await window.invokeSpeechifyTest(command, args);
-                  // The application handles the IPC promise at the microtask checkpoint.
-                  // Post to a separate browser task so tests can wait for that checkpoint.
                   delivery.port2.postMessage([command, args?.text]);
                   if ("error" in reply) throw reply.error;
                   return reply.value;

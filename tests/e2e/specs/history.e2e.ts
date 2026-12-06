@@ -192,7 +192,6 @@ test.describe("History", () => {
         }
       ).observePlayback!;
       const playing = new WeakSet<HTMLMediaElement>();
-      // Chromium decodes the real recording without opening the CI runner's audio output.
       HTMLMediaElement.prototype.play = async function () {
         const response = await fetch(this.currentSrc || this.src);
         const context = new OfflineAudioContext(1, 1, 16_000);

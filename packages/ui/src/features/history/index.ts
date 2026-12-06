@@ -55,8 +55,6 @@ export function createHistory({ api, events }: PageDependencies) {
   let request = 0;
   let editing: number | null = null;
   let draft = "";
-  // Each edit gets a number, so a save that finishes after its edit was
-  // cancelled or replaced does not close the edit that is open now.
   let session = 0;
   const flagging = new Set<number>();
   let stale = false;

@@ -25,8 +25,6 @@ function bind<T>(
     const message = await store.update((next) => binding.set(next, value));
     error.textContent = message;
     error.hidden = !message;
-    // Show what the shell accepted, which can differ from what was typed
-    // (a clamped number), or the last accepted value after a rejection.
     if (!message) saved = binding.get(await store.load());
     write(saved);
   };
@@ -176,15 +174,6 @@ const MODIFIERS: Record<string, [string, string]> = {
 };
 const ORDER = ["Ctrl", "Alt", "Shift", "Meta"];
 
-/**
- * Names the keys held together, by `KeyboardEvent.code`, the way shortcut
- * settings write them. A modifier pressed alone keeps its side, so Right
- * Shift stays free of the left one; in a combination either side works
- * (Alt+Shift+Z). `letters` maps a code to the letter the keyboard layout
- * puts there, for systems whose key reader follows the layout. Keys a
- * shortcut cannot use keep their code, and the shell rejects them with its
- * own reason.
- */
 export function chordName(codes: string[], letters: Record<string, string>): string {
   const sides = codes.map((code) => MODIFIERS[code]);
   if (codes.length === 1 && sides[0]) return sides[0][1];
@@ -221,11 +210,6 @@ function shortcutKeys(value: string): (Node | string)[] {
 const sameKeys = (a: string[], b: string[]) =>
   a.length === b.length && a.every((code) => b.includes(code));
 
-/**
- * A shortcut setting, entered by pressing it: Record, then the keys. It is
- * taken when the first key is let go. Global shortcuts are paused meanwhile,
- * so pressing the current one does not start dictation.
- */
 export function shortcut(
   store: SettingsStore,
   settings: Settings,
@@ -306,8 +290,6 @@ export function shortcut(
     event.preventDefault();
     event.stopPropagation();
     down.delete(event.code);
-    // Only a key that is part of the shortcut ends it: Enter can start
-    // recording and be let go a moment later.
     if (!held?.includes(event.code)) return;
     const value = chordName(held, letters);
     if (first.length && sameKeys(held, first)) return finish(value + TWICE);

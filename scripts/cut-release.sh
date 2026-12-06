@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Starts a stable release line and retires the one before it:
-#   scripts/cut-release.sh <major>.<minor>
-#
-# Only one release/* branch takes changes at a time. The "release: retired"
-# ruleset makes every release/* branch read-only except the one it excludes,
-# so this script first moves that exclusion to release/<major>.<minor>
-# (locking the previous line) and then creates the branch from main. The root
-# Cargo.toml on main must already be at <major>.<minor>.x. Creating release/*
-# branches needs the repository admin role.
 set -euo pipefail
 
 line="${1:-}"
