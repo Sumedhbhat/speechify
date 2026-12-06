@@ -36,12 +36,20 @@ pub fn guarded(program: &str, args: &[String], envs: &[(&str, String)]) -> Child
         .envs(envs.iter().map(|(name, value)| (*name, value.as_str())))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(log_of(program)).unwrap())
         .spawn()
         .unwrap();
     let stdout = child.stdout.take().unwrap();
     GUARDS.lock().unwrap().push(child);
     stdout
+}
+
+fn log_of(program: &str) -> PathBuf {
+    root().join(format!("{program}.log"))
+}
+
+fn output_of(program: &str) -> String {
+    std::fs::read_to_string(log_of(program)).unwrap_or_default()
 }
 
 pub fn first_line(program: &str, args: &[String]) -> String {
@@ -52,10 +60,17 @@ pub fn first_line(program: &str, args: &[String]) -> String {
         let _ = BufReader::new(stdout).read_line(&mut line);
         let _ = sender.send(line);
     });
-    let line = receiver
-        .recv_timeout(Duration::from_secs(20))
-        .unwrap_or_else(|_| panic!("{program} started but printed nothing for 20 seconds"));
-    assert!(!line.trim().is_empty(), "{program} is needed for these tests");
+    let line = receiver.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| {
+        panic!(
+            "{program} started but printed nothing for 20 seconds. Its output:\n{}",
+            output_of(program)
+        )
+    });
+    assert!(
+        !line.trim().is_empty(),
+        "{program} did not start; these tests need it installed. Its output:\n{}",
+        output_of(program)
+    );
     line.trim().to_string()
 }
 
