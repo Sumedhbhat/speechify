@@ -64,7 +64,7 @@ impl StepRun {
 }
 
 pub fn spans(runs: &[StepRun], released: Instant) -> Vec<StepSpan> {
-    let mut spans: Vec<StepSpan> = runs.iter().map(|run| run.at(released)).collect();
-    spans.sort_by_key(|span| span.at_ms);
-    spans
+    let mut runs: Vec<&StepRun> = runs.iter().collect();
+    runs.sort_by_key(|run| run.start);
+    runs.into_iter().map(|run| run.at(released)).collect()
 }
