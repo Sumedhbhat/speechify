@@ -18,11 +18,6 @@ pub(super) struct Runtime {
     _library: Library,
 }
 
-// SAFETY: the library is thread-safe per session, and the runtime is reached only through an
-// `Engine` or a `Detector`, each used by one thread at a time.
-unsafe impl Send for Runtime {}
-unsafe impl Sync for Runtime {}
-
 pub(super) static RUNTIME: OnceLock<std::result::Result<Runtime, String>> = OnceLock::new();
 
 #[cfg(target_os = "windows")]

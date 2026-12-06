@@ -1,4 +1,5 @@
 use super::blocks::join_blocks;
+use crate::context::Category;
 use crate::format;
 use crate::job::Job;
 use crate::pipeline::compose::{conclude, services, CleanedPart, Destination};
@@ -7,6 +8,7 @@ use crate::pipeline::record::{self, StepRun};
 use crate::pipeline::text::steps::press_enter::PRESS_ENTER;
 use crate::pipeline::text::{clean_part, clean_until_rewritten, dictation_steps, Cleaned, Composed, Part, Ran, Where};
 use crate::services::{RewriteCircuit, Services, SharedServices, Vocabulary};
+use crate::settings::Settings;
 use crate::trace::{self, Detail, Stage, StepSpan, Timed};
 use crate::Result;
 use std::sync::Arc;
@@ -39,6 +41,8 @@ struct Waiting {
     said: usize,
     before: String,
     vocabulary: Arc<Vocabulary>,
+    settings: Arc<Settings>,
+    category: Category,
 }
 
 impl Draft {
@@ -151,6 +155,7 @@ impl Draft {
         owned: SharedServices,
     ) {
         let vocabulary = Arc::clone(&owned.vocabulary);
+        let settings = Arc::clone(&owned.settings);
         let (target, category) = (to.target.clone(), to.category);
         let (text, written) = (raw.clone(), before.clone());
         let job = Job::start(move |_| {
@@ -171,6 +176,8 @@ impl Draft {
                 said,
                 before,
                 vocabulary,
+                settings,
+                category,
             },
         });
     }
@@ -207,7 +214,11 @@ fn landing(cleaning: &Waiting, to: &Destination) -> Services<'static> {
 }
 
 fn without_model(cleaning: &Waiting, to: &Destination, lost: String) -> Cleaned {
-    let services = landing(cleaning, to);
+    let services = Services {
+        settings: Arc::clone(&cleaning.settings),
+        vocabulary: Arc::clone(&cleaning.vocabulary),
+        language_model: None,
+    };
     let at = Where {
         part: Part::Block {
             said: cleaning.said,
@@ -215,7 +226,7 @@ fn without_model(cleaning: &Waiting, to: &Destination, lost: String) -> Cleaned 
         },
         before: &cleaning.before,
         target: to.target,
-        category: to.category,
+        category: cleaning.category,
         record_steps: true,
     };
     let mut cleaned = clean_part(&cleaning.raw, &at, dictation_steps(), &services);

@@ -329,6 +329,7 @@ fn a_block_the_model_rewrote_is_finished_with_the_settings_current_when_it_lands
             .map(|span| &span.step)
             .collect();
         let ran = text_steps.len();
+        text_steps.sort();
         text_steps.dedup();
         assert_eq!(text_steps.len(), ran);
         draft.blocks()[0].1.clone()
