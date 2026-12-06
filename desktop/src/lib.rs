@@ -1,10 +1,8 @@
 mod commands;
 mod diagnostics;
-mod models;
-mod platform;
 mod shell;
-mod startup;
 mod updates;
+mod wiring;
 mod worker;
 
 use speechify_application::dictation::Event;
@@ -26,7 +24,7 @@ pub fn launch(arguments: Vec<String>, context: Context) -> Option<App> {
         println!("speechify {VERSION}");
         return None;
     }
-    if startup::answer_probe(&arguments) {
+    if wiring::answer_probe(&arguments) {
         return None;
     }
     let toggle = arguments.iter().any(|arg| arg == "--toggle");
@@ -56,45 +54,45 @@ pub fn launch(arguments: Vec<String>, context: Context) -> Option<App> {
             Some(vec!["--background"]),
         ))
         .invoke_handler(tauri::generate_handler![
-            commands::get_settings,
-            commands::save_settings,
-            commands::pause_shortcuts,
-            commands::get_status,
-            commands::rewrite_status,
-            commands::history,
-            commands::edit_dictation,
-            commands::delete_dictations,
-            commands::flag_dictation,
-            commands::dictation_audio,
-            commands::copy_text,
-            commands::get_insights,
-            commands::dictionary,
-            commands::add_word,
-            commands::remove_word,
-            commands::suggestions,
-            commands::resolve_suggestion,
-            commands::snippets,
-            commands::save_snippet,
-            commands::delete_snippet,
-            commands::notes,
-            commands::save_note,
-            commands::delete_note,
-            commands::rules,
-            commands::save_rules,
-            commands::models,
-            commands::download_model,
-            commands::cancel_download,
-            commands::delete_model,
-            commands::pull_rewrite_model,
-            commands::teacher_status,
-            commands::run_teacher,
-            commands::export_training,
-            commands::export_diagnostics,
-            commands::try_format,
-            commands::bar_action,
-            commands::bar_hit,
-            commands::check_update,
-            commands::install_update,
+            commands::settings::get_settings,
+            commands::settings::save_settings,
+            commands::settings::pause_shortcuts,
+            commands::status::get_status,
+            commands::models::rewrite_status,
+            commands::history::history,
+            commands::history::edit_dictation,
+            commands::history::delete_dictations,
+            commands::history::flag_dictation,
+            commands::history::dictation_audio,
+            commands::history::copy_text,
+            commands::insights::get_insights,
+            commands::vocabulary::dictionary,
+            commands::vocabulary::add_word,
+            commands::vocabulary::remove_word,
+            commands::vocabulary::suggestions,
+            commands::vocabulary::resolve_suggestion,
+            commands::vocabulary::snippets,
+            commands::vocabulary::save_snippet,
+            commands::vocabulary::delete_snippet,
+            commands::notes::notes,
+            commands::notes::save_note,
+            commands::notes::delete_note,
+            commands::rules::rules,
+            commands::rules::save_rules,
+            commands::models::models,
+            commands::models::download_model,
+            commands::models::cancel_download,
+            commands::models::delete_model,
+            commands::models::pull_rewrite_model,
+            commands::review::teacher_status,
+            commands::review::run_teacher,
+            commands::review::export_training,
+            commands::diagnostics::export_diagnostics,
+            commands::preview::try_format,
+            commands::bar::bar_action,
+            commands::bar::bar_hit,
+            commands::updates::check_update,
+            commands::updates::install_update,
         ])
         .setup(move |app| {
             match app.path().app_log_dir() {
@@ -148,7 +146,7 @@ pub fn run(app: App) {
         }
         if let RunEvent::Exit = event {
             if let Some(shared) = app.try_state::<Arc<worker::Shared>>() {
-                shared.release_for_exit(models::RELEASE_WAIT + std::time::Duration::from_secs(5));
+                shared.release_for_exit(wiring::RELEASE_WAIT + std::time::Duration::from_secs(5));
             }
             return;
         }

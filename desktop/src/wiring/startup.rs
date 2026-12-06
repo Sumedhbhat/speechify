@@ -1,5 +1,4 @@
-use crate::models::Models;
-use crate::platform::{self, Desktop};
+use super::{Desktop, Models};
 use crate::worker::Shared;
 use speechify_application::dictation::Controller;
 use speechify_application::library::Library;
@@ -75,7 +74,7 @@ pub fn runtime_dir(app: &AppHandle) -> PathBuf {
 }
 
 pub fn library(app: &AppHandle) -> Result<Library, Box<dyn std::error::Error>> {
-    Ok(Library::open(&app.path().app_data_dir()?, platform::clock)?)
+    Ok(Library::open(&app.path().app_data_dir()?, super::clock)?)
 }
 
 pub fn controller(app: &AppHandle, state: &Shared) -> speechify_application::Result<Controller<Desktop, Models>> {

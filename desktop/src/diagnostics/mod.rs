@@ -6,6 +6,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(target_os = "macos"))]
+mod other;
+
+#[cfg(target_os = "macos")]
+use self::macos as platform;
+#[cfg(not(target_os = "macos"))]
+use self::other as platform;
+
 const LIMIT: u64 = 1024 * 1024;
 static LOG: OnceLock<Mutex<Log>> = OnceLock::new();
 
@@ -150,78 +160,6 @@ fn read_log(path: &Path) -> serde_json::Value {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn summarize_crash(bytes: &[u8]) -> Option<serde_json::Value> {
-    let split = bytes.iter().position(|byte| *byte == b'\n')?;
-    let report: serde_json::Value = serde_json::from_slice(&bytes[split + 1..]).ok()?;
-    let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().chars().take(256).collect::<String>();
-    let frames: Vec<_> = report["threads"]
-        .as_array()?
-        .iter()
-        .filter(|thread| thread["triggered"] == true)
-        .flat_map(|thread| thread["frames"].as_array().into_iter().flatten())
-        .take(64)
-        .map(|frame| {
-            let image = frame["imageIndex"]
-                .as_u64()
-                .and_then(|index| report["usedImages"].get(index as usize));
-            serde_json::json!({
-                "symbol": text(&frame["symbol"]),
-                "library": image.map(|image| text(&image["name"])).unwrap_or_default(),
-                "image_offset": frame["imageOffset"].as_u64(),
-            })
-        })
-        .collect();
-    Some(serde_json::json!({
-        "captured_at": text(&report["captureTime"]),
-        "pid": report["pid"].as_u64(),
-        "app_version": text(&report["bundleInfo"]["CFBundleShortVersionString"]),
-        "signal": text(&report["exception"]["signal"]),
-        "exception": text(&report["exception"]["type"]),
-        "frames": frames,
-    }))
-}
-
-#[cfg(target_os = "macos")]
-fn crash_summaries(dir: Option<&Path>) -> Vec<serde_json::Value> {
-    let Some(dir) = dir else { return vec![] };
-    let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
-    let mut paths: Vec<_> = entries
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.starts_with("speechify-") && name.ends_with(".ips"))
-        })
-        .map(|entry| entry.path())
-        .collect();
-    paths.sort();
-    paths
-        .into_iter()
-        .rev()
-        .take(64)
-        .filter_map(|path| {
-            let mut bytes = Vec::new();
-            File::open(path)
-                .ok()?
-                .take(2 * LIMIT + 1)
-                .read_to_end(&mut bytes)
-                .ok()?;
-            if bytes.len() as u64 > 2 * LIMIT {
-                return None;
-            }
-            summarize_crash(&bytes)
-        })
-        .take(3)
-        .collect()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn crash_summaries(_: Option<&Path>) -> Vec<serde_json::Value> {
-    Vec::new()
-}
-
 pub fn export(log_dir: &Path, downloads: &Path, version: &str, crash_dir: Option<&Path>) -> io::Result<PathBuf> {
     // Match the writer's mutex so rotation cannot split a snapshot across files.
     let guard = LOG.get().map(|log| log.lock());
@@ -241,7 +179,7 @@ pub fn export(log_dir: &Path, downloads: &Path, version: &str, crash_dir: Option
         "architecture": std::env::consts::ARCH,
         "exported_at_unix_ms": stamp / 1_000_000,
         "logs": logs,
-        "native_crashes": crash_summaries(crash_dir),
+        "native_crashes": platform::crash_summaries(crash_dir),
         "privacy": "Contains application stage logs and sanitized native crash stacks. No audio, transcripts, clipboard, settings, credentials, machine identifiers or raw macOS crash reports.",
     });
     let path = downloads.join(format!("speechify-diagnostics-{stamp}.json"));

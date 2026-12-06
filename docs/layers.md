@@ -15,7 +15,7 @@ Each row shows what a project can depend on directly. Read from the importing pr
 
 - **Yes** allows a direct code dependency.
 - **Build** means `desktop` embeds the built `ui` assets. At runtime, the UI calls desktop commands through Tauri IPC.
-- **Wiring** allows a direct dependency on `core`. In `desktop`, direct engine access belongs in `startup.rs`, `models.rs` and `platform.rs`.
+- **Wiring** allows a direct dependency on `core`. In `desktop`, direct engine access belongs in `desktop/src/wiring/`.
 - **Browser** means `e2e` serves the `ui` source through Vite's development server and drives it with Playwright.
 - **Self** means imports within the same project follow that project's module conventions.
 - **—** means a direct dependency between those projects is forbidden.

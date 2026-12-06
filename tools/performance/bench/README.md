@@ -112,7 +112,7 @@ frozen baseline raw transcript**, isolating dictionary and few-shot cleanup from
 ASR vocabulary effects. This is not a second measurement of speech inference.
 The everyday six-word minimum and six-second HTTP timeout remain in force.
 The teacher overrides the minimum and uses the desktop adapter's 180-second
-review timeout (`desktop/src/models.rs`). Captured prompts expose
+review timeout (`desktop/src/wiring/engines.rs`). Captured prompts expose
 which three examples each call actually used. The teacher and student cleanup
 model are the same 1B model here because of the hardware budget; the default
 4B/9B cleanup pairing is not tested.

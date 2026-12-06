@@ -57,7 +57,7 @@ Each project has a moon `layer` and two tags. The `layer/*` tag is its role and 
 
 Moon enforces the project graph in `.moon/workspace.yml` through `enforceLayerRelationships` and `tagRelationships`. Moon allows projects with the same role tag to depend on each other. `bench` and `perf` have distinct roles so both can use `core` independently. `ui` and `os` each have a unique role that allows only that role, which makes them dependency leaves in this workspace.
 
-Inside a project, the module layout records the design. Desktop’s direct engine access belongs in `startup.rs`, `models.rs` and `platform.rs`, and commands call `speechify-application`. The [interface layout](#the-interface) describes the direction of UI imports.
+Inside a project, the module layout records the design. Desktop’s direct engine access belongs in `desktop/src/wiring/`, and commands call `speechify-application`. The [interface layout](#the-interface) describes the direction of UI imports.
 
 ## Projects and their gates
 
@@ -112,11 +112,11 @@ Dictation touches a microphone, global key state, the clipboard and other people
 
 `Controller<P: Platform, E: Engines>` owns the state machine and drives the pipeline. The state machine, `Session` in `dictation/session/`, is pure: an event and the time in, a list of effects out, with each state's transitions in its own file. The controller runs each effect through its handler in `dictation/controller/`, one file per effect, joined by one `match`, so a new effect does not compile until it has a handler. Its tests run whole dictations ("hold, speak, paste") with a fake `Platform` and fake engines, so the behaviour of the app is tested without a screen. The clock is also passed in (`Clock { now, offset_min }`), so nothing in `core` reads the time itself.
 
-The commands the interface calls are use cases too. `Library` in `packages/application/src/library/` holds the interface's database connection and builds the worker's `Controller` on a connection of its own, choosing the first run's models. The operations behind the pages live beside it: history, editing and learning from a correction, deleting dictations with their recordings (`history/`), the nightly review's status and training export (`review/`), the model catalog, downloads and the language model server (`models/`), the Style page's preview (`preview/`), and saving settings, which checks the shortcuts, then sets the login item, then stores. Each Tauri command in `desktop/src/commands.rs` translates its request into one of these calls and its result into the reply or event the interface expects.
+The commands the interface calls are use cases too. `Library` in `packages/application/src/library/` holds the interface's database connection and builds the worker's `Controller` on a connection of its own, choosing the first run's models. The operations behind the pages live beside it: history, editing and learning from a correction, deleting dictations with their recordings (`history/`), the nightly review's status and training export (`review/`), the model catalog, downloads and the language model server (`models/`), the Style page's preview (`preview/`), and saving settings, which checks the shortcuts, then sets the login item, then stores. Each Tauri command in `desktop/src/commands/`, one file per feature, translates its request into one of these calls and its result into the reply or event the interface expects.
 
 This is why the coverage gate can demand every line of `core` and `application`. The other crates are kept thin on purpose.
 
-`os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `desktop` joins them. Three modules are its wiring, and the only ones that may use `core` directly: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `platform.rs` implements each of `Platform`'s service traits with the `os` adapters, converting capture to the engine's 16 kHz samples and WAV; and `models.rs` implements `Engines` with the real runtime and Ollama client.
+`os` has no dependency on `core`, so its Windows and macOS code can be compile-checked from any machine. `desktop` joins them. `desktop/src/wiring/` is its composition root, the only place that may use `core` directly and the only place that picks concrete types: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `mod.rs` holds `Desktop`, and one file per service trait (`microphone.rs`, `focused_app.rs`, `paster.rs`, `clipboard.rs`, `sounds.rs`, `overlay.rs`, `audio_files.rs`, `time.rs`) implements it for `Desktop` with the `os` adapters, converting capture to the engine's 16 kHz samples and WAV; and `engines.rs` implements `Engines` with the real runtime and Ollama client, wrapped by `diagnosed.rs` so each recognition and rewrite writes its stage to the diagnostics log as it happens.
 
 ## Modules
 
@@ -160,13 +160,26 @@ This is why the coverage gate can demand every line of `core` and `application`.
 | `settings` | Every setting and its default |
 | `audio`, `http` | Sample conversion, trimming, WAV, chimes; a small blocking HTTP client |
 
+`desktop`:
+
+| Module | Role |
+| --- | --- |
+| `wiring/` | The composition root: `startup.rs` (the `Library`, the `Controller`, the device probe, the runtime folder), `engines.rs` and `diagnosed.rs` (`Engines`), `mod.rs` (`Desktop`) and one adapter file per service trait |
+| `worker/` | The worker thread, the single owner of the `Controller`: `mod.rs` (`Shared`, `start`), `queue.rs` (sending messages, quitting, releasing the models at exit), `key_poller.rs` (the keyboard thread), `run.rs` (the loop), and one handler per message beside it (`input.rs`, `reload.rs`, `teacher.rs`, `startup_toggle.rs`, and `idle.rs` for a quiet channel), joined by one `match` |
+| `commands/` | The Tauri commands, one file per feature: `settings.rs`, `status.rs`, `updates.rs`, `history.rs`, `insights.rs`, `vocabulary.rs`, `notes.rs`, `rules.rs`, `models.rs`, `review.rs`, `preview.rs`, `bar.rs`, `diagnostics.rs` |
+| `shell/` | Windows and menus: `bar/` (placing and showing the bar, `pointer.rs` for click-through), `main_window.rs`, `tray.rs`, and `menu.rs` (the macOS app menu) |
+| `diagnostics/` | The diagnostics log and the support file |
+| `updates.rs` | In-app updates on macOS |
+
+`os` has one module per device: `capture` (microphone and speaker), `keys`, `typing` (clipboard and pasting; `clipboard.rs` keeps what to restore), `focus` and `sound` (muting). Where the operating systems differ, each has its own file (`windows.rs`, `macos.rs`, and `linux.rs` or `other.rs`), each implementing the same few functions, and `mod.rs` picks one with `#[cfg]` on the `mod` declaration and `use self::<os> as platform`. `desktop` does the same for the bar (`shell/bar/`) and crash reports (`diagnostics/`).
+
 ## Threads
 
-Three threads matter, all started in `desktop/src/worker.rs`.
+Three threads matter, all started in `desktop/src/worker/`.
 
-1. **UI thread.** Tauri's event loop and webviews. Commands from the UI (`desktop/src/commands.rs`, mirrored one-to-one by `packages/ui/src/shared/api.ts`) run here or on Tauri's async pool, and use the UI's own database connection (`Shared::library`).
-2. **Keyboard thread.** Polls the key state every 12 ms. When it changes, the `Tracker` turns it into `Down`, `Up` and `Released` edges and sends them to the worker. Polling state instead of listening for events means a missed key-up cannot leave dictation stuck on. It does not read keys at all on Wayland.
-3. **Worker thread.** Owns the microphone, the models and the `Controller`, with its own database connection. It waits on a channel for input events, settings reloads and "run the teacher". With nothing to do it sends a `Tick` (every 100 ms while recording or processing) to drive tap timeouts and the 20-minute limit, and once a minute checks whether the nightly review is due.
+1. **UI thread.** Tauri's event loop and webviews. Commands from the UI (`desktop/src/commands/`, mirrored one-to-one by `packages/ui/src/shared/api.ts`) run here or on Tauri's async pool, and use the UI's own database connection (`Shared::library`).
+2. **Keyboard thread** (`key_poller.rs`). Polls the key state every 12 ms. When it changes, the `Tracker` turns it into `Down`, `Up` and `Released` edges and sends them to the worker. Polling state instead of listening for events means a missed key-up cannot leave dictation stuck on. It does not read keys at all on Wayland.
+3. **Worker thread** (`run.rs`). Owns the microphone, the models and the `Controller`, with its own database connection. It waits on a channel for input events, settings reloads and "run the teacher". With nothing to do it sends a `Tick` (every 100 ms while recording or processing) to drive tap timeouts and the 20-minute limit, and once a minute checks whether the nightly review is due.
 
 Model downloads and Ollama pulls run on their own short-lived threads and report progress as events. The mute call and the clipboard restore also run off-thread.
 
