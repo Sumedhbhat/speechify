@@ -1,4 +1,4 @@
-use super::Controller;
+use super::{Controller, HeldFeedback};
 use crate::dictation::session::Session;
 use crate::services::{Engines, Platform};
 use speechify_core::audio::Chime;
@@ -20,7 +20,10 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             self.notice(&error, true, false);
             return false;
         }
-        self.deferred_feedback = Some((at + crate::shortcuts::SETTLE_MS, None));
+        self.deferred_feedback = Some(HeldFeedback {
+            until_ms: at + crate::shortcuts::SETTLE_MS,
+            bar: None,
+        });
         if !defer_feedback {
             self.apply_recording_feedback(settings, None);
         }

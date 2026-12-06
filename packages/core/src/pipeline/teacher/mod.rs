@@ -52,5 +52,5 @@ pub fn compose(
         rewriter,
     };
     let circuit = (&mut RewriteCircuit::default(), 0);
-    compose_part(raw, &to, circuit, Part::Whole, "", teacher_steps(), false).composed
+    compose_part(raw, &to, circuit, Part::Dictation, "", teacher_steps(), false).composed
 }

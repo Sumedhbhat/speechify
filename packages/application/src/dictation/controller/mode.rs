@@ -7,7 +7,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         self.command = command;
         let bar = Bar::Listening { command, locked };
         match &mut self.deferred_feedback {
-            Some((_, held)) if !locked || started => *held = Some(bar),
+            Some(held) if !locked || started => held.bar = Some(bar),
             _ => self.apply_recording_feedback(settings, Some(bar)),
         }
     }

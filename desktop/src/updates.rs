@@ -13,6 +13,8 @@ pub const SUPPORTED: bool = cfg!(target_os = "macos");
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 #[cfg(target_os = "macos")]
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+// The updater plugin sets no timeout. This one covers a whole request, so it must fit the ~10 MB
+// download on a slow link.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub async fn find(app: &AppHandle) -> Result<Option<Update>, String> {

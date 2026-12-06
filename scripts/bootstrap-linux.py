@@ -27,6 +27,7 @@ def main() -> int:
     sysroot.mkdir(parents=True, exist_ok=True)
     install_plan = subprocess.check_output(["apt-get", "-s", "install", "--no-install-recommends", *PACKAGES], text=True)
     planned_packages = [line.split()[1] for line in install_plan.splitlines() if line.startswith("Inst ")]
+    # apt-get -s install omits packages already installed here, but the sysroot still needs them.
     names = sorted(set(planned_packages) | set(PACKAGES))
 
     def fetch(name: str) -> None:

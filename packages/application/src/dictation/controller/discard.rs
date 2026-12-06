@@ -1,4 +1,4 @@
-use super::Controller;
+use super::{Controller, Retry};
 use crate::services::{Bar, Engines, Platform};
 use speechify_core::settings::Settings;
 use speechify_core::store;
@@ -25,7 +25,12 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         self.unmute();
         self.retry_recording = keep.then(|| {
             let selection = if self.command { self.platform.selection() } else { String::new() };
-            (audio, self.target.clone(), self.command, selection)
+            Retry {
+                audio,
+                target: self.target.clone(),
+                command: self.command,
+                selection,
+            }
         });
         self.platform.show(Bar::Idle);
     }

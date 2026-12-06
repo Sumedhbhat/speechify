@@ -35,6 +35,7 @@ fn matches_configured_speech_model(recorded_model: &str, speech_settings: &speec
 }
 
 pub struct Controller<P: Platform, E: Engines> {
+    // Field order makes the draft cancel pending work before the engines are dropped.
     draft: Draft,
     platform: P,
     pub engines: E,
@@ -42,13 +43,25 @@ pub struct Controller<P: Platform, E: Engines> {
     session: Session,
     target: Target,
     command: bool,
-    retry_recording: Option<(Vec<f32>, Target, bool, String)>,
+    retry_recording: Option<Retry>,
     muted: bool,
-    deferred_feedback: Option<(u64, Option<Bar>)>,
+    deferred_feedback: Option<HeldFeedback>,
     last_piece_recognition_ms: u64,
     timed_speech_settings: speechify_core::settings::Speech,
     rewrite_circuit: RewriteCircuit,
     rewrite_settings: speechify_core::settings::Rewrite,
+}
+
+struct Retry {
+    audio: Vec<f32>,
+    target: Target,
+    command: bool,
+    selection: String,
+}
+
+struct HeldFeedback {
+    until_ms: u64,
+    bar: Option<Bar>,
 }
 
 impl<P: Platform, E: Engines> Controller<P, E> {
@@ -130,7 +143,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             && self
                 .deferred_feedback
                 .as_ref()
-                .is_some_and(|(until, _)| self.platform.monotonic_ms() >= *until)
+                .is_some_and(|held| self.platform.monotonic_ms() >= held.until_ms)
         {
             self.apply_recording_feedback(&settings, None);
         }

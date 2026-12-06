@@ -112,7 +112,7 @@ pub fn run_live(
         let rest = &heard.parts[used.min(heard.parts.len())..];
         let factories = dictation_steps();
         let part = if used == 0 || whole || heard.revised || format::reaches_back(&rest.join(" ")) {
-            compose_part(&raw, &to, (circuit, now_ms), Part::Whole, "", factories, true)
+            compose_part(&raw, &to, (circuit, now_ms), Part::Dictation, "", factories, true)
         } else {
             finish_blocks(blocks, rest, &to, (circuit, now_ms), factories)
         };

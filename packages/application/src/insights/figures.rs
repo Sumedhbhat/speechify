@@ -36,6 +36,7 @@ pub struct Insights {
     pub median_ms: u32,
     pub p95_ms: u32,
     pub rewritten_share: f64,
+    // Reserved for validated accuracy and kept null: teacher agreement is not accuracy.
     pub accuracy: Option<f64>,
     pub teacher_agreement: Option<f64>,
     pub reviewed: u32,

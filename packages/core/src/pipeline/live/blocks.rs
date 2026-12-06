@@ -51,7 +51,7 @@ pub(crate) fn finish_blocks(
         .collect();
     let joined = join_blocks(all.iter().map(|(raw, block)| (*raw, block.text.as_str())), literal);
     let mut steps = last.steps;
-    let mut context = TextContext::new(Part::Whole, "", to.target, to.category);
+    let mut context = TextContext::new(Part::Dictation, "", to.target, to.category);
     context.hear(&joined);
     composed.text = TextChain::build(factories, &services).run(Scope::Whole, joined, &mut context, Some(&mut steps));
     let mut fired: Vec<(bool, i64)> = all.iter().flat_map(|(_, block)| block.fired.iter().copied()).collect();

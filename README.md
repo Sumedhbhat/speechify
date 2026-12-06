@@ -4,7 +4,7 @@ Speechify is an open-source voice-dictation app that runs entirely on your compu
 
 ## Status and known gaps
 
-This is a first draft. It has passed its automated tests on Linux. A person has not yet run it on Windows or macOS, and its windows (the main window and the floating bar) have never been looked at on a real screen. Expect rough edges.
+This is a first draft. It has passed its automated tests on Linux. On macOS a person installed a release candidate (17 November 2026), dictated into another app with the physical shortcut, downloaded the diagnostics file and quit cleanly. Nobody has run it on Windows yet. Expect rough edges.
 
 Known gaps:
 
@@ -97,7 +97,7 @@ How it is built is in [docs/architecture.md](docs/architecture.md).
 
 ## Privacy
 
-Everything stays on the machine unless you point Speechify at a server on another computer: one SQLite database plus WAV recordings in the app data folder. There is no telemetry and there are no accounts. The app only uses the network to download speech models from Hugging Face, to ask Ollama to pull a model, and to reach servers you set up yourself. Ollama on this machine keeps everything local. A remote speech server receives the recording of each dictation. A remote language-model server receives the words you dictated, the name and window title of the app you are typing into, and your dictionary terms and worked examples. In Settings you can keep history forever, for a day, or not at all, and choose whether recordings are kept.
+Everything stays on the machine unless you point Speechify at a server on another computer: one SQLite database plus WAV recordings in the app data folder. There is no telemetry and there are no accounts. The app only uses the network to download speech models from Hugging Face, to ask Ollama to pull a model, to reach servers you set up yourself, and, on macOS only, to check GitHub for updates (a minute after start, then every six hours, and when you ask) and download one from GitHub when you install it. Ollama on this machine keeps everything local. A remote speech server receives the recording of each dictation. A remote language-model server receives the words you dictated, the name and window title of the app you are typing into, and your dictionary terms and worked examples. In Settings you can keep history forever, for a day, or not at all, and choose whether recordings are kept. The diagnostics log in the app's log folder records only fixed stage names and outcomes. Settings › Download diagnostics saves a support file to Downloads with that log and, on macOS, Speechify's crash stacks without their private fields; neither ever holds dictated text, audio or clipboard contents.
 
 ## Building
 
@@ -159,14 +159,14 @@ Output lands in `target/release/bundle/`. On macOS, `scripts/macos-package.sh` s
 ## Testing
 
 ```
-bash scripts/fetch-test-fixtures.sh   # runtime + two small test models; on Windows (Git Bash) add `python`
+bash scripts/fetch-test-fixtures.sh   # runtime + three small test models; on Windows (Git Bash) add `python`
 source .build/test-env.sh
 cargo test --workspace --locked
 npm test                              # interface (Vitest, jsdom)
 npx moon run :lint :test :build --affected --downstream deep   # what your uncommitted changes reach
 ```
 
-`fetch-test-fixtures.sh` writes `.build/test-env.sh`, which sets `SPEECHIFY_NATIVE_DIR`, `SPEECHIFY_TEST_MODEL` and `SPEECHIFY_TEST_TOKEN_MODEL`. Without them the speech-engine tests skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` (set by CI and `core:coverage`) makes them fail.
+`fetch-test-fixtures.sh` writes `.build/test-env.sh`, which sets `SPEECHIFY_NATIVE_DIR`, `SPEECHIFY_TEST_MODEL`, `SPEECHIFY_TEST_TOKEN_MODEL` and `SPEECHIFY_TEST_STREAM_MODEL`. Without them the speech-engine tests skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` (set by CI and `core:coverage`) makes them fail.
 
 Narrower runs:
 
@@ -216,15 +216,15 @@ npx nyc check-coverage --nycrc-path tests/e2e/nyc.config.json --statements 95 --
 
 ### Performance gate
 
-`perf` measures transcription, cleanup and the scenarios in `tools/performance/perf/scenarios.json` with the default models in `packages/core/defaults.json`. On a pull request CI runs it when the change reaches `perf:measure`, compares the branch with `main` on the same runner, and posts the result as a comment; it never fails the pull request. To run it locally (Linux or macOS, port 8089 free):
+`perf` measures transcription, cleanup and the scenarios in `tools/performance/perf/scenarios.json` with the default models in `packages/core/defaults.json`. On a pull request CI runs it when the change reaches `perf:measure`, compares the branch with the pull request's base branch (`main`, or the branch below it in a stack) on the same runner, and posts the result as a comment. A regression is reported in the comment and does not fail the pull request, but a measuring or reporting job that itself fails does. To run it locally (Linux or macOS, port 8089 free):
 
 ```
-npx moon run perf:measure    # writes .build/perf/local/head/1.json, 2.json, 3.json
+npx moon run perf:measure    # writes .build/perf/local/head/<round>.json for PERF_ROUNDS rounds (default 5)
 python3 tools/performance/perf/perf_report.py .build/perf/local --head-sha local --out-json .build/perf/record.json --out-md .build/perf/comment.md
 npx moon run perf:test perf:test-report
 ```
 
-Set `PERF_MAIN_BIN` to another `perf` binary and add `--main-sha <commit>` to compare with it; `PERF_LLM_PORT` picks another port.
+Set `PERF_MAIN_BIN` to another `perf` binary and add `--main-sha <commit>` to compare with it: its rounds go to `main/`, and a difference beyond the noise margin is measured for as many rounds again in `confirm/`. `PERF_LLM_PORT` picks another port.
 
 ### CI
 

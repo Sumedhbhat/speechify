@@ -64,7 +64,7 @@ pub fn compose_guarded(
         store,
         rewriter,
     };
-    compose_part(raw, &to, circuit, Part::Whole, "", dictation_steps(), false).composed
+    compose_part(raw, &to, circuit, Part::Dictation, "", dictation_steps(), false).composed
 }
 
 pub(crate) fn services<'a>(to: &Destination<'a>, cooling: bool) -> Services<'a> {
@@ -104,7 +104,7 @@ pub(crate) fn compose_with(
     factories: &[&'static TextStepFactory],
 ) -> CleanedPart {
     let cleaned = clean_part(raw, at, factories, services);
-    conclude(cleaned, &services.vocabulary, to, circuit, at.part == Part::Whole)
+    conclude(cleaned, &services.vocabulary, to, circuit, at.part == Part::Dictation)
 }
 
 pub(crate) fn conclude(

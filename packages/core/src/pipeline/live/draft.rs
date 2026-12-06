@@ -5,7 +5,9 @@ use crate::pipeline::compose::{conclude, services, CleanedPart, Destination};
 use crate::pipeline::recognize::Live;
 use crate::pipeline::record::{self, StepRun};
 use crate::pipeline::text::steps::press_enter::PRESS_ENTER;
-use crate::pipeline::text::{clean_part, dictation_steps, Cleaned, Composed, Part, Where};
+use crate::pipeline::text::{
+    clean_checkpointed, clean_part, dictation_steps, finish_from, Checkpoint, Cleaned, Composed, Part, Where,
+};
 use crate::services::{RewriteCircuit, Services, SharedServices, Vocabulary};
 use crate::trace::{self, Detail, Stage, StepSpan, Timed};
 use crate::Result;
@@ -28,7 +30,7 @@ pub struct Draft {
 
 #[derive(Debug)]
 struct Cleaning {
-    job: Job<Cleaned>,
+    job: Job<(Cleaned, Option<Checkpoint>)>,
     block: Waiting,
 }
 
@@ -161,7 +163,7 @@ impl Draft {
                 category,
                 record_steps: true,
             };
-            Ok(clean_part(&text, &at, dictation_steps(), &owned.reach()))
+            Ok(clean_checkpointed(&text, &at, dictation_steps(), &owned.reach()))
         });
         self.cleaning = Some(Cleaning {
             job,
@@ -186,20 +188,36 @@ impl Draft {
         }
     }
 
-    fn land(&mut self, block: Waiting, answer: Result<Cleaned>, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
-        let cleaned = answer.unwrap_or_else(|lost| without_model(&block, to, lost));
+    fn land(
+        &mut self,
+        block: Waiting,
+        answer: Result<(Cleaned, Option<Checkpoint>)>,
+        to: &Destination,
+        circuit: (&mut RewriteCircuit, u64),
+    ) {
+        let cleaned = match answer {
+            Ok((cleaned, None)) => cleaned,
+            Ok((cleaned, Some(rewritten))) => {
+                finish_from(rewritten, cleaned.steps, dictation_steps(), &landing(&block, to))
+            }
+            Err(lost) => without_model(&block, to, lost),
+        };
         let part = conclude(cleaned, &block.vocabulary, to, circuit, false);
         self.used = block.upto;
         self.keep(block.raw, part);
     }
 }
 
-fn without_model(cleaning: &Waiting, to: &Destination, lost: String) -> Cleaned {
-    let services = Services {
+fn landing(cleaning: &Waiting, to: &Destination) -> Services<'static> {
+    Services {
         settings: Arc::new(to.settings.clone()),
         vocabulary: Arc::clone(&cleaning.vocabulary),
         language_model: None,
-    };
+    }
+}
+
+fn without_model(cleaning: &Waiting, to: &Destination, lost: String) -> Cleaned {
+    let services = landing(cleaning, to);
     let at = Where {
         part: Part::Block {
             said: cleaning.said,

@@ -18,6 +18,7 @@ const PHANTOMS: &[&str] = &[
     "music",
 ];
 
+// The guard is strict: a real, fast "Thank you." is dropped too, since text and timing cannot tell it apart.
 pub const PHANTOM_BASE_MS: u64 = 350;
 pub const PHANTOM_MS_PER_WORD: u64 = 170;
 

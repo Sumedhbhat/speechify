@@ -8,7 +8,7 @@ use speechify_core::llm::Scripted;
 use speechify_core::pipeline::recognize::Live;
 use speechify_core::pipeline::*;
 use speechify_core::services::RewriteCircuit;
-use speechify_core::settings::{Cleanup, Settings, Style};
+use speechify_core::settings::{Cleanup, Settings, Spelling, Style};
 use speechify_core::store::{Clock, Dictation, Store};
 use speechify_core::trace::{ModelTime, Stage};
 use speechify_core::Result;
@@ -297,6 +297,47 @@ fn a_dictionary_change_while_the_model_thinks_counts_the_right_entry() {
     let words = store.dictionary().unwrap();
     let hits = |term: &str| words.iter().find(|word| word.term == term).unwrap().hits;
     assert_eq!((hits("code review"), hits("aardvark")), (1, 0));
+}
+
+#[test]
+fn a_block_the_model_rewrote_is_finished_with_the_settings_current_when_it_lands() {
+    const SAID: &str = "um so the new color for the launch page is simple we finish the review on monday we fix whatever it finds on tuesday and wednesday and we ship on thursday morning if nothing else comes up before then and the build stays green.";
+    let land = |answer: Result<String>, spelling: Spelling| {
+        let store = Store::memory();
+        let audio = spoken();
+        let mut asr = Fixed::detecting(&[SAID]);
+        let mut draft = drafted(&mut asr, &audio);
+        let llm = speechify_core::llm::Sharing::new(vec![answer]);
+        let target = Target::default();
+        let launched = Settings::default();
+        let landing = Settings {
+            spelling,
+            ..Settings::default()
+        };
+        let to = |settings| Destination {
+            target: &target,
+            category: Category::Other,
+            settings,
+            store: &store,
+            rewriter: Some(&llm),
+        };
+        let mut circuit = RewriteCircuit::default();
+        let thinking = llm.0.lock().unwrap();
+        assert!(!draft.clean(&to(&launched), (&mut circuit, 0)));
+        drop(thinking);
+        draft.settle(&to(&landing), (&mut circuit, 0));
+        draft.blocks()[0].1.clone()
+    };
+    let answer = || Ok("The new color for the launch page is simple.".to_string());
+    let kept = land(answer(), Spelling::Indian);
+    let changed = land(answer(), Spelling::American);
+    assert_eq!(kept.text, "The new colour for the launch page is simple.");
+    assert_eq!(changed.text, "The new color for the launch page is simple.");
+    assert!(changed.rewritten);
+    assert_eq!(changed.fixes + 1, kept.fixes);
+    let failed = land(Err("down".into()), Spelling::American);
+    assert!(!failed.rewritten);
+    assert!(failed.text.contains("colour"));
 }
 
 #[test]

@@ -19,6 +19,7 @@ impl Shared {
         let input = matches!(message_to_send, WorkerMessage::Input(_));
         if let WorkerMessage::Input(event) = &message_to_send {
             if !matches!(event, Event::Tick) {
+                // Events contain binding names, never the raw keys being typed.
                 crate::diagnostics::event("input.queued", &format!("{event:?}"));
             }
         }

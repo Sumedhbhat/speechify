@@ -1,7 +1,8 @@
 use super::Hint;
 
 /// Whisper copies the style of its prompt. Without one it sometimes drops
-/// capitals and punctuation for a whole dictation, so it always gets this.
+/// capitals and punctuation for a whole dictation, so it gets this unless
+/// the language hint names a language other than English.
 pub const STYLE_PROMPT: &str = "Hello. This is a clear, well-punctuated transcript in Indian English.";
 
 pub fn prompt(hint: &Hint) -> String {

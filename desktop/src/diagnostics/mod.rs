@@ -1,3 +1,5 @@
+//! Only fixed stage names and outcomes belong in diagnostics, never user content or error text.
+
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -81,6 +83,7 @@ pub fn init(dir: &Path) -> io::Result<()> {
     );
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // Panic payloads can contain user data, so only the source location is kept.
         let location = info
             .location()
             .map(|source_location| {

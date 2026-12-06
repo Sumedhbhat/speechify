@@ -81,12 +81,14 @@ pub fn level(samples: &[f32]) -> f32 {
     ((db + 50.0) / 40.0).clamp(0.0, 1.0)
 }
 
+// Tuned for quiet speech: deliberately below Silero's 0.5 default so soft and whispered speech is kept.
 pub const DETECTION: crate::native::Detection = crate::native::Detection {
     threshold: 0.35,
     min_speech_ms: 200,
     min_silence_ms: 300,
 };
 
+// Tuned for very soft whispers the detector rejects, again well below Silero's 0.5 default.
 pub const FALLBACK_THRESHOLD: f64 = 0.15;
 
 const NO_SIGNAL: f32 = 1e-4;

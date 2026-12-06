@@ -232,6 +232,7 @@ impl Category {
     }
 }
 
+// Some apps read the clipboard asynchronously, after the paste keys; restoring it too early pastes the old contents.
 pub fn restore_delay_ms(target: &Target, os: Os) -> u64 {
     let app = format!("{} {} {}", target.app, target.process, target.title).to_lowercase();
     let has = |names: &[&str]| names.iter().any(|name| app.contains(name));

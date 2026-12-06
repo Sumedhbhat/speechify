@@ -4,7 +4,7 @@ use crate::trace::Timed;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    Whole,
+    Dictation,
     Block { said: usize, last: bool },
 }
 
@@ -57,20 +57,20 @@ impl TextContext {
         self.spoken = text.to_string();
     }
 
-    pub fn whole(&self) -> bool {
-        self.part == Part::Whole
+    pub fn dictation(&self) -> bool {
+        self.part == Part::Dictation
     }
 
     pub fn last(&self) -> bool {
         match self.part {
-            Part::Whole => true,
+            Part::Dictation => true,
             Part::Block { last, .. } => last,
         }
     }
 
     pub fn said(&self) -> usize {
         match self.part {
-            Part::Whole => 0,
+            Part::Dictation => 0,
             Part::Block { said, .. } => said,
         }
     }

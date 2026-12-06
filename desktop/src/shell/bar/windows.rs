@@ -1,7 +1,7 @@
 use tauri::Manager;
 
-// Tao clears its initial DONT_FOCUS marker after creation, so show() later
-// uses SW_SHOW. Keep visibility native on Windows and explicitly avoid activation.
+// Tao clears its initial DONT_FOCUS marker after creation, so its show() later
+// uses SW_SHOW, which activates the bar.
 pub(super) fn bar_visible(window: &tauri::WebviewWindow, visible: bool) {
     let window = window.clone();
     let app = window.app_handle().clone();

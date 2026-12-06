@@ -63,6 +63,10 @@ _Avoid_: Order, rank
 **Scope**:
 Whether a text step runs on each block and on a dictation cleaned in one go (part scope), or once on the joined blocks (whole scope).
 
+**Part**:
+What the part-scope steps are cleaning: a dictation cleaned in one go (`Part::Dictation`) or one block (`Part::Block`).
+_Avoid_: Whole (which is the scope of the joined blocks)
+
 **Factory**:
 What a step registers: how to build the step from the services.
 _Avoid_: Provider, builder

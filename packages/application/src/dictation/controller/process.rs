@@ -1,4 +1,4 @@
-use super::Controller;
+use super::{Controller, Retry};
 use crate::services::{Bar, Engines, Platform};
 use speechify_core::audio::Chime;
 use speechify_core::context::Target;
@@ -90,7 +90,12 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                 if settings.sounds {
                     self.platform.chime(Chime::Error);
                 }
-                self.retry_recording = Some((audio, target, command, selection));
+                self.retry_recording = Some(Retry {
+                    audio,
+                    target,
+                    command,
+                    selection,
+                });
                 self.session.offer_undo();
                 self.notice(&error, true, true);
             }

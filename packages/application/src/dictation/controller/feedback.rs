@@ -6,7 +6,7 @@ use speechify_core::settings::Settings;
 impl<P: Platform, E: Engines> Controller<P, E> {
     pub(super) fn apply_recording_feedback(&mut self, settings: &Settings, bar: Option<Bar>) {
         let mut bar = bar;
-        if let Some((_, held)) = self.deferred_feedback.take() {
+        if let Some(held) = self.deferred_feedback.take() {
             if settings.mute_while_dictating {
                 self.platform.mute(true);
                 self.muted = true;
@@ -14,7 +14,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             if settings.sounds {
                 self.platform.chime(Chime::Start);
             }
-            bar = bar.or(held);
+            bar = bar.or(held.bar);
         }
         if let Some(bar) = bar {
             self.platform.show(bar);

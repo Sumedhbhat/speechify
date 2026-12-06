@@ -20,7 +20,7 @@ impl TextStep for Style {
         if !formatting(&self.settings, context) {
             return text;
         }
-        let style = if context.whole() { context.category.style(&self.settings.styles) } else { Styling::Formal };
+        let style = if context.dictation() { context.category.style(&self.settings.styles) } else { Styling::Formal };
         crate::format::apply_style(&text, style)
     }
 }

@@ -24,6 +24,7 @@ pub struct Engine {
     pub(super) streaming: bool,
 }
 
+// SAFETY: an engine and its native handles are owned by one worker thread at a time.
 unsafe impl Send for Engine {}
 
 impl Engine {

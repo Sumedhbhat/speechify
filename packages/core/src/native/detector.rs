@@ -23,6 +23,7 @@ pub struct Detector {
     pub(super) session: *mut c_void,
 }
 
+// SAFETY: a detector and its native handles are owned by one worker thread at a time, like `Engine`.
 unsafe impl Send for Detector {}
 
 impl Detector {
