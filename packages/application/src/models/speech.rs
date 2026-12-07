@@ -55,19 +55,3 @@ impl Library {
         Ok(())
     }
 }
-
-#[cfg(feature = "fakes")]
-impl SpeechModel {
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-    pub fn installed(&self) -> bool {
-        self.installed
-    }
-    pub fn active(&self) -> bool {
-        self.active
-    }
-    pub fn teacher(&self) -> bool {
-        self.teacher
-    }
-}

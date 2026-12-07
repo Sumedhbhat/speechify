@@ -94,7 +94,6 @@ impl Key {
         })
     }
 
-    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     pub(super) fn name(self) -> String {
         match self {
             Key::Char(c) => c.to_string(),

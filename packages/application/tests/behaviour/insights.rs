@@ -1,4 +1,5 @@
-use speechify_application::insights::{compute, date};
+use speechify_application::insights::Insights;
+use speechify_application::library::Library;
 use speechify_core::context::Category;
 use speechify_core::store::{Clock, Dictation, Outcome};
 use speechify_core::testing::dictation;
@@ -9,21 +10,57 @@ const NOW: Clock = Clock {
     offset_min: 330,
 };
 
+fn now() -> Clock {
+    NOW
+}
+
+fn insights_on(clock: fn() -> Clock, rows: &[Dictation]) -> Insights {
+    let library = Library::open(&speechify_core::testing::temp_dir("insights"), clock).unwrap();
+    let store = crate::fakes::store(&library);
+    for row in rows {
+        let id = store.add_dictation(row).unwrap();
+        if let Some(wer) = row.teacher_wer {
+            store.save_review(id, "", "", wer, clock()).unwrap();
+        }
+    }
+    library.insights().unwrap()
+}
+
+fn figures(rows: &[Dictation]) -> Insights {
+    insights_on(now, rows)
+}
+
 fn at(days_ago: i64, text: &str, app: &str) -> Dictation {
     dictation(text, app, NOW.now - days_ago * 86_400)
 }
 
 #[test]
-fn calendar_dates() {
-    assert_eq!(date(0), "1970-01-01");
-    assert_eq!(date(DAY), "2026-01-14");
-    assert_eq!(date(19_782), "2024-02-29");
-    assert_eq!(date(-1), "1969-12-31");
+fn the_calendar_ends_today_in_the_users_time_zone() {
+    let days = figures(&[]).days;
+    assert_eq!(days.last().unwrap().date, "2026-01-14");
+    assert_eq!(days[days.len() - 2].date, "2026-01-13");
 }
 
 #[test]
-fn empty_history() {
-    let insights = compute(&[], NOW);
+fn the_calendar_knows_leap_days_and_days_before_1970() {
+    fn leap_day() -> Clock {
+        Clock {
+            now: 19_782 * 86_400,
+            offset_min: 0,
+        }
+    }
+    fn first_day() -> Clock {
+        Clock { now: 0, offset_min: 0 }
+    }
+    assert_eq!(insights_on(leap_day, &[]).days.last().unwrap().date, "2024-02-29");
+    let days = insights_on(first_day, &[]).days;
+    assert_eq!(days.last().unwrap().date, "1970-01-01");
+    assert_eq!(days[days.len() - 2].date, "1969-12-31");
+}
+
+#[test]
+fn an_empty_history_has_no_figures_but_a_full_calendar() {
+    let insights = figures(&[]);
     assert_eq!(
         (insights.words, insights.wpm, insights.streak, insights.median_ms),
         (0, 0, 0, 0)
@@ -35,7 +72,7 @@ fn empty_history() {
 }
 
 #[test]
-fn totals_speed_and_time_saved() {
+fn totals_speed_and_time_saved_count_only_delivered_dictations() {
     let mut slow = at(0, "one two three four five six seven eight nine ten", "Slack");
     slow.fixes = 3;
     slow.rewritten = true;
@@ -48,7 +85,7 @@ fn totals_speed_and_time_saved() {
         speech_ms: 0,
         ..at(0, "two words", "")
     };
-    let insights = compute(&[slow, cancelled, untimed], NOW);
+    let insights = figures(&[slow, cancelled, untimed]);
     assert_eq!(insights.words, 12);
     assert_eq!(insights.dictations, 2);
     assert_eq!(insights.wpm, 120);
@@ -62,11 +99,11 @@ fn totals_speed_and_time_saved() {
         duration_ms: 120_000,
         ..at(0, "x", "Docs")
     };
-    assert_eq!(compute(&[long], NOW).minutes_saved, 8);
+    assert_eq!(figures(&[long]).minutes_saved, 8);
 }
 
 #[test]
-fn streaks_weeks_and_bands() {
+fn streaks_weeks_and_activity_bands_follow_the_days_spoken() {
     let mut rows = vec![
         at(1, "a b", "A"),
         at(2, "a", "A"),
@@ -86,7 +123,7 @@ fn streaks_weeks_and_bands() {
         words: 800,
         ..at(8, "x", "A")
     });
-    let insights = compute(&rows, NOW);
+    let insights = figures(&rows);
     assert_eq!(insights.today_words, 0);
     assert_eq!(insights.streak, 3);
     assert_eq!(insights.longest_streak, 5);
@@ -95,12 +132,12 @@ fn streaks_weeks_and_bands() {
     let bands: Vec<u8> = insights.days.iter().rev().take(10).map(|d| d.band).collect();
     assert_eq!(bands, vec![0, 1, 1, 1, 0, 1, 2, 3, 4, 1]);
     rows.push(at(0, "today", "A"));
-    assert_eq!(compute(&rows, NOW).streak, 4);
-    assert_eq!(compute(&[at(4, "old", "A")], NOW).streak, 0);
+    assert_eq!(figures(&rows).streak, 4);
+    assert_eq!(figures(&[at(4, "old", "A")]).streak, 0);
 }
 
 #[test]
-fn breakdown_by_app_category_hour_and_weekday() {
+fn words_are_broken_down_by_app_category_hour_and_weekday() {
     let mut email = at(0, "a b c d e f", "Outlook");
     email.category = Category::Email;
     let mut chat = at(2, "a b", "Slack");
@@ -109,7 +146,7 @@ fn breakdown_by_app_category_hour_and_weekday() {
         created_at: (DAY - 1) * 86_400 + 23 * 3600 + 1800,
         ..at(0, "a b", "Slack")
     };
-    let insights = compute(&[email, chat, early], NOW);
+    let insights = figures(&[email, chat, early]);
     assert_eq!(
         insights
             .apps
@@ -143,10 +180,10 @@ fn teacher_agreement_is_never_reported_as_true_accuracy() {
         teacher_wer: Some(4.0),
         ..at(0, "c", "A")
     };
-    let insights = compute(&[a.clone(), b, at(0, "c", "A")], NOW);
+    let insights = figures(&[a.clone(), b, at(0, "c", "A")]);
     assert_eq!(insights.reviewed, 2);
     assert!((insights.teacher_agreement.unwrap() - 0.8).abs() < 1e-9);
-    assert_eq!(compute(&[a, c], NOW).teacher_agreement, Some(0.0));
+    assert_eq!(figures(&[a, c]).teacher_agreement, Some(0.0));
     assert_eq!(insights.accuracy, None);
     let json = serde_json::to_value(insights).unwrap();
     assert!(json["accuracy"].is_null());
@@ -167,7 +204,7 @@ fn command_speed_counts_spoken_instruction_not_generated_output() {
         speech_ms: 3500,
         ..at(0, "ordinary words", "Notes")
     };
-    let insights = compute(&[command, ordinary], NOW);
+    let insights = figures(&[command, ordinary]);
     assert_eq!(insights.wpm, 120);
     assert_eq!(insights.words, 107);
     assert_eq!(insights.apps[0].words, 107);

@@ -1,101 +1,4 @@
-use speechify_application::dictation::TAP_MS;
-use speechify_application::shortcuts::{Bind, Chord, Edge, Key, Shortcut, Tracker, SETTLE_MS};
-use speechify_core::settings::Hotkeys;
-use std::collections::BTreeSet;
-use Key::*;
-
-fn keys(list: &[Key]) -> BTreeSet<Key> {
-    list.iter().copied().collect()
-}
-
-fn windows() -> Hotkeys {
-    Hotkeys {
-        push_to_talk: "Ctrl+Win".into(),
-        hands_free: "Ctrl+Win+Space".into(),
-        command: "Ctrl+Win+Alt".into(),
-        paste_last: "Alt+Shift+Z".into(),
-        copy_last: String::new(),
-        cancel: "Esc".into(),
-    }
-}
-
-fn right_shift() -> Hotkeys {
-    Hotkeys {
-        push_to_talk: "Right Shift".into(),
-        hands_free: String::new(),
-        ..windows()
-    }
-}
-
-trait Edges {
-    fn edges(&mut self, pressed: &BTreeSet<Key>, now: u64) -> Vec<Edge>;
-}
-
-impl Edges for Tracker {
-    fn edges(&mut self, pressed: &BTreeSet<Key>, now: u64) -> Vec<Edge> {
-        self.update(pressed, now).into_iter().map(|(edge, _)| edge).collect()
-    }
-}
-
-fn fresh(hotkeys: &Hotkeys) -> Tracker {
-    let mut tracker = Tracker::new(hotkeys).unwrap();
-    assert_eq!(tracker.edges(&keys(&[]), 0), vec![]);
-    tracker
-}
-
-#[test]
-fn parses_names_and_aliases() {
-    assert_eq!(
-        Chord::parse("control + cmd + space").unwrap().to_string(),
-        "Ctrl+Meta+Space"
-    );
-    assert_eq!(Chord::parse("Alt+Shift+z").unwrap().to_string(), "Alt+Shift+Z");
-    assert_eq!(Chord::parse("F13").unwrap().to_string(), "F13");
-    assert_eq!(Chord::parse("option+return").unwrap().to_string(), "Alt+Enter");
-    assert_eq!(Chord::parse("caps lock").unwrap().keys().len(), 1);
-    assert_eq!(Chord::parse("Shift+Tab").unwrap().to_string(), "Shift+Tab");
-    for name in ["Right Shift", "rightshift", "right_shift"] {
-        assert_eq!(Chord::parse(name).unwrap().to_string(), "Right Shift", "{name}");
-    }
-    assert_eq!(
-        Chord::parse("left ctrl+right option").unwrap().to_string(),
-        "Left Ctrl+Right Alt"
-    );
-    assert_eq!(Chord::parse("Left Cmd+Space").unwrap().to_string(), "Left Meta+Space");
-    assert_eq!(Chord::parse("Left Win").unwrap().to_string(), "Left Meta");
-    assert_eq!(Chord::parse("right meta").unwrap().to_string(), "Right Meta");
-    assert_eq!(Chord::parse("Left Space").unwrap_err(), "Unknown key \"Left Space\"");
-    assert_eq!(Chord::parse("Right").unwrap_err(), "Unknown key \"Right\"");
-    assert_eq!(Key::from_name("Meta"), Meta);
-    assert_eq!(Key::from_name("Right Shift"), RightShift);
-    assert_eq!(Key::from_name("Left Alt"), LeftAlt);
-    assert_eq!(Key::from_name("Other"), Other);
-    for key in [
-        LeftCtrl, RightCtrl, LeftAlt, RightAlt, LeftShift, RightShift, LeftMeta, RightMeta,
-    ] {
-        assert_eq!(Key::from_name(&key.name()), key);
-    }
-}
-
-#[test]
-fn rejects_unusable_shortcuts() {
-    assert_eq!(
-        Chord::parse("Z").unwrap_err(),
-        "A shortcut needs Ctrl, Alt, Shift or the Windows/Command key"
-    );
-    assert_eq!(
-        Chord::parse("Ctrl+Alt+Shift+Z").unwrap_err(),
-        "A shortcut can have at most three keys"
-    );
-    assert_eq!(Chord::parse("Ctrl+Hyper").unwrap_err(), "Unknown key \"Hyper\"");
-    assert_eq!(Chord::parse("F99").unwrap_err(), "Unknown key \"F99\"");
-    assert_eq!(Chord::parse("").unwrap_err(), "Unknown key \"\"");
-    assert!(Tracker::new(&Hotkeys {
-        cancel: "Q".into(),
-        ..windows()
-    })
-    .is_err());
-}
+use super::*;
 
 #[test]
 fn either_side_holds_a_plain_modifier() {
@@ -112,7 +15,7 @@ fn either_side_holds_a_plain_modifier() {
 }
 
 #[test]
-fn hold_settles_then_release() {
+fn a_modifier_only_hold_goes_down_once_it_settles_and_up_when_let_go() {
     let mut tracker = fresh(&windows());
     assert_eq!(tracker.edges(&keys(&[Ctrl]), 0), vec![]);
     assert_eq!(tracker.edges(&keys(&[Ctrl, Meta]), 10), vec![]);
@@ -213,7 +116,7 @@ fn extra_keys_must_belong_to_a_single_extension() {
 }
 
 #[test]
-fn right_shift_only() {
+fn only_the_right_shift_key_holds_a_right_shift_shortcut() {
     let mut tracker = fresh(&right_shift());
     assert_eq!(tracker.edges(&keys(&[LeftShift]), 0), vec![]);
     assert!(!tracker.settling());
@@ -259,7 +162,7 @@ fn typing_with_right_shift_never_dictates() {
 }
 
 #[test]
-fn double_tap_right_shift() {
+fn two_quick_taps_of_right_shift_are_two_taps() {
     let mut tracker = fresh(&right_shift());
     let tap = vec![Edge::Down(Bind::PushToTalk), Edge::Up(Bind::PushToTalk), Edge::Released];
     tracker.edges(&keys(&[RightShift]), 0);
@@ -323,35 +226,6 @@ fn letting_go_as_a_letter_goes_down_is_typing() {
     tracker.edges(&keys(&[RightShift]), 0);
     assert_eq!(tracker.edges(&keys(&[Char('A')]), 60), vec![]);
     assert_eq!(tracker.edges(&keys(&[]), 120), vec![Edge::Released]);
-}
-
-fn double_right_shift() -> Hotkeys {
-    Hotkeys {
-        hands_free: "Right Shift x2".into(),
-        ..windows()
-    }
-}
-
-#[test]
-fn parses_a_double_tap() {
-    for text in ["Right Shift x2", " right shift X2 ", "Right Shift  x2"] {
-        let shortcut = Shortcut::parse(text).unwrap();
-        assert!(shortcut.double(), "{text}");
-        assert_eq!(shortcut.to_string(), "Right Shift x2", "{text}");
-    }
-    assert_eq!(Shortcut::parse("Ctrl+Win x2").unwrap().to_string(), "Ctrl+Meta x2");
-    let single = Shortcut::parse("Alt+Shift+Z").unwrap();
-    assert!(!single.double());
-    assert_eq!(single.to_string(), "Alt+Shift+Z");
-    assert_eq!(
-        Shortcut::parse("Right Shiftx2").unwrap_err(),
-        "Unknown key \"Right Shiftx2\""
-    );
-    assert_eq!(
-        Shortcut::parse("Z x2").unwrap_err(),
-        "A shortcut needs Ctrl, Alt, Shift or the Windows/Command key"
-    );
-    assert!(Bind::HandsFree.is_modifier_only(&double_right_shift()));
 }
 
 #[test]
@@ -480,15 +354,4 @@ fn holding_off_forgets_a_first_tap() {
     tracker.edges(&keys(&[]), 90);
     tracker.edges(&keys(&[RightShift]), 200);
     assert_eq!(tracker.edges(&keys(&[]), 280), vec![Edge::Released]);
-}
-
-#[test]
-fn modifier_only_detection_uses_the_configured_chord() {
-    let hotkeys = right_shift();
-    assert!(Bind::PushToTalk.is_modifier_only(&hotkeys));
-    assert!(Bind::Command.is_modifier_only(&hotkeys));
-    assert!(!Bind::HandsFree.is_modifier_only(&hotkeys));
-    assert!(!Bind::PasteLast.is_modifier_only(&hotkeys));
-    assert!(!Bind::Cancel.is_modifier_only(&hotkeys));
-    assert!(!Bind::CopyLast.is_modifier_only(&hotkeys));
 }

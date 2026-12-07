@@ -1,10 +1,10 @@
-use crate::library::{clock, library};
+use crate::fakes::{clock, library, store};
 use speechify_core::testing::dictation;
 
 #[test]
 fn lists_edits_flags_and_deletes_dictations_with_their_recordings() {
     let library = library("history");
-    let store = library.connect().unwrap();
+    let store = store(&library);
     let mut spoken = dictation("hello there", "Slack", clock().now - 60);
     spoken.audio = "one.wav".into();
     let first = store.add_dictation(&spoken).unwrap();
@@ -46,6 +46,6 @@ fn a_recording_missing_from_disk_reads_as_none() {
     let library = library("history-missing");
     let mut spoken = dictation("gone", "Slack", clock().now);
     spoken.audio = "gone.wav".into();
-    let id = library.connect().unwrap().add_dictation(&spoken).unwrap();
+    let id = store(&library).add_dictation(&spoken).unwrap();
     assert_eq!(library.recording(id).unwrap(), None);
 }

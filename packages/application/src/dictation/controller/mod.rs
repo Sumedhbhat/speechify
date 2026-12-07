@@ -21,10 +21,6 @@ mod review;
 mod start;
 mod stop;
 
-#[cfg(feature = "fakes")]
-pub use deliver::{app_name, targets_share_application};
-
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn matches_configured_speech_model(recorded_model: &str, speech_settings: &speechify_core::settings::Speech) -> bool {
     if speech_settings.remote_url.trim().is_empty() {
         let local_model = speechify_core::catalog::dictation();
@@ -65,7 +61,6 @@ struct HeldFeedback {
 }
 
 impl<P: Platform, E: Engines> Controller<P, E> {
-    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     pub(crate) fn new(platform: P, engines: E, store: Store) -> Self {
         let rewrite_settings = store.settings().rewrite;
         let speech_settings = store.settings().speech;
@@ -155,28 +150,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
 
 #[cfg(feature = "fakes")]
 impl<P: Platform, E: Engines> Controller<P, E> {
-    pub fn platform(&self) -> &P {
-        &self.platform
-    }
-    pub fn platform_mut(&mut self) -> &mut P {
-        &mut self.platform
-    }
-    pub fn store(&self) -> &Store {
-        &self.store
-    }
-    pub fn store_mut(&mut self) -> &mut Store {
-        &mut self.store
-    }
-    pub fn draft(&self) -> &Draft {
-        &self.draft
-    }
     pub fn session_mut(&mut self) -> &mut Session {
         &mut self.session
-    }
-    pub fn last_piece_recognition_ms(&self) -> u64 {
-        self.last_piece_recognition_ms
-    }
-    pub fn last_piece_recognition_ms_mut(&mut self) -> &mut u64 {
-        &mut self.last_piece_recognition_ms
     }
 }

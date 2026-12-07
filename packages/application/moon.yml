@@ -48,6 +48,7 @@ tasks:
       - "--html"
       - "--output-dir=coverage/application"
       - "--show-missing-lines"
+      - "--fail-uncovered-lines=0"
     inputs:
       - "**/*"
       - "project://^?filter=**/*&filter=!**/*.md"

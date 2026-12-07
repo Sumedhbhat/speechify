@@ -8,7 +8,6 @@ mod locked;
 mod tap_wait;
 
 pub const TAP_MS: u64 = 500;
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const LATE_MS: u64 = crate::shortcuts::SETTLE_MS + 100;
 pub const WARN_MS: u64 = 19 * 60_000;
 pub const LIMIT_MS: u64 = 20 * 60_000;

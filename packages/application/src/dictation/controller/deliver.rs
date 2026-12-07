@@ -2,7 +2,6 @@ use super::Controller;
 use crate::services::{Bar, Engines, Focus, Platform};
 use speechify_core::context::{categorize, restore_delay_ms, Os, Target};
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn targets_share_application(focused: &Target, recorded: &Target) -> bool {
     if !focused.process.is_empty() && !recorded.process.is_empty() {
         focused.process.eq_ignore_ascii_case(&recorded.process)
@@ -11,7 +10,6 @@ fn targets_share_application(focused: &Target, recorded: &Target) -> bool {
     }
 }
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn app_name(target: &Target) -> &str {
     if target.app.is_empty() {
         "that app"

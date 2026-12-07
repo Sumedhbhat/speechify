@@ -22,19 +22,3 @@ impl Library {
         }
     }
 }
-
-#[cfg(feature = "fakes")]
-impl TeacherStatus {
-    pub fn running(&self) -> bool {
-        self.running
-    }
-    pub fn last_run(&self) -> Option<i64> {
-        self.last_run
-    }
-    pub fn report(&self) -> Option<&Report> {
-        self.report.as_ref()
-    }
-    pub fn waiting(&self) -> usize {
-        self.waiting
-    }
-}

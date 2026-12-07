@@ -29,10 +29,3 @@ impl std::fmt::Display for Shortcut {
         write!(f, "{}{}", self.chord, if self.double { TWICE } else { "" })
     }
 }
-
-#[cfg(feature = "fakes")]
-impl Shortcut {
-    pub fn double(&self) -> bool {
-        self.double
-    }
-}

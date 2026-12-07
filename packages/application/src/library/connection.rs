@@ -24,7 +24,6 @@ impl Library {
         })
     }
 
-    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     pub(crate) fn connect(&self) -> Result<Store> {
         Store::open(&self.database())
     }
@@ -48,12 +47,10 @@ impl Library {
         Ok(Controller::new(platform, engines, store))
     }
 
-    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     pub(crate) fn store(&self) -> MutexGuard<'_, Store> {
         self.store.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     pub(crate) fn now(&self) -> Clock {
         (self.clock)()
     }
@@ -68,12 +65,5 @@ impl Library {
 
     pub fn audio_dir(&self) -> PathBuf {
         self.data_dir.join("audio")
-    }
-}
-
-#[cfg(feature = "fakes")]
-impl Library {
-    pub fn set_data_dir(&mut self, data_dir: PathBuf) {
-        self.data_dir = data_dir;
     }
 }

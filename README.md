@@ -187,7 +187,7 @@ npx moon run core:coverage application:coverage os:coverage desktop:coverage ui:
 | Project | Requirement |
 | --- | --- |
 | `core` | Every line (`--fail-uncovered-lines=0`) |
-| `application` | Report only (`--show-missing-lines`) |
+| `application` | Every line (`--fail-uncovered-lines=0` in `packages/application/moon.yml`) |
 | `os` | Every line except `packages/os/src/capture/device.rs` |
 | `desktop` | At most 53 uncovered lines (`--fail-uncovered-lines` in `desktop/moon.yml`) |
 | `ui` | 100% of lines, functions, branches and statements (`packages/ui/vitest.config.ts`) |
