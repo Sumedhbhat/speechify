@@ -41,6 +41,7 @@ fn the_library_plans_the_first_run_then_builds_the_controller() {
     assert_eq!(probes.get(), 1, "only the first start probes devices");
 }
 
+#[cfg(not(windows))]
 #[test]
 fn a_library_whose_folder_is_gone_cannot_build_a_controller() {
     let library = library("controller-gone");

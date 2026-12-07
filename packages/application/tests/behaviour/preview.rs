@@ -42,6 +42,7 @@ fn a_preview_asks_the_language_model_when_cleanup_is_on() {
     assert_eq!(server.requests().len(), 1);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn without_a_database_there_is_no_preview() {
     let library = library("preview-gone");

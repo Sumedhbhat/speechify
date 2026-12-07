@@ -1,7 +1,7 @@
 use crate::fakes::{listening, rig, Rig};
 use speechify_application::dictation::Event;
 use speechify_application::services::Bar;
-use speechify_application::shortcuts::{Edge, Key, Tracker, SETTLE_MS};
+use speechify_application::shortcuts::{Chord, Edge, Key, Tracker, SETTLE_MS};
 use std::collections::BTreeSet;
 
 struct Keyboard {
@@ -88,7 +88,9 @@ fn escape_cancels_and_paste_last_pastes_after_the_keys_are_let_go() {
     keyboard.hold(&mut rig, &[], 2100);
     rig.app.handle(Event::Undo);
     assert_eq!(rig.pasted(), ["Paste me again. "]);
-    keyboard.hold(&mut rig, &[Key::LeftAlt, Key::LeftShift, Key::Char('Z')], 3000);
+    let paste_last = Chord::parse(&rig.library.settings().hotkeys.paste_last).unwrap();
+    let paste_last: Vec<Key> = paste_last.keys().iter().copied().collect();
+    keyboard.hold(&mut rig, &paste_last, 3000);
     assert_eq!(rig.pasted().len(), 1);
     keyboard.hold(&mut rig, &[], 3100);
     assert_eq!(rig.pasted(), ["Paste me again. ", "Paste me again."]);
