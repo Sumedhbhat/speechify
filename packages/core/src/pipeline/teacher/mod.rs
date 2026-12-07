@@ -2,8 +2,8 @@ mod audio_steps;
 mod text_steps;
 
 use super::audio::{self, AudioStepFactory};
-use super::compose::{compose_part, Destination};
-use super::text::{sorted, Composed, Part, TextStepFactory};
+use super::compose::{compose_dictation, Destination};
+use super::text::{sorted, Composed, TextStepFactory};
 use crate::asr::Recognizer;
 use crate::audio::Trimmed;
 use crate::context::{Category, Target};
@@ -52,5 +52,5 @@ pub fn compose(
         rewriter,
     };
     let circuit = (&mut RewriteCircuit::default(), 0);
-    compose_part(raw, &to, circuit, Part::Dictation, "", teacher_steps(), false).composed
+    compose_dictation(raw, &to, circuit, teacher_steps(), false).composed
 }

@@ -17,7 +17,6 @@ fn noun(previous: &str, following: &str) -> bool {
     DETERMINERS.contains(&previous) || ["of", "about", "in", "for", "from", "with", "on"].contains(&following)
 }
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(crate) fn leading_break(text: &str) -> Option<&'static str> {
     let text = &super::fillers::remove(text, &mut super::Edits::default());
     let caps = BREAKS.captures(text).filter(|caps| caps.get(0).unwrap().start() == 0)?;

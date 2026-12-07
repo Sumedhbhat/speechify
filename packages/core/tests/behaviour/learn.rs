@@ -20,6 +20,8 @@ fn sound_alike_fixes_are_recognition_errors_and_rewordings_are_not() {
         ("github", "GitHub"),
         ("ekanatha", "Ekanatham"),
         ("vikram", "Vikraam"),
+        ("jon", "John"),
+        ("cinema", "sinema"),
     ] {
         assert!(sounds_alike(from, to), "{from} -> {to}");
     }
@@ -32,12 +34,6 @@ fn sound_alike_fixes_are_recognition_errors_and_rewordings_are_not() {
     ] {
         assert!(!sounds_alike(from, to), "{from} -> {to}");
     }
-    assert_eq!(
-        sound("Jumping over the quick brown fox, lazy dog, cinema")
-            .iter()
-            .collect::<String>(),
-        "JVMBVMKVFVRTVKVKBRVMFVSLVSVTVKSVMVMV"
-    );
 }
 
 #[test]

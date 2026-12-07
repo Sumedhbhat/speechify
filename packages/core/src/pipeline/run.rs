@@ -1,8 +1,8 @@
 use super::command::rewrite_selection;
-use super::compose::{compose_part, Destination};
+use super::compose::{compose_dictation, Destination};
 use super::live::{finish_blocks, Draft};
 use super::request::{paste_form, Outcome, Request};
-use super::text::{dictation_steps, Part};
+use super::text::dictation_steps;
 use crate::asr::{Hint, Recognizer};
 use crate::context::categorize;
 use crate::llm::Rewriter;
@@ -112,7 +112,7 @@ pub fn run_live(
         let rest = &heard.parts[used.min(heard.parts.len())..];
         let factories = dictation_steps();
         let part = if used == 0 || whole || heard.revised || format::reaches_back(&rest.join(" ")) {
-            compose_part(&raw, &to, (circuit, now_ms), Part::Dictation, "", factories, true)
+            compose_dictation(&raw, &to, (circuit, now_ms), factories, true)
         } else {
             finish_blocks(blocks, rest, &to, (circuit, now_ms), factories)
         };

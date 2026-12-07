@@ -46,6 +46,9 @@ fn work_that_panics_is_reported_as_an_error() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     };
-    assert_eq!(answer, Err(LOST.into()));
-    assert_eq!(Job::<()>::start(|_| panic!("boom")).wait(), Err(LOST.into()));
+    assert_eq!(answer, Err("The work stopped unexpectedly".into()));
+    assert_eq!(
+        Job::<()>::start(|_| panic!("boom")).wait(),
+        Err("The work stopped unexpectedly".into())
+    );
 }

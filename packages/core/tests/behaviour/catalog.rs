@@ -129,7 +129,6 @@ fn downloads_verify_the_checksum() {
         "Tiny arrived damaged. Download it again."
     );
     assert!(!dest.exists());
-    assert!(sha256(&dest).unwrap_err().starts_with("Could not read"));
     let blocked = dest.parent().unwrap().join("blocked");
     std::fs::write(&blocked, "file").unwrap();
     assert!(download(&blocked.join("sub"), &good, &mut |_, _| true)

@@ -159,19 +159,3 @@ impl Live {
         }))
     }
 }
-
-#[cfg(feature = "fakes")]
-impl Live {
-    pub fn spans(&self) -> &[Timed] {
-        &self.spans
-    }
-    pub fn last_pause_check_samples(&self) -> usize {
-        self.last_pause_check_samples
-    }
-    pub fn forget_last_pause_check(&mut self) {
-        self.last_pause_check_samples = 0;
-    }
-    pub fn has_pending_recognition(&self) -> bool {
-        self.pending_recognition.is_some()
-    }
-}

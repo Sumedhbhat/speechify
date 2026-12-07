@@ -1,5 +1,9 @@
 use speechify_core::audio::*;
 
+fn rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32).sqrt()
+}
+
 #[test]
 fn quiet_recordings_are_raised_and_silence_is_refused() {
     assert_eq!(normalize(&[]), None);
@@ -111,7 +115,7 @@ fn trims_to_the_spoken_part() {
     clip.extend(vec![0.0005; 16_000]);
     let trimmed = trim(&clip);
     assert_eq!(trimmed.speech_ms, 1000);
-    assert_eq!(trimmed.samples.len(), 16_000 + 10 * FRAME + 14 * FRAME);
+    assert_eq!(trimmed.samples.len(), 16_000 + 200 * 16 + 280 * 16);
     let abrupt = trim(&tone(400, 0.3));
     assert_eq!(abrupt.samples.len(), 6400);
     assert_eq!(abrupt.span, 0..6400);

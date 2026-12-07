@@ -95,7 +95,6 @@ pub fn notable_terms(text: &str) -> Vec<String> {
     terms
 }
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn sound(text: &str) -> Vec<char> {
     let letters: Vec<char> = text.to_lowercase().chars().filter(char::is_ascii_alphabetic).collect();
     let mut key: Vec<char> = Vec::new();

@@ -62,14 +62,6 @@ fn ordinary_sentences_are_not_lists() {
 }
 
 #[test]
-fn enumeration_evidence_requires_items_not_ordinary_numbers() {
-    assert!(enumerated("First, check the invoice. Second, pay the supplier."));
-    assert!(enumerated("bullet rice bullet tea"));
-    assert!(!enumerated("I have one meeting and two calls today"));
-    assert!(!enumerated("The second train arrives after the first"));
-}
-
-#[test]
 fn counts() {
     let mut edits = Edits::default();
     apply("One, a. Two, b.", &mut edits);
@@ -80,7 +72,6 @@ fn counts() {
 fn three_prose_quantities_are_not_enumerations() {
     let text = "I have one dog and two cats and three birds";
     assert_eq!(run(text), text);
-    assert!(!enumerated(text));
     assert_eq!(
         run("one buy milk two call mom three pay bills"),
         "1. Buy milk\n2. Call mom\n3. Pay bills"

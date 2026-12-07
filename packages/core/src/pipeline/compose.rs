@@ -65,7 +65,7 @@ pub fn compose_guarded(
         store,
         rewriter,
     };
-    compose_part(raw, &to, circuit, Part::Dictation, "", dictation_steps(), false).composed
+    compose_dictation(raw, &to, circuit, dictation_steps(), false).composed
 }
 
 pub(crate) fn spoken_words(raw: &str, to: &Destination, last: bool) -> usize {
@@ -87,24 +87,18 @@ pub(crate) fn services<'a>(to: &Destination<'a>, cooling: bool, words: usize, sa
     }
 }
 
-pub(crate) fn compose_part(
+pub(crate) fn compose_dictation(
     raw: &str,
     to: &Destination,
     (circuit, now_ms): (&mut RewriteCircuit, u64),
-    part: Part,
-    before: &str,
     factories: &[&'static TextStepFactory],
     record_steps: bool,
 ) -> CleanedPart {
-    let (said, last) = match part {
-        Part::Block { said, last } => (said, last),
-        Part::Dictation => (0, true),
-    };
-    let words = spoken_words(raw, to, last);
-    let services = services(to, circuit.cooling(now_ms), words, said);
+    let words = spoken_words(raw, to, true);
+    let services = services(to, circuit.cooling(now_ms), words, 0);
     let at = Where {
-        part,
-        before,
+        part: Part::Dictation,
+        before: "",
         target: to.target,
         category: to.category,
         record_steps,

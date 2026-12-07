@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+const MS: usize = speechify_core::audio::RATE as usize / 1000;
+
 const HINT: Hint = Hint {
     language: "en",
     vocabulary: &[],
@@ -34,9 +36,10 @@ fn pieces_end_in_pauses_and_the_rest_waits_for_the_end() {
     assert!(live.advance(&recording[..4800 * MS], &mut asr, &HINT).unwrap());
     assert_eq!(live.consumed_samples(), 4400 * MS);
     assert_eq!(asr.heard.len(), 1);
-    let scans = live.spans().iter().filter(|span| span.stage == Stage::Scan).count();
+    let spans = live.take_spans();
+    let scans = spans.iter().filter(|span| span.stage == Stage::Scan).count();
     assert_eq!(scans, 2);
-    assert_eq!(live.spans()[0].detail.audio_ms, Some(4300));
+    assert_eq!(spans[0].detail.audio_ms, Some(4300));
     let rest = &recording[live.consumed_samples()..];
     assert!(!live.advance(&rest[..2500 * MS], &mut asr, &HINT).unwrap());
     let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
@@ -183,9 +186,9 @@ fn a_piece_that_fails_on_its_own_thread_is_tried_again() {
         failed.is_some()
     });
     assert_eq!((failed.unwrap().as_str(), live.consumed_samples()), ("busy", 0));
-    live.forget_last_pause_check();
-    assert!(!live.advance(&recording, &mut asr, &HINT).unwrap());
-    assert_eq!(live.finish(&recording, &mut asr, &HINT).unwrap().unwrap().raw, "again");
+    let longer = join(&[recording.clone(), silence(LOOK_EVERY_MS)]);
+    assert!(!live.advance(&longer, &mut asr, &HINT).unwrap());
+    assert_eq!(live.finish(&longer, &mut asr, &HINT).unwrap().unwrap().raw, "again");
 }
 
 struct Patient;
@@ -216,11 +219,10 @@ fn a_cancelled_piece_is_told_to_stop_and_holds_nothing_up() {
     eventually(|| asr.busy());
     let mut next = Live::default();
     assert!(!next.advance(&recording, &mut asr, &HINT).unwrap());
-    assert_eq!(next.last_pause_check_samples(), 0);
     drop(live);
     eventually(|| !asr.busy());
     assert!(!next.advance(&recording, &mut asr, &HINT).unwrap());
-    assert!(next.has_pending_recognition());
+    eventually(|| asr.busy());
 }
 
 #[test]
@@ -422,8 +424,7 @@ fn a_feed_that_has_finished_counts_before_the_lag_is_judged() {
                 .unwrap()
         });
         assert!(!live.advance(&recording[1000 * MS..4500 * MS], asr, &HINT).unwrap());
-        eventually(|| !asr.busy());
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(asr.wait_alone(std::time::Duration::from_secs(5)));
         live
     };
     let talker = || Talker::new(&["Kept up. To", "Kept up. Too. Then"], "Kept up. Too. Then done.");
@@ -440,10 +441,19 @@ fn a_feed_that_has_finished_counts_before_the_lag_is_judged() {
 }
 
 #[test]
-fn a_sentence_ends_only_once_the_next_word_has_begun() {
-    assert_eq!(sentences_end("Hi. There", 0), Some(3));
-    assert_eq!(sentences_end("Hi. There", 3), None);
-    assert_eq!(sentences_end("Hi.", 0), None);
-    assert_eq!(sentences_end("3.5 kg", 0), None);
-    assert_eq!(sentences_end("Hi", 9), None);
+fn a_streamed_sentence_ends_only_once_the_next_word_has_begun() {
+    let recording = tone(4000, 0.3);
+    let mut asr = Talker::new(
+        &["Hi.", "Hi. There", "Hi. There it weighs 3.5 kg"],
+        "Hi. There it weighs 3.5 kg.",
+    );
+    let mut live = Live::default();
+    assert!(!live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
+    assert!(live.pieces().is_empty());
+    assert!(live.advance(&recording[1000 * MS..2000 * MS], &mut asr, &HINT).unwrap());
+    assert_eq!(live.pieces(), ["Hi."]);
+    assert!(!live.advance(&recording[2000 * MS..3000 * MS], &mut asr, &HINT).unwrap());
+    assert_eq!(live.pieces(), ["Hi."]);
+    let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
+    assert_eq!(heard.parts, ["Hi.", "There it weighs 3.5 kg."]);
 }

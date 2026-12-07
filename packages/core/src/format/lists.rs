@@ -183,7 +183,6 @@ fn assemble(intro: &str, items: Vec<String>, outro: &str) -> String {
     out
 }
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(crate) fn enumerated(text: &str) -> bool {
     let words: Vec<&str> = text.split_whitespace().collect();
     let introduced = words

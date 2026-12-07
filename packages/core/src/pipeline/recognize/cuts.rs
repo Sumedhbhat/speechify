@@ -1,6 +1,5 @@
 use crate::audio::RATE;
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(crate) const MS: usize = RATE as usize / 1000;
 pub const MIN_PIECE_MS: usize = 3_000;
 pub const PAUSE_MS: usize = 400;

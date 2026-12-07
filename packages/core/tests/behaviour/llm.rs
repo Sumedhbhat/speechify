@@ -186,16 +186,24 @@ fn cleanup_prompt_reflects_the_destination() {
 }
 
 #[test]
-fn cleanup_file_is_an_intro_then_one_rule_per_line() {
-    let mut lines = CLEANUP.lines();
+fn the_cleanup_prompt_is_an_intro_then_one_rule_per_line() {
+    let target = Target::default();
+    let (system, _) = cleanup_prompt("x", &brief(&target, &[], &[]));
+    let mut lines = system.lines();
     assert!(!lines.next().unwrap().is_empty());
     let rest: Vec<&str> = lines.filter(|line| !line.trim().is_empty()).collect();
     assert_eq!(rest[0], "Rules:");
     assert!(rest[1..].iter().all(|line| line.starts_with("- ") && line.len() > 2));
-    let medium = rest
-        .iter()
-        .filter(|line| line.starts_with("- Keep the speaker's own words"));
-    assert_eq!(medium.count(), 1);
+    let own_words = |system: &str| system.matches("- Keep the speaker's own words").count();
+    assert_eq!(own_words(&system), 1);
+    let mut medium = brief(&target, &[], &[]);
+    medium.level = Cleanup::Medium;
+    let (tighter, _) = cleanup_prompt("x", &medium);
+    assert_eq!(own_words(&tighter), 0);
+    assert_eq!(
+        tighter.matches("- Keep the speaker's meaning and every fact.").count(),
+        1
+    );
 }
 
 #[test]
@@ -400,4 +408,33 @@ fn command_code_fences_drop_the_language_tag() {
     );
     assert_eq!(vet_command("```hello```").as_deref(), Some("hello"));
     assert_eq!(vet_command("print('hello')").as_deref(), Some("print('hello')"));
+}
+
+#[test]
+fn a_list_answer_is_kept_only_when_the_speaker_listed_items() {
+    for (raw, list) in [
+        (
+            "First, check the invoice. Second, pay the supplier.",
+            "1. Check the invoice.\n2. Pay the supplier.",
+        ),
+        ("bullet rice bullet tea", "- Rice\n- Tea"),
+    ] {
+        assert_eq!(vet_cleanup(raw, list).as_deref(), Some(list), "{raw}");
+    }
+    for (raw, list) in [
+        (
+            "I have one meeting and two calls today",
+            "1. One meeting\n2. Two calls today",
+        ),
+        (
+            "The second train arrives after the first",
+            "1. The first\n2. The second train arrives",
+        ),
+        (
+            "I have one dog and two cats and three birds",
+            "1. One dog\n2. Two cats\n3. Three birds",
+        ),
+    ] {
+        assert_eq!(vet_cleanup(raw, list), None, "{raw}");
+    }
 }

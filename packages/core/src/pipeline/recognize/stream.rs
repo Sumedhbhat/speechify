@@ -202,7 +202,6 @@ fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic
     Ok((streamed, (speech / MS) as u64, started, started.elapsed()))
 }
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn sentences_end(text: &str, from: usize) -> Option<usize> {
     let tail = text.get(from..)?;
     let bytes = tail.as_bytes();

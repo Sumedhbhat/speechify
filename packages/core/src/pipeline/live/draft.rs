@@ -186,7 +186,6 @@ impl Draft {
         self.cleaning.is_some()
     }
 
-    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     pub(crate) fn settle(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
         if let Some(Cleaning { job, block }) = self.cleaning.take() {
             self.land(block, job.wait(), to, circuit);
@@ -244,14 +243,4 @@ fn without_model(cleaning: &Waiting, to: &Destination, lost: String) -> Cleaned 
         },
     });
     cleaned
-}
-
-#[cfg(feature = "fakes")]
-impl Draft {
-    pub fn blocks(&self) -> &[(String, Composed)] {
-        &self.blocks
-    }
-    pub fn whole(&self) -> bool {
-        self.whole
-    }
 }

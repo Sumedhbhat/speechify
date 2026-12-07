@@ -5,7 +5,6 @@ use crate::services::RewriteCircuit;
 use regex::Regex;
 use std::sync::LazyLock;
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 pub(crate) fn join_blocks<'a>(blocks: impl Iterator<Item = (&'a str, &'a str)>, literal: bool) -> String {
     static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+\.|-) ").unwrap());
     let mut joined = String::new();

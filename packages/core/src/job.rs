@@ -8,11 +8,10 @@ pub struct Job<T> {
     stop: Arc<AtomicBool>,
 }
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const LOST: &str = "The work stopped unexpectedly";
 
 impl<T: Send + 'static> Job<T> {
-    pub fn start(work: impl FnOnce(&AtomicBool) -> Result<T> + Send + 'static) -> Job<T> {
+    pub fn start(mut work: impl FnMut(&AtomicBool) -> Result<T> + Send + 'static) -> Job<T> {
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, result) = sync_channel(1);
         let flag = stop.clone();

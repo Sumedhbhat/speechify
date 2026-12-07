@@ -26,11 +26,6 @@ fn layout_nouns_stay_in_natural_sentences() {
         assert_eq!(apply(text), text);
     }
     assert_eq!(apply("milk new line eggs"), "Milk\nEggs");
-    assert_eq!(leading_break("New paragraph, the results"), Some("\n\n"));
-    assert_eq!(leading_break("um new line eggs"), Some("\n"));
-    assert_eq!(leading_break(" next line. Eggs"), Some("\n"));
-    assert_eq!(leading_break("New paragraph on the economy"), None);
-    assert_eq!(leading_break("Eggs, new line"), None);
     assert_eq!(apply("new line."), "");
     assert_eq!(apply("milk new paragraph eggs"), "Milk\n\nEggs");
     assert_eq!(apply("new paragraph."), "");

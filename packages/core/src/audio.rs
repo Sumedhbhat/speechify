@@ -1,7 +1,6 @@
 use crate::Result;
 
 pub const RATE: u32 = 16_000;
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 const FRAME: usize = 320;
 pub const MIN_SPEECH_MS: u64 = 160;
 
@@ -68,7 +67,6 @@ impl Resampler {
     }
 }
 
-#[cfg_attr(feature = "fakes", visibility::make(pub))]
 fn rms(frame: &[f32]) -> f32 {
     if frame.is_empty() {
         return 0.0;
