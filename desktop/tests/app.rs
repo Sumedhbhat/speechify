@@ -410,6 +410,7 @@ mod linux {
         fresh(world);
         hold(world, &["Shift_R"], &desk::tone(1.0, 0.5));
         assert_eq!(pasted(world), "Hello from the server. ");
+        world.events.bar("done");
         assert!(!world.server.requests("POST /v1/audio/transcriptions").is_empty());
         assert!(!world.server.requests("POST /api/chat").is_empty());
         eventually("the cleanup model to be warmed", || {
@@ -430,6 +431,7 @@ mod linux {
         });
         hold(world, &["Control_L", "Super_L", "Alt_L"], &desk::tone(1.0, 0.5));
         assert_eq!(pasted(world), "Hello from the server.");
+        world.events.bar("done");
         assert!(world.target.seen().contains(&"+c".to_string()));
         let chat = world.server.requests("POST /api/chat");
         assert!(String::from_utf8_lossy(chat.last().unwrap()).contains("the selected words"));
@@ -503,6 +505,7 @@ mod linux {
         settings(world, |_| {});
         world.target.release("Shift_R");
         assert_eq!(pasted(world).trim_end(), "Hello from the server.");
+        world.events.bar("done");
     }
 
     fn a_second_launch_controls_the_running_app(world: &World) {
