@@ -205,13 +205,18 @@ fn a_foreground_start_in_a_wayland_session_opens_the_window() {
     let mut session = Session::start("wayland");
     session.set("XDG_SESSION_TYPE", "wayland");
     session.unset("SPEECHIFY_NATIVE_DIR");
-    let child = session.launch(&[]);
+    let mut child = session.launch(&[]);
     desk::eventually("the main window", || {
         desk::mapped_titles().contains(&"Speechify".to_string())
     });
     desk::eventually("the first start", || {
         session.diagnostics().contains("stage=keyboard.available no")
     });
+    desk::eventually("the shortcut reader", || {
+        session.diagnostics().contains("stage=keyboard.reader.open end")
+    });
+    std::thread::sleep(Duration::from_secs(7));
+    assert!(child.try_wait().unwrap().is_none());
     session.quit(child);
     assert!(!desk::mapped_titles().contains(&"Speechify".to_string()));
 }
