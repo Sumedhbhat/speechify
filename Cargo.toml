@@ -10,6 +10,9 @@ license = "MIT"
 repository = "https://github.com/Sumedhbhat/speechify"
 
 [workspace.dependencies]
+# Test features for application. Keep production paths in member manifests for Moon.
+speechify-core = { path = "packages/core" }
+
 active-win-pos-rs = "=0.11.0"
 arboard = { version = "=3.7.0", default-features = false }
 chrono = { version = "=0.4.45", default-features = false }

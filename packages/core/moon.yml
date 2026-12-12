@@ -2,27 +2,6 @@ language: rust
 layer: library
 tags: ["layer/engine", "scope/speech"]
 
-project:
-  metadata:
-    cargo:
-      package:
-        name: speechify-core
-        description: "Platform-independent dictation logic: formatting, sessions, storage, insights and learning"
-      dev-features:
-        core: ["fakes"]
-      dependencies:
-        serde: { features: ["derive"] }
-        serde_json: {}
-        rusqlite: { features: ["bundled"] }
-        regex: {}
-        ureq: { features: ["json"] }
-        sha2: {}
-        inventory: {}
-        libloading: {}
-        visibility: { optional: true }
-      features:
-        fakes: ["dep:visibility"]
-
 tasks:
   lint:
     script: "cargo fmt -p speechify-core --check && cargo clippy -p speechify-core --all-targets --all-features --locked -- -D warnings && ast-grep scan --error packages/core && ast-grep test --skip-snapshot-tests"

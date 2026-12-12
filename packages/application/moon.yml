@@ -1,25 +1,6 @@
 language: rust
 layer: library
 tags: ["layer/application", "scope/product"]
-dependsOn: ["core"]
-
-project:
-  metadata:
-    cargo:
-      package:
-        name: speechify-application
-        description: "The use cases behind the desktop: dictation, review, history, vocabulary, settings and models, reached through the platform and engine contracts"
-      dev-features:
-        core: ["fakes"]
-        application: ["fakes"]
-      dependencies:
-        serde: { features: ["derive"] }
-        serde_json: {}
-        visibility: { optional: true }
-      features:
-        fakes: ["dep:visibility"]
-      dev-dependencies:
-        rusqlite: { features: ["bundled"] }
 
 tasks:
   lint:

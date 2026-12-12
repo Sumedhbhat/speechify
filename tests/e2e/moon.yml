@@ -1,22 +1,7 @@
 language: rust
 layer: automation
 tags: ["layer/e2e", "scope/desktop"]
-dependsOn: ["application", "core", "ui"]
-
-project:
-  metadata:
-    cargo:
-      package:
-        name: speechify-e2e
-        description: "Test backend for the Playwright UI suite"
-        publish: false
-      bin:
-        - name: seed
-          path: src/main.rs
-      dependencies:
-        serde: { features: ["derive"] }
-        serde_json: {}
-        chrono: { features: ["clock"] }
+dependsOn: ["ui"]
 
 tasks:
   lint:

@@ -14,12 +14,12 @@ speechify/
     performance/
       perf/                   perf         speechify-perf         the performance gate: speed of the default models and the cleanup scenarios
       bench/                  bench        speechify-bench        offline evaluation of the engine on recorded clips
-    ci/                       cargo-manifests.mjs (writes each crate's Cargo.toml), check-graph.mjs (Cargo and moon dependency parity), same-build.py (compares two perf builds)
+    ci/                       check-graph.py (workspace inheritance and Cargo/Moon dependency checks), same-build.py (compares two perf builds)
     lint/                     ast-grep rules and their tests (sgconfig.yml at the root points here)
   tests/
     e2e/                      e2e          speechify-e2e          Playwright tests of the interface against isolated, seeded libraries
   scripts/                    fetch-native.py, Linux bootstrap helpers
-  .moon/                      workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups), tasks/rust.yml (regenerates the crate manifests before every Rust task)
+  .moon/                      workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups), toolchains.yml (Rust dependency inference)
 ```
 
 `desktop/` is the one executable. The libraries it is built from are under `packages/`, and the offline quality tools under `tools/performance/`. Dependencies go one way:
@@ -59,21 +59,17 @@ Desktop’s direct engine access belongs in `desktop/src/wiring/`, and commands 
 
 Each project's tasks and their inputs are in its `moon.yml`. Inputs that several projects share, such as the Rust toolchain files or the CI setup, are file groups in `.moon/tasks/all.yml`. A task also depends on the files of the projects it uses, except their Markdown.
 
-The edges are `dependsOn` in each `moon.yml`. Both `desktop` and `e2e` list `ui`. Desktop embeds the built interface and Playwright loads it from Vite.
+Moon's Rust plugin infers project dependencies from direct paths in each crate's `Cargo.toml`. Both `desktop` and `e2e` still list `ui` in `moon.yml` under `dependsOn`. Desktop embeds the built interface and Playwright loads it from Vite.
 
 ### Cargo manifests
 
-Only the root `Cargo.toml` is in git. It holds the workspace, the version and every external dependency's version under `[workspace.dependencies]`. Each crate's `Cargo.toml` is generated from its `moon.yml` by `tools/ci/cargo-manifests.mjs` and ignored by git:
+Edit the tracked manifests directly. The root `Cargo.toml` lists the workspace members, defines the shared version, edition and license in `[workspace.package]`, and pins external libraries in `[workspace.dependencies]`. Each crate selects the libraries and features it needs.
 
-- `project.metadata.cargo` in `moon.yml` names the crate and lists the external dependencies it uses, by kind (`dependencies`, `dev-dependencies`, `build-dependencies`, `target.<cfg>.<kind>`), with the features it turns on. They become `workspace = true` entries, and setting a version there is an error.
-- Every `dependsOn` edge to another Rust project becomes a path dependency, in the table its Moon scope names (`production`, `development` or `build`). `dev-features` adds features to an existing edge for tests only, as `application` does with `core`'s `fakes`.
-- The package version, edition and license come from the root `[workspace.package]` and cannot be overridden. Other package fields, `features` and `bin` are copied as written.
+- For an external dependency, use `serde.workspace = true` or `serde = { workspace = true, features = ["derive"] }`. To change a pin, edit the root and run `cargo update -p <crate> --precise <version>`. Commit the updated `Cargo.lock`.
+- For another project, use a direct path such as `speechify-core = { path = "../core" }` in `application`. Moon's Rust plugin 1.0.12 misses paths inherited from the workspace, so those relationships would escape layer checks and affected-project detection.
+- When `application` tests enable `core`'s `fakes` feature, only the extra `[dev-dependencies]` entry inherits the path. Both entries resolve to the same crate. Repeating the direct path in both tables makes this plugin classify the production dependency as development-only.
 
-`npm ci` and `npm install` generate them (`postinstall`), as do `npm run tauri` and the `cargo-manifests` task that every Rust task depends on. After editing a `moon.yml` by hand, `npm run sync:cargo` rewrites them before you call `cargo` directly. Writes are atomic and skipped when nothing changed, so parallel runs are safe. Do not edit the generated files.
-
-`tools/ci/check-graph.mjs` reads the manifests through `cargo metadata` and fails CI if their path dependencies and Moon's edges differ.
-
-Dependabot does not update Cargo dependencies, because the member manifests are not in git. To bump a direct dependency, edit `[workspace.dependencies]` in the root `Cargo.toml`, then run `cargo update -p <crate> --precise <version>`. The tracked `Cargo.lock` records every resolved crate.
+After `npm ci`, run `python3 tools/ci/check-graph.py` with Python 3.11 or newer. CI uses the same check to verify inheritance and compare inferred dependencies and production scopes with `cargo metadata`.
 
 | Project | Targets | Runs when |
 | --- | --- | --- |
@@ -86,7 +82,7 @@ Dependabot does not update Cargo dependencies, because the member manifests are 
 | `bench` | `lint`, `test` | `tools/performance/bench/` or `packages/core/` changes |
 | `e2e` | `lint`, `test`, `run` | `run` drives the interface in Chromium and is affected by changes to `tests/e2e/`, `ui`, `application`, `core`, or the shared Rust and npm files. `lint` checks the specs and adapter. `test` runs the Rust fixture tests |
 
-`measure` is the performance gate. It leaves `Cargo.lock` out of Moon's inputs. What a crate uses is in its `moon.yml`, so changes to `packages/core/moon.yml` reach the gate. The root `Cargo.toml` is also an input, so any edit to it, including a pin `perf` does not use, runs the gate. On a platform where the pull request's `perf` binary is the same as the base's, only the pull request's build is measured. A lockfile-only change still runs every Rust test.
+`measure` is the performance gate. It leaves `Cargo.lock` out of Moon's inputs. Changes to `packages/core/Cargo.toml` reach the gate through the direct dependency on `core`. The root `Cargo.toml` is also an input, so any edit to it, including a pin `perf` does not use, runs the gate. On a platform where the pull request's `perf` binary is the same as the base's, only the pull request's build is measured. A lockfile-only change still runs every Rust test.
 
 The CI and moon setup means `.moon/`, `tools/ci/` and `.github/workflows/ci.yml`. A change there reaches every task. A change only to `docs/` or a top-level Markdown file reaches none.
 

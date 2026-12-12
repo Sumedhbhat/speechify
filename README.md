@@ -118,11 +118,11 @@ Windows needs the MSVC build tools and WebView2, macOS the Xcode command line to
 
 ```
 python3 scripts/fetch-native.py      # speech runtime into desktop/resources/native (use `python` on Windows)
-npm ci                               # also writes each crate's Cargo.toml from its moon.yml
+npm ci                               # Node dependencies and Playwright Chromium
 npm run tauri -- dev                 # Vite dev server plus the app
 ```
 
-`fetch-native.py` downloads the pinned transcribe.cpp wheel, checks its SHA-256 and unpacks only the native libraries; rerunning it is a no-op. A debug build of the desktop app loads the runtime from `SPEECHIFY_NATIVE_DIR` when it is set; release builds, including installed ones, always use the bundled runtime. The app downloads speech models itself. After editing a `moon.yml` by hand, run `npm run sync:cargo` before calling `cargo` directly.
+`fetch-native.py` downloads the pinned transcribe.cpp wheel, checks its SHA-256 and unpacks only the native libraries; rerunning it is a no-op. A debug build of the desktop app loads the runtime from `SPEECHIFY_NATIVE_DIR` when it is set; release builds, including installed ones, always use the bundled runtime. The app downloads speech models itself. All [Cargo manifests](docs/architecture.md#cargo-manifests) are checked in, so Cargo can read the workspace immediately after checkout.
 
 Without root on Linux, unpack the packages into `.build/sysroot` instead:
 
