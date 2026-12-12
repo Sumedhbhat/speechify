@@ -14,7 +14,7 @@ speechify/
     performance/
       perf/                   perf         speechify-perf         the performance gate: speed of the default models and the cleanup scenarios
       bench/                  bench        speechify-bench        offline evaluation of the engine on recorded clips
-    ci/                       check-graph.py (workspace inheritance and Cargo/Moon dependency checks), same-build.py (compares two perf builds)
+    ci/                       same-build.py (compares two perf builds)
     lint/                     ast-grep rules and their tests (sgconfig.yml at the root points here)
   tests/
     e2e/                      e2e          speechify-e2e          Playwright tests of the interface against isolated, seeded libraries
@@ -69,7 +69,7 @@ Edit the tracked manifests directly. The root `Cargo.toml` lists the workspace m
 - For another project, use a direct path such as `speechify-core = { path = "../core" }` in `application`. Moon's Rust plugin 1.0.12 misses paths inherited from the workspace, so those relationships would escape layer checks and affected-project detection.
 - When `application` tests enable `core`'s `fakes` feature, only the extra `[dev-dependencies]` entry inherits the path. Both entries resolve to the same crate. Repeating the direct path in both tables makes this plugin classify the production dependency as development-only.
 
-After `npm ci`, run `python3 tools/ci/check-graph.py` with Python 3.11 or newer. CI uses the same check to verify inheritance and compare inferred dependencies and production scopes with `cargo metadata`.
+Cargo resolves dependencies and checks the lockfile during `--locked` builds. Moon applies the workspace's layer and tag rules when it builds the project graph, including during CI's affected-task query. Keeping external versions at the root is a repository convention. Cargo allows a member to declare its own version.
 
 | Project | Targets | Runs when |
 | --- | --- | --- |
