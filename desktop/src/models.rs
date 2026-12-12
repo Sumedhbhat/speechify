@@ -110,13 +110,18 @@ impl Models {
         }
     }
 
-    fn open(&self, model: &catalog::Model, device: &str) -> Result<(Diagnosed, String)> {
+    fn require_installed(&self, model: &catalog::Model) -> Result<()> {
         if !catalog::installed(&self.models_dir, model) {
             return Err(format!(
                 "{} is not downloaded yet. Open Speechify and download it under Models.",
                 model.name
             ));
         }
+        Ok(())
+    }
+
+    fn open(&self, model: &catalog::Model, device: &str) -> Result<(Diagnosed, String)> {
+        self.require_installed(model)?;
         let mut engine = diagnostics::trace_result("model.open", || {
             Engine::open(&self.runtime_dir, &catalog::path(&self.models_dir, model), device)
         })?;
@@ -140,6 +145,7 @@ impl Models {
             return Ok(());
         }
         self.everyday = None;
+        *self.status.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = SpeechStatus::default();
         let loaded = if speech.remote_url.trim().is_empty() {
             self.open(&catalog::dictation(), &speech.device)
         } else {
@@ -172,10 +178,6 @@ impl Models {
                 Err(error)
             }
         }
-    }
-
-    pub fn preload(&mut self, settings: &Settings) {
-        let _ = diagnostics::trace_result("model.preload", || self.load_everyday(settings));
     }
 
     pub fn release_teacher(&mut self) {
@@ -253,6 +255,42 @@ impl Engines for Models {
         Ok((recognizer, self.teacher_chat.as_ref().map(|chat| chat as &dyn Rewriter)))
     }
 
+    fn preload(&mut self, settings: &Settings) {
+        let _ = diagnostics::trace_result("model.preload", || self.load_everyday(settings));
+    }
+
+    fn standby(&mut self, settings: &Settings) {
+        let error = if settings.speech.remote_url.trim().is_empty() {
+            self.require_installed(&catalog::dictation()).err()
+        } else {
+            None
+        };
+        *self.status.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = SpeechStatus {
+            ready: error.is_none(),
+            device: String::new(),
+            error: error.unwrap_or_default(),
+        };
+    }
+
+    fn release(&mut self) -> bool {
+        if self
+            .everyday
+            .as_ref()
+            .is_some_and(|(_, recognizer)| !recognizer.wait_alone(Duration::ZERO))
+        {
+            return false;
+        }
+        if self.everyday.take().is_some() {
+            diagnostics::event("model.release", "unused");
+            self.status
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .device
+                .clear();
+        }
+        true
+    }
+
     fn warm(&mut self, settings: &Settings) {
         // Ollama unloads idle models; nudge it while the user is still speaking
         // so the cleanup that follows does not wait for a reload.
@@ -267,3 +305,7 @@ impl Engines for Models {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/models.rs"]
+mod tests;

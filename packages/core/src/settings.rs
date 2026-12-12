@@ -59,6 +59,36 @@ pub enum Retention {
     Never,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Unload {
+    Never,
+    Immediately,
+    #[default]
+    #[serde(rename = "after_15_minutes")]
+    After15Minutes,
+    #[serde(rename = "after_30_minutes")]
+    After30Minutes,
+    #[serde(rename = "after_45_minutes")]
+    After45Minutes,
+    #[serde(rename = "after_1_hour")]
+    After1Hour,
+}
+
+impl Unload {
+    pub fn after_ms(self) -> Option<u64> {
+        let minutes = match self {
+            Unload::Never => return None,
+            Unload::Immediately => 0,
+            Unload::After15Minutes => 15,
+            Unload::After30Minutes => 30,
+            Unload::After45Minutes => 45,
+            Unload::After1Hour => 60,
+        };
+        Some(minutes * 60_000)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hotkeys {
@@ -116,6 +146,7 @@ pub struct Speech {
     pub remote_url: String,
     pub remote_key: String,
     pub remote_model: String,
+    pub unload: Unload,
 }
 
 impl Default for Speech {
@@ -126,6 +157,7 @@ impl Default for Speech {
             remote_url: String::new(),
             remote_key: String::new(),
             remote_model: "whisper-large-v3-turbo".into(),
+            unload: Unload::default(),
         }
     }
 }

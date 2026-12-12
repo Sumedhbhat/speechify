@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter};
 pub enum WorkerMessage {
     Input(Event),
     Reload,
+    ModelDownloaded,
     Teacher,
     StartupToggle,
     Quit,
@@ -253,26 +254,32 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                     return;
                 }
             };
-            let settings = controller.settings();
-            controller.engines.preload(&settings);
+            controller.preload();
             if controller.apply_retention() {
                 let _ = app.emit("history-changed", ());
             }
             let mut last_retention_check = Instant::now();
+            let mut last_unload_check = Instant::now();
             let mut last_recording_tick = Instant::now();
             // Shortcuts received while a blocking operation runs cannot describe
             // the present key state. Never replay them as a new recording.
             let mut accept_after = Instant::now();
             let mut reload = false;
+            let mut model_downloaded = false;
             loop {
                 if state.quitting.load(Ordering::SeqCst) {
                     break;
                 }
-                if reload && controller.is_idle() {
+                if (reload || model_downloaded) && controller.is_idle() {
                     if controller.apply_retention() {
                         let _ = app.emit("history-changed", ());
                     }
-                    controller.engines.preload(&controller.settings());
+                    if model_downloaded {
+                        controller.preload();
+                        model_downloaded = false;
+                    } else {
+                        controller.reload();
+                    }
                     reload = false;
                     accept_after = Instant::now();
                 }
@@ -328,11 +335,22 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                         None
                     }
                     Ok(QueuedMessage {
+                        message: WorkerMessage::ModelDownloaded,
+                        ..
+                    }) => {
+                        model_downloaded = true;
+                        None
+                    }
+                    Ok(QueuedMessage {
                         message: WorkerMessage::Teacher,
                         ..
                     }) => Some(true),
                     Err(RecvTimeoutError::Timeout) => {
                         if !controller.is_idle() {
+                            None
+                        } else if last_unload_check.elapsed() >= Duration::from_secs(1) {
+                            last_unload_check = Instant::now();
+                            controller.release_if_unused();
                             None
                         } else if last_retention_check.elapsed() > Duration::from_secs(60) {
                             last_retention_check = Instant::now();

@@ -6,7 +6,7 @@ use speechify_core::context::{categorize, restore_delay_ms, Os, PasteKeys, Targe
 use speechify_core::live::Live;
 use speechify_core::llm::Rewriter;
 use speechify_core::pipeline::{self, Destination, Draft, Outcome, Request, RewriteCircuit};
-use speechify_core::settings::{Retention, Settings};
+use speechify_core::settings::{Retention, Settings, Unload};
 use speechify_core::store::{self, Clock, Store};
 use speechify_core::trace::{Stage, Timed};
 use speechify_core::{teacher, Result};
@@ -57,6 +57,9 @@ pub trait Engines {
     fn everyday(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)>;
     fn teacher(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)>;
     fn warm(&mut self, settings: &Settings);
+    fn preload(&mut self, settings: &Settings);
+    fn standby(&mut self, settings: &Settings);
+    fn release(&mut self) -> bool;
 }
 
 fn targets_share_application(focused: &Target, recorded: &Target) -> bool {
@@ -104,6 +107,7 @@ pub struct Controller<P: Platform, E: Engines> {
     timed_speech_settings: speechify_core::settings::Speech,
     rewrite_circuit: RewriteCircuit,
     rewrite_settings: speechify_core::settings::Rewrite,
+    used_ms: Option<u64>,
 }
 
 impl<P: Platform, E: Engines> Controller<P, E> {
@@ -131,6 +135,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             timed_speech_settings: speech_settings,
             rewrite_circuit: RewriteCircuit::default(),
             rewrite_settings,
+            used_ms: None,
         }
     }
 
@@ -279,6 +284,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         }
         let pending = self.platform.recorded(self.draft.live.consumed_samples());
         self.sync_rewrite_settings(settings);
+        self.used_ms = Some(self.platform.monotonic_ms());
         let Ok((recognizer, rewriter)) = self.engines.everyday(settings) else { return };
         let vocabulary = self.store.vocabulary();
         let hint = Hint {
@@ -321,6 +327,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     fn start(&mut self, settings: &Settings, defer_feedback: bool, at: u64) -> bool {
         // Remember where the text is headed before the bar or anything else can take focus.
         self.target = self.platform.target();
+        self.timed_speech_settings.unload = settings.speech.unload;
         if self.timed_speech_settings != settings.speech {
             self.last_piece_recognition_ms = 0;
             self.timed_speech_settings = settings.speech.clone();
@@ -382,6 +389,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         // The last speech actually recognised says how slow the recogniser
         // is; a silent ending says nothing and leaves the measure as it was.
         self.last_piece_recognition_ms = draft.live.last_recognition_ms();
+        self.used_ms = Some(self.platform.monotonic_ms());
         let ending = match &outcome {
             Ok(Outcome::Silent) => Some((store::Ending::Silent, String::new())),
             Ok(Outcome::Nothing) => Some((store::Ending::Nothing, String::new())),
@@ -536,6 +544,36 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             Some(Err(error)) => self.notice(&error, true, false),
             None => self.notice("Nothing to copy yet", false, false),
         }
+    }
+
+    pub fn preload(&mut self) {
+        self.prepare_speech(true);
+    }
+
+    pub fn reload(&mut self) {
+        self.prepare_speech(self.used_ms.is_some());
+    }
+
+    fn prepare_speech(&mut self, load_if_timed: bool) {
+        let settings = self.store.settings();
+        let unload = settings.speech.unload;
+        if unload == Unload::Never || (load_if_timed && unload != Unload::Immediately) {
+            self.engines.preload(&settings);
+            self.used_ms = Some(self.platform.monotonic_ms());
+        } else {
+            self.release_if_unused();
+            self.engines.standby(&settings);
+        }
+    }
+
+    pub fn release_if_unused(&mut self) -> bool {
+        let Some(used) = self.used_ms else { return false };
+        let Some(keep) = self.store.settings().speech.unload.after_ms() else { return false };
+        if !self.is_idle() || self.platform.monotonic_ms().saturating_sub(used) < keep || !self.engines.release() {
+            return false;
+        }
+        self.used_ms = None;
+        true
     }
 
     pub fn apply_retention(&mut self) -> bool {

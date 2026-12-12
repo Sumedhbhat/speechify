@@ -239,6 +239,7 @@ testModelSetup.describe("Model setup", () => {
     const server = page.getByLabel("Server", { exact: true });
     const rewrite = page.getByRole("switch", { name: "Tidy text with a language model" });
     const minWords = page.getByLabel("Skip short dictations");
+    const unload = page.getByLabel("Keep speech model loaded");
     await rewrite.check();
     await server.fill("http://localhost:11435/v1");
     await server.press("Tab");
@@ -250,6 +251,7 @@ testModelSetup.describe("Model setup", () => {
     await minWords.fill("12");
     await minWords.press("Tab");
     await device.selectOption("cpu");
+    await unload.selectOption("after_30_minutes");
     await timeout.clear();
     await timeout.press("Tab");
     await expect(timeout).toHaveValue("500");
@@ -265,6 +267,7 @@ testModelSetup.describe("Model setup", () => {
     await waitForSavedSettings(page, {
       speech: {
         device: "cpu",
+        unload: "after_30_minutes",
         remote_url: "http://localhost:8080/v1",
         remote_key: "test-key",
         remote_model: "local-transcriber",
@@ -275,6 +278,7 @@ testModelSetup.describe("Model setup", () => {
     await page.reload();
     await openPage(page, "Models");
     await expect(device).toHaveValue("cpu");
+    await expect(unload).toHaveValue("after_30_minutes");
     await expect(timeout).toHaveValue("1500");
     await expect(minWords).toHaveValue("12");
     await expect(rewrite).toBeChecked();

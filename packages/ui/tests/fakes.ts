@@ -26,6 +26,7 @@ export function settings(): Settings {
     styles: { personal: "casual", work: "formal", email: "formal", other: "casual" },
     speech: {
       device: "auto",
+      unload: "after_15_minutes",
       language: "en",
       remote_url: "",
       remote_key: "",
