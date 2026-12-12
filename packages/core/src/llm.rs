@@ -242,16 +242,23 @@ pub fn cleanup_prompt(raw: &str, brief: &Brief) -> (String, String) {
             system.push_str(&format!("RAW: {heard}\nRESULT: {ideal}\n\n"));
         }
     }
+    (
+        system.trim_end().to_string(),
+        cleanup_input(raw, brief.target, brief.before),
+    )
+}
+
+pub(crate) fn cleanup_input(raw: &str, target: &Target, before: &str) -> String {
     let mut user = String::new();
-    if !brief.target.app.is_empty() {
-        user.push_str(&format!("CONTEXT: typing into {}", brief.target.app));
-        if !brief.target.title.is_empty() {
-            let title: String = brief.target.title.chars().take(120).collect();
+    if !target.app.is_empty() {
+        user.push_str(&format!("CONTEXT: typing into {}", target.app));
+        if !target.title.is_empty() {
+            let title: String = target.title.chars().take(120).collect();
             user.push_str(&format!(", window \"{title}\""));
         }
         user.push_str("\n\n");
     }
-    let before = brief.before.trim();
+    let before = before.trim();
     if !before.is_empty() {
         let skip = before.chars().count().saturating_sub(BEFORE_CHARS);
         let tail: String = before.chars().skip(skip).collect();
@@ -261,7 +268,7 @@ pub fn cleanup_prompt(raw: &str, brief: &Brief) -> (String, String) {
         ));
     }
     user.push_str(&format!("RAW:\n<<<\n{raw}\n>>>"));
-    (system.trim_end().to_string(), user)
+    user
 }
 
 pub fn command_prompt(selected: &str, instruction: &str, vocabulary: &[String]) -> (String, String) {
