@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@ast-grep/cli": "0.51.3",
-    "@babel/core": "7.29.13",
+    "@babel/core": "8.1.4",
     "@moonrepo/cli": "2.6.6",
     "@playwright/test": "1.65.1",
     "@rolldown/plugin-babel": "0.3.1",
