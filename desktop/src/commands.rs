@@ -245,7 +245,7 @@ pub fn download_model(app: AppHandle, shared: App, id: String) -> Result<()> {
         download.run(&shared.library.models_dir(), |progress: Progress| {
             let _ = app.emit("model-progress", progress);
         });
-        shared.send(WorkerMessage::Reload);
+        shared.send(WorkerMessage::ModelDownloaded);
     });
     Ok(())
 }

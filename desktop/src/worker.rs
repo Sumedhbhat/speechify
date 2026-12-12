@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter};
 pub enum WorkerMessage {
     Input(Event),
     Reload,
+    ModelDownloaded,
     Teacher,
     StartupToggle,
     Quit,
@@ -264,15 +265,21 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
             // the present key state. Never replay them as a new recording.
             let mut accept_after = Instant::now();
             let mut reload = false;
+            let mut model_downloaded = false;
             loop {
                 if state.quitting.load(Ordering::SeqCst) {
                     break;
                 }
-                if reload && controller.is_idle() {
+                if (reload || model_downloaded) && controller.is_idle() {
                     if controller.apply_retention() {
                         let _ = app.emit("history-changed", ());
                     }
-                    controller.reload();
+                    if model_downloaded {
+                        controller.preload();
+                        model_downloaded = false;
+                    } else {
+                        controller.reload();
+                    }
                     reload = false;
                     accept_after = Instant::now();
                 }
@@ -325,6 +332,13 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
                         ..
                     }) => {
                         reload = true;
+                        None
+                    }
+                    Ok(QueuedMessage {
+                        message: WorkerMessage::ModelDownloaded,
+                        ..
+                    }) => {
+                        model_downloaded = true;
                         None
                     }
                     Ok(QueuedMessage {

@@ -58,6 +58,7 @@ pub trait Engines {
     fn teacher(&mut self, settings: &Settings) -> Result<(&mut dyn Recognizer, Option<&dyn Rewriter>)>;
     fn warm(&mut self, settings: &Settings);
     fn preload(&mut self, settings: &Settings);
+    fn standby(&mut self, settings: &Settings);
     fn release(&mut self) -> bool;
 }
 
@@ -326,6 +327,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     fn start(&mut self, settings: &Settings, defer_feedback: bool, at: u64) -> bool {
         // Remember where the text is headed before the bar or anything else can take focus.
         self.target = self.platform.target();
+        self.timed_speech_settings.unload = settings.speech.unload;
         if self.timed_speech_settings != settings.speech {
             self.last_piece_recognition_ms = 0;
             self.timed_speech_settings = settings.speech.clone();
@@ -545,17 +547,22 @@ impl<P: Platform, E: Engines> Controller<P, E> {
     }
 
     pub fn preload(&mut self) {
-        let settings = self.store.settings();
-        if settings.speech.unload != Unload::Immediately {
-            self.engines.preload(&settings);
-            self.used_ms = Some(self.platform.monotonic_ms());
-        }
+        self.prepare_speech(true);
     }
 
     pub fn reload(&mut self) {
-        if self.used_ms.is_some() {
-            self.engines.preload(&self.store.settings());
+        self.prepare_speech(self.used_ms.is_some());
+    }
+
+    fn prepare_speech(&mut self, load_if_timed: bool) {
+        let settings = self.store.settings();
+        let unload = settings.speech.unload;
+        if unload == Unload::Never || (load_if_timed && unload != Unload::Immediately) {
+            self.engines.preload(&settings);
             self.used_ms = Some(self.platform.monotonic_ms());
+        } else {
+            self.release_if_unused();
+            self.engines.standby(&settings);
         }
     }
 

@@ -138,6 +138,7 @@ impl Engines for Models {
         self.loads += 1;
         self.loaded = true;
     }
+    fn standby(&mut self, _: &Settings) {}
     fn release(&mut self) -> bool {
         self.loaded &= self.busy;
         !self.busy
@@ -270,6 +271,20 @@ fn the_speech_model_unloads_once_unused_for_the_chosen_time() {
         "unloaded right after use is not loaded ahead of time"
     );
     assert!(!app.release_if_unused());
+}
+
+#[test]
+fn changing_to_always_loads_a_cold_model_and_changing_back_releases_it() {
+    let mut app = app(&[]);
+    set(&mut app, |s| s.speech.unload = Unload::Immediately);
+    app.preload();
+    assert!(!app.engines.loaded);
+    set(&mut app, |s| s.speech.unload = Unload::Never);
+    app.reload();
+    assert!(app.engines.loaded);
+    set(&mut app, |s| s.speech.unload = Unload::Immediately);
+    app.reload();
+    assert!(!app.engines.loaded);
 }
 
 #[test]
@@ -431,6 +446,7 @@ fn a_slow_recogniser_makes_the_next_recordings_pieces_longer() {
     app.engines.asr.detects = true;
     dictate(&mut app);
     app.last_piece_recognition_ms = app.last_piece_recognition_ms.max(30_000);
+    set(&mut app, |s| s.speech.unload = Unload::Never);
     app.platform.audio = [tone(4000, 0.3), vec![0.0; 16_000], tone(2000, 0.3)].concat();
     app.handle(Event::Down(Bind::PushToTalk));
     app.platform.now += 5000;
