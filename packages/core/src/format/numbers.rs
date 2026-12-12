@@ -71,8 +71,6 @@ fn digits(word: &str) -> Option<u64> {
         .then(|| plain.parse().unwrap())
 }
 
-/// Groups an integer's digits: 250000 is "2,50,000" in India and "250,000" elsewhere.
-/// Four-digit numbers stay bare so years and PINs are not split.
 pub fn group_digits(value: u64, system: NumberSystem) -> String {
     let plain = value.to_string();
     if plain.len() < 5 {
@@ -110,7 +108,6 @@ pub fn regroup(text: &str, system: NumberSystem) -> String {
 struct Run {
     value: Option<u64>,
     tokens: usize,
-    /// Exactly "<n> lakh" and the like: kept in words, as people write it.
     short_scale: Option<&'static str>,
     words_only: bool,
     plain: bool,
@@ -163,7 +160,6 @@ fn parse(words: &[String]) -> Option<Run> {
             break;
         }
         tokens += 1;
-        // Punctuation ends the number: "two, three" is a list, not 5.
         if !trailing(raw).is_empty() {
             break;
         }
@@ -188,7 +184,6 @@ fn convert_line(line: &str, system: NumberSystem, edits: &mut Edits) -> String {
         .split(' ')
         .map(|w| w.replace('-', " "))
         .flat_map(|w| {
-            // "twenty-five" parses as two words; other hyphenated words stay whole.
             let parts: Vec<String> = w.split(' ').map(str::to_string).collect();
             if parts.len() > 1 && parts.iter().all(|p| small(&core(p)).is_some()) {
                 parts
@@ -260,7 +255,6 @@ fn convert_line(line: &str, system: NumberSystem, edits: &mut Edits) -> String {
             None => group_digits(value, system),
         };
         let mut used = run.tokens;
-        // "nineteen ninety nine", "twenty twenty six": a year said as two pairs.
         if run.plain && run.words_only && (18..=21).contains(&value) && mark.is_empty() {
             if let Some(second) = parse(&words[i + used..])
                 .filter(|r| r.plain && r.words_only && r.value.is_some_and(|v| (10..100).contains(&v)))
@@ -290,7 +284,3 @@ pub fn apply(text: &str, system: NumberSystem, edits: &mut Edits) -> String {
     });
     regroup(&text, system)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/numbers.rs"]
-mod tests;

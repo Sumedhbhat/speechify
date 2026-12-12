@@ -30,7 +30,7 @@ for (const [dir, pkg] of crates) {
   }
   const cargo = new Set(
     pkg.dependencies
-      .filter((dep) => dep.path)
+      .filter((dep) => dep.path && relative(root, dep.path).split("\\").join("/") !== dir)
       .map((dep) => bySource.get(relative(root, dep.path).split("\\").join("/"))?.id ?? dep.name),
   );
   const declared = new Set(

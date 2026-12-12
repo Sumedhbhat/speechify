@@ -10,7 +10,6 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  # Superseded pull request runs stop; release runs always finish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -264,9 +263,6 @@ jobs:
         with:
           path: .build/default-models
           key: default-models-${{ hashFiles('packages/core/defaults.json', 'packages/core/src/catalog.rs') }}
-      # Only the CPU part of Ollama (tens of MB) is kept and cached. The cleanup model
-      # is pulled from Ollama's registry on every run instead: a few GB per platform
-      # and branch would push the other caches out of the repository's 10 GB.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/llm/ollama

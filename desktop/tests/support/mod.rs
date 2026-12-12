@@ -2,6 +2,7 @@
 
 #[path = "../../../packages/os/tests/support/mod.rs"]
 pub mod desk;
+pub mod world;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;

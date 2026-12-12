@@ -2,12 +2,8 @@ use crate::asr::Heard;
 use crate::diff::{align, normalize, words, AlignmentOperation};
 use crate::format::Replacement;
 
-/// Below this the recogniser was close to guessing between words, as in
-/// a 50/50 call. Confidence is the lowest token probability in a word.
 pub const UNSURE: f32 = 0.6;
 
-/// Everyday words are never dictionary material on their own; swapping one
-/// for another is a rewording, not a recognition error.
 const COMMON: &str = " a about after again all also am an and any are as at back be because been before being but by can come could day did do does done down each even first for from get go going good had has have he her here him his how i if in into is it its just know like look made make many me more most much my new no not now of on one only or other our out over people said same see she should so some take than that the their them then there these they thing think this those time to too two up us use very want was way we well were what when where which who why will with work would year yes you your shall may might must okay ok hi hello thanks thank please sorry today tomorrow yesterday ";
 
 fn common(word: &str) -> bool {
@@ -19,7 +15,6 @@ fn learnable(word: &str) -> bool {
     !bare.is_empty()
         && bare.chars().count() <= 40
         && !bare.chars().any(|c| c.is_ascii_digit())
-        // "two" to "three" is a change of fact, never a spelling fix.
         && !crate::format::is_number_word(&bare.to_lowercase())
         && !word.contains(['/', '\\', '@', '_', '=', '(', '{', '<'])
         && !word.contains("://")
@@ -66,7 +61,6 @@ pub fn corrections(before: &str, after: &str) -> Vec<Replacement> {
         }
         found.push(Replacement { from, to });
     }
-    // Capitalisation fixes ("github" → "GitHub") align as equal words.
     for operation in &operations {
         let AlignmentOperation::Same(left, right) = operation else { continue };
         let (left, right) = (strip(left), strip(right));
@@ -101,9 +95,6 @@ pub fn notable_terms(text: &str) -> Vec<String> {
     terms
 }
 
-/// A rough sound of a word: letters grouped by how they are spoken, vowels
-/// merged, silent letters dropped, repeats collapsed. "Sumedh Bhat" and
-/// "sumit bat" share one sound; "open" and "close" do not.
 fn sound(text: &str) -> Vec<char> {
     let letters: Vec<char> = text.to_lowercase().chars().filter(char::is_ascii_alphabetic).collect();
     let mut key: Vec<char> = Vec::new();
@@ -121,7 +112,6 @@ fn sound(text: &str) -> Vec<char> {
             'c' | 'k' | 'q' | 'g' => 'K',
             's' | 'z' | 'x' => 'S',
             'j' => 'J',
-            // h and w: silent, or part of a vowel, in most words and names.
             _ => continue,
         };
         if key.last() != Some(&class) {
@@ -152,10 +142,6 @@ pub fn sounds_alike(from: &str, to: &str) -> bool {
     !a.is_empty() && distance(&a, &b) * 5 <= a.len().max(b.len()) * 2
 }
 
-/// How sure the recogniser was of `phrase`. Each word counts at its most
-/// confident occurrence, so an unsure "sumit" elsewhere in the dictation
-/// cannot make a confident one look unsure. `None` when the recogniser did
-/// not say, or a word of the phrase is missing.
 pub fn certainty(phrase: &str, heard: &[Heard]) -> Option<f32> {
     let each = words(phrase).into_iter().map(normalize).map(|wanted| {
         heard
@@ -197,9 +183,6 @@ fn name_like(from: &str, to: &str, written: &str) -> bool {
 pub enum Evidence {
     Strong,
     Repeat,
-    /// Possibly a recognition fix, but between ordinary words, or in a form
-    /// the sound comparison cannot judge (another script, symbols such as
-    /// "C++"): offer it as a suggestion the user accepts in the Dictionary.
     Ask,
     None,
 }
@@ -224,9 +207,6 @@ pub fn evidence(correction: &Replacement, written: &str, heard: &[Heard]) -> Evi
     }
 }
 
-/// A single recognition mismatch needs independent spelling evidence as well
-/// as a small edit distance. Title case alone is not proof of a correction.
-/// Ordinary lower-case words never qualify for automatic one-shot replacement.
 pub fn corroborated(correction: &Replacement, before: &str, vocabulary: &[String]) -> bool {
     let source = notable_terms(before)
         .iter()
@@ -245,7 +225,3 @@ pub fn corroborated(correction: &Replacement, before: &str, vocabulary: &[String
     }
     distance(&a, &b) <= a.len().max(b.len()).div_ceil(3)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/learn.rs"]
-mod tests;

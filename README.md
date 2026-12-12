@@ -4,7 +4,7 @@ Speechify is an open-source voice-dictation app that runs entirely on your compu
 
 ## Status and known gaps
 
-This is a first draft. It has passed its automated tests on Linux. A person has not yet run it on Windows or macOS, and its windows (the main window and the floating bar) have never been looked at on a real screen. Expect rough edges.
+This is a first draft. It has passed its automated tests on Linux. On macOS a person installed a release candidate (17 November 2026), dictated into another app with the physical shortcut, downloaded the diagnostics file and quit cleanly. Nobody has run it on Windows yet. Expect rough edges.
 
 Known gaps:
 
@@ -42,8 +42,6 @@ Known gaps:
 - Searchable history with playback, editing, flagging and deletion.
 - Words, speed, streaks, an activity calendar, per-app and per-category breakdowns, latency, and accuracy against the teacher.
 - Notes page, retention settings, and a Models page for downloads.
-
-Details and examples are in [docs/features.md](docs/features.md).
 
 ## Using it
 
@@ -95,33 +93,157 @@ If no text field has focus, or the paste fails, the bar shows a **copy card** ab
                           nightly teacher ──▶ dictionary, examples, export
 ```
 
-The engine (recognition, cleanup, storage, learning) lives in `packages/core/`, and what the app does with it (dictation, the nightly review, history, settings, models) in `packages/application/`; neither touches a device. `packages/os/` talks to the microphone, keyboard, clipboard and focused window. `desktop/` is the Tauri app: window, tray, threads and the wiring between them, and `packages/ui/` is the interface. `tools/performance/perf/` is the performance gate, which CI runs only when the engine changes. See [docs/architecture.md](docs/architecture.md).
+How it is built is in [docs/architecture.md](docs/architecture.md).
 
 ## Privacy
 
-Everything stays on the machine unless you point Speechify at a server on another computer: one SQLite database plus WAV recordings in the app data folder. There is no telemetry and there are no accounts. The app only uses the network to download speech models from Hugging Face, to ask Ollama to pull a model, and to reach servers you set up yourself. Ollama on this machine keeps everything local. A remote speech server receives the recording of each dictation. A remote language-model server receives the words you dictated, the name and window title of the app you are typing into, and your dictionary terms and worked examples. In Settings you can keep history forever, for a day, or not at all, and choose whether recordings are kept.
+Everything stays on the machine unless you point Speechify at a server on another computer: one SQLite database plus WAV recordings in the app data folder. There is no telemetry and there are no accounts. The app only uses the network to download speech models from Hugging Face, to ask Ollama to pull a model, to reach servers you set up yourself, and, on macOS only, to check GitHub for updates (a minute after start, then every six hours, and when you ask) and download one from GitHub when you install it. Ollama on this machine keeps everything local. A remote speech server receives the recording of each dictation. For cleanup, a remote language-model server receives the words you dictated, the name and window title of the app you are typing into, your dictionary terms and worked examples, and, when a long dictation is cleaned in blocks, up to 400 characters of the text already cleaned up (which can include expanded snippets). For Command Mode, it receives the selected text, the spoken instruction and your dictionary terms. Each dictation in the history also keeps its cleanup steps, with the text before and after each step that changed it; they are deleted with the dictation. In Settings you can keep history forever, for a day, or not at all, and choose whether recordings are kept. The diagnostics log in the app's log folder records only fixed stage names and outcomes. Settings › Download diagnostics saves a support file to Downloads with that log and, on macOS, Speechify's crash stacks without their private fields; neither ever holds dictated text, audio or clipboard contents.
 
-## Building and testing
+## Building
+
+| Tool | Version |
+| --- | --- |
+| Rust | 1.99.0, pinned in `rust-toolchain.toml` (rustup installs it with rustfmt, clippy and llvm-tools) |
+| Node | 24 (CI uses 24.21.0) |
+| Python 3 | any recent 3, standard library only |
+
+Linux also needs the WebKitGTK, GTK and ALSA development packages (Ubuntu 24.04):
 
 ```
-python3 scripts/fetch-native.py      # speech runtime, checksum-pinned
+sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+  libasound2-dev libx11-dev libxtst-dev libxi-dev
+```
+
+Windows needs the MSVC build tools and WebView2, macOS the Xcode command line tools.
+
+```
+python3 scripts/fetch-native.py      # speech runtime into desktop/resources/native (use `python` on Windows)
+npm ci                               # also writes each crate's Cargo.toml from its moon.yml
+npm run tauri -- dev                 # Vite dev server plus the app
+```
+
+`fetch-native.py` downloads the pinned transcribe.cpp wheel, checks its SHA-256 and unpacks only the native libraries; rerunning it is a no-op. A debug build of the desktop app loads the runtime from `SPEECHIFY_NATIVE_DIR` when it is set; release builds, including installed ones, always use the bundled runtime. The app downloads speech models itself. After editing a `moon.yml` by hand, run `npm run sync:cargo` before calling `cargo` directly.
+
+Without root on Linux, unpack the packages into `.build/sysroot` instead:
+
+```
+python3 scripts/bootstrap-linux.py
+source scripts/local-env.sh          # PKG_CONFIG_PATH, LIBRARY_PATH, RUSTFLAGS; CARGO_BUILD_JOBS=3 unless set
 npm ci
-npm run tauri -- dev
-cargo test --workspace && npm test
-npx moon run :lint :test :build --affected --downstream deep   # only what your uncommitted changes reach
+cargo build -p speechify
 ```
 
-See [docs/building.md](docs/building.md), [docs/testing.md](docs/testing.md) and [docs/releases.md](docs/releases.md).
+Checks CI runs:
 
-## Documentation
+```
+npm run build                        # tsc, then vite build into packages/ui/dist/
+cargo build -p speechify --locked
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+npm run format:check                 # `npm run format` rewrites
+```
 
-- [docs/diagnostics.md](docs/diagnostics.md): recording crash logs, collection steps and initial macOS findings
+### Installers
 
-- [docs/features.md](docs/features.md): what the formatter, dictionary, snippets, Command Mode, teacher and insights do, with examples
-- [docs/architecture.md](docs/architecture.md): crates, threads, data model, how to extend
-- [docs/building.md](docs/building.md): toolchain and build steps
-- [docs/testing.md](docs/testing.md): tests and the coverage gate
-- [docs/releases.md](docs/releases.md): nightly and stable releases, dependency policy
+```
+python3 scripts/fetch-native.py
+npm ci
+export SPEECHIFY_VERSION=0.1.0
+npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --bundles deb -- --locked    # Linux
+npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --bundles app -- --locked    # macOS
+npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --bundles nsis -- --locked   # Windows
+```
+
+Output lands in `target/release/bundle/`. On macOS, `scripts/macos-package.sh` signs the `.app`, wraps it in a `.dmg` and writes the update archive. Without the signing secrets it signs ad hoc, which loses Accessibility access on every reinstall.
+
+## Testing
+
+```
+bash scripts/fetch-test-fixtures.sh   # runtime + three small test models; on Windows (Git Bash) add `python`
+source .build/test-env.sh
+cargo test --workspace --locked
+npm test                              # interface (Vitest, jsdom)
+npx moon run :lint :test :build --affected --downstream deep   # what your uncommitted changes reach
+```
+
+`fetch-test-fixtures.sh` writes `.build/test-env.sh`, which sets `SPEECHIFY_NATIVE_DIR`, `SPEECHIFY_TEST_MODEL`, `SPEECHIFY_TEST_TOKEN_MODEL` and `SPEECHIFY_TEST_STREAM_MODEL`. Without them the speech-engine tests skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` (set by CI and `core:coverage`) makes them fail.
+
+Narrower runs:
+
+```
+cargo test -p speechify-core format
+cargo test -p speechify-application session
+npx vitest run --root packages/ui tests/format.test.ts
+```
+
+The `os` and `desktop` tests are Linux-only and start their own X server, sound server and session bus. They need `Xvfb`, `pulseaudio`, `pulseaudio-utils`, `libasound2-plugins` and `dbus-daemon`, plus the test fixtures. On a machine with a live desktop session, use these tests rather than launching the app, which takes keys and pastes into whatever is focused.
+
+### Coverage
+
+```
+npx moon run core:coverage application:coverage os:coverage desktop:coverage ui:coverage
+```
+
+| Project | Requirement |
+| --- | --- |
+| `core` | Every line (`--fail-uncovered-lines=0`) |
+| `application` | Every line (`--fail-uncovered-lines=0` in `packages/application/moon.yml`) |
+| `os` | Every line except `packages/os/src/capture/device.rs` |
+| `desktop` | At most 52 uncovered lines (`--fail-uncovered-lines` in `desktop/moon.yml`) |
+| `ui` | 100% of lines, functions, branches and statements (`packages/ui/vitest.config.ts`) |
+
+Reports go to `coverage/<project>/`. Rust coverage needs `cargo install cargo-llvm-cov --version 0.9.1 --locked`.
+
+### End-to-end tests
+
+The interface runs in Chromium against a seeded SQLite library per test (`tests/e2e/fixtures/library.json`), with no desktop window, speech runtime or models. `npm ci` installs Chromium; on Linux, `npx playwright install-deps chromium` adds its system libraries.
+
+```
+npm run e2e:ui                                  # Playwright UI Mode: pick cases, inspect traces
+npm run e2e                                     # headless
+npm run e2e -- --grep Learning                  # one feature
+npm run e2e -- --project=slow --headed          # watch it, with a pause after each action
+npx playwright show-report .build/e2e/report
+```
+
+Browser coverage (CI requires 95% and every changed line in `packages/ui/src/`):
+
+```
+npx nyc --nycrc-path tests/e2e/nyc.config.json --silent -- true
+SPEECHIFY_E2E_COVERAGE=1 npm run e2e
+npx nyc report --nycrc-path tests/e2e/nyc.config.json
+npx nyc check-coverage --nycrc-path tests/e2e/nyc.config.json --statements 95 --branches 95 --functions 95 --lines 95
+```
+
+### Performance gate
+
+`perf` measures transcription, cleanup and the scenarios in `tools/performance/perf/scenarios.json` with the default models in `packages/core/defaults.json`. On a pull request CI runs it when the change reaches `perf:measure`, compares the branch with the pull request's base branch (`main`, or the branch below it in a stack) on the same runner, and posts the result as a comment. A regression is reported in the comment and does not fail the pull request, but a measuring or reporting job that itself fails does. To run it locally (Linux or macOS, port 8089 free):
+
+```
+npx moon run perf:measure    # writes .build/perf/local/head/<round>.json for PERF_ROUNDS rounds (default 5)
+python3 tools/performance/perf/perf_report.py .build/perf/local --head-sha local --out-json .build/perf/record.json --out-md .build/perf/comment.md
+npx moon run perf:test perf:test-report
+```
+
+Set `PERF_MAIN_BIN` to another `perf` binary and add `--main-sha <commit>` to compare with it: its rounds go to `main/`, and a difference beyond the noise margin is measured for as many rounds again in `confirm/`. `PERF_LLM_PORT` picks another port.
+
+### CI
+
+`.github/workflows/ci.yml` runs on pull requests and, through `release.yml`, on pushes. On a pull request moon picks the affected tasks; pushes run all of them. `Test (ubuntu-24.04)`, `Test (windows-2025)` and `Tauri full coverage gate` are required checks. A pull request must contain the latest commit of its base branch, so rebase when CI says "This branch is behind main".
+
+## Releasing
+
+`.github/workflows/release.yml` publishes a nightly prerelease (`<version>-nightly.<run>`) on every push to `main`, and a stable release (the exact version) on every push to the current `release/X.Y` branch. The version lives only in `[workspace.package]` in the root `Cargo.toml`. A commit message containing `[no-release]` skips publishing, and an existing tag is never replaced.
+
+Cutting a stable release (needs the repository admin role):
+
+1. Set the new version in the root `Cargo.toml`, run `cargo update --workspace`, and merge to `main`.
+2. Run `scripts/cut-release.sh 0.2`. It retires the current line and creates `release/0.2`, which publishes `v0.2.0`.
+3. Set `main` to the next minor version.
+
+Patch releases: land the fix on `main`, then open a pull request into the current release branch that cherry-picks it and bumps the patch version with its `Cargo.lock`. Merge one at a time. Older release branches take no changes.
+
+Pushes fail without these secrets: `MACOS_CERTIFICATE_P12` (base64 `.p12`) and `MACOS_CERTIFICATE_PASSWORD`, which sign the macOS app; and `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, which sign updates. Never replace the certificate: users would have to allow Accessibility again. `dependabot-security.yml` needs `DEPENDABOT_ALERTS_TOKEN` to auto-merge security fixes.
 
 ## Licence
 

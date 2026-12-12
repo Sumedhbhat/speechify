@@ -198,7 +198,6 @@ describe("chordName", () => {
   });
 
   it("takes letters from the keyboard layout when given", () => {
-    // AZERTY: the key in Q's place types A.
     expect(chordName(["ControlLeft", "KeyQ"], { KeyQ: "a" })).toBe("Ctrl+A");
     expect(chordName(["ShiftLeft", "Digit1"], { Digit1: "&" })).toBe("Shift+1");
     expect(chordName(["AltLeft", "KeyA"], { KeyA: "å" })).toBe("Alt+A");

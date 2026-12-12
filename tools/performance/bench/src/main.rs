@@ -177,7 +177,6 @@ fn student(clips: &[Clip], study: &Path, model: &str, phase: &str) -> Result<()>
     if !result.model.is_empty() && result.model != model {
         return Err("Result model mismatch".into());
     }
-    // A baseline cannot be resumed against a store already populated by the teacher.
     for scenario in ["general", "recurring"] {
         let store = Store::open(&store_path(study, scenario))?;
         if phase == "baseline" && store.all()?.iter().any(|d| d.reviewed_at.is_some()) {
@@ -238,8 +237,6 @@ fn review(clips: &[Clip], study: &Path, model: &str, history_only: bool) -> Resu
     result.load_ms = load_ms;
     result.device = engine.engine.device().into();
     result.vocabulary_supported = engine.engine.supports_vocabulary();
-    // Closing the only connection checkpoints WAL. A per-clip database backup
-    // lets a killed review restart without a half-applied learning operation.
     let marker = study.join("review-inflight.json");
     if marker.exists() {
         let flight: Value = read(&marker)?;
@@ -344,7 +341,7 @@ fn formatting(cases_path: &Path, output: &Path, llm: bool, timeout_secs: u64) ->
         inner: &chat,
         answers: RefCell::new(vec![]),
     };
-    let mut circuit = pipeline::RewriteCircuit::default();
+    let mut circuit = speechify_core::services::RewriteCircuit::default();
     let began = Instant::now();
     for c in cases {
         if rows.iter().any(|v| v["id"] == c.id) {
@@ -374,8 +371,6 @@ fn formatting(cases_path: &Path, output: &Path, llm: bool, timeout_secs: u64) ->
     }
     Ok(())
 }
-// A cleanup-only ablation reuses native transcripts measured earlier. It never
-// loads an ASR model alongside Ollama, and never substitutes reference text.
 struct Replay {
     raw: String,
 }
@@ -421,8 +416,6 @@ fn cleanup_study(clips: &[Clip], native_study: &Path, output_dir: &Path) -> Resu
             .find(|r| r["id"] == id)
             .ok_or_else(|| format!("Missing baseline {id}"))
     };
-    // Preserve the actual history typed before Ollama was available. Reformatting
-    // it now would change the teacher's input and repeat already measured work.
     for c in clips.iter().filter(|c| c.split == "history") {
         if rows.iter().any(|r| r["id"] == c.id && r["phase"] == "history-seed") {
             continue;
@@ -642,8 +635,6 @@ fn cleanup_probe(clips: &[Clip], native: &Path, learned: &Path, output: &Path) -
     Ok(())
 }
 
-// Development uses history only. Both mechanisms replay exactly the same
-// saved student/teacher transcripts; reference words are used only by analysis.
 fn history_audit(clips: &[Clip], native: &Path, output: &Path) -> Result<()> {
     fs::create_dir_all(output).map_err(|e| e.to_string())?;
     let baseline: Results = read(&native.join("baseline.json"))?;

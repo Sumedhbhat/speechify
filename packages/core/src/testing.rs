@@ -20,8 +20,6 @@ pub fn dictation(text: &str, app: &str, created_at: i64) -> Dictation {
     }
 }
 
-/// A fresh scratch directory under the build folder (the system temp
-/// directory on the development machine has a small quota).
 pub fn temp_dir(name: &str) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let base = std::env::var_os("CARGO_TARGET_TMPDIR")
@@ -63,7 +61,6 @@ impl Reply {
         self
     }
 
-    /// Announces a longer body than is sent, like a dropped connection.
     pub fn claiming(mut self, length: usize) -> Reply {
         self.claimed = Some(length);
         self

@@ -2340,6 +2340,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inventory"
+version = "0.3.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6928282826c822ad91bf1c9a1cb90a30ba1c26770749929b4656cd6be829cd7c"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4581,7 +4590,9 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "speechify-application",
  "speechify-core",
+ "visibility",
 ]
 
 [[package]]
@@ -4597,13 +4608,16 @@ dependencies = [
 name = "speechify-core"
 version = "0.1.0"
 dependencies = [
+ "inventory",
  "libloading 0.9.0",
  "regex",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "speechify-core",
  "ureq",
+ "visibility",
 ]
 
 [[package]]
@@ -5730,6 +5744,17 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "visibility"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d674d135b4a8c1d7e813e2f8d1c9a58308aee4a680323066025e53132218bd91"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "vswhom"

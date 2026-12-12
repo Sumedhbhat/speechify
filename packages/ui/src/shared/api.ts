@@ -173,12 +173,10 @@ export interface Insights {
   streak: number;
   longest_streak: number;
   active_days: number;
-  /** Calendar days in chronological order, starting on a Monday. */
   days: Day[];
   apps: Share[];
   categories: Share[];
   hours: number[];
-  /** Seven word counts, from Monday through Sunday. */
   weekdays: number[];
   median_ms: number;
   p95_ms: number;
@@ -273,7 +271,6 @@ export const api = {
     invoke<Dictation[]>("history", { search, limit, offset }),
   editDictation: (id: number, text: string) =>
     invoke<Replacement[]>("edit_dictation", { id, text }),
-  /** `null` clears all history. */
   deleteDictations: (ids: number[] | null) => invoke<void>("delete_dictations", { ids }),
   flagDictation: (id: number, flagged: boolean) => invoke<void>("flag_dictation", { id, flagged }),
   dictationAudio: (id: number) => invoke<string>("dictation_audio", { id }),

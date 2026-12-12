@@ -1,10 +1,3 @@
-"""Fetch a pinned Ollama for the performance gate, or read the digest of a pulled model.
-
-fetch-ollama.py DIR          download the pinned Ollama release into DIR/ollama, keeping
-                             only what a CPU run needs, and write DIR/env.sh
-fetch-ollama.py digest DIR   print the weights digest of the cleanup model pulled into DIR/models
-"""
-
 import hashlib
 import json
 import shutil
@@ -18,11 +11,6 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 RELEASE = "v0.40.19"
-# Besides the CPU libraries, the archives bundle graphics backends in folders of their own:
-# CUDA, ROCm and Vulkan in lib/ollama/<backend>/ (over 2 GB on Linux and Windows), and the
-# MLX engine for safetensors models on macOS. Ollama looks for those backends only in such
-# folders, and the runners have no graphics card, so they are left out. Metal is built into
-# the macOS binary itself.
 BACKENDS = ("cuda_", "rocm", "vulkan", "mlx_")
 ARCHIVES = {
     "linux": (
@@ -76,7 +64,6 @@ def fetch(url, path, expected):
 
 
 def needed(name):
-    """Everything except the graphics backends' folders."""
     name = name.replace("\\", "/")
     parts = PurePosixPath(name).parts
     folders = parts if name.endswith("/") else parts[:-1]
@@ -123,7 +110,6 @@ def install(dest, platform):
 
 
 def model_digest(dest, tag):
-    """The digest of the weights, which stays the same when a tag is re-published unchanged."""
     name, _, version = tag.partition(":")
     if "/" not in name:
         name = f"library/{name}"

@@ -1,21 +1,10 @@
 #!/usr/bin/env python3
-"""Writes the feed the in-app updater reads (stable.json or nightly.json).
-
-    update-feed.py <version> <signature file> <archive url> <release url> [current feed] > feed.json
-
-The signature file is the `.app.tar.gz.sig` written by scripts/macos-package.sh.
-With the feed that is published now, it exits with status 3 and writes nothing
-unless <version> is newer, so an older patch release or a rerun of an old build
-never takes the feed backwards.
-"""
-
 import datetime
 import json
 import sys
 
 
 def order(version: str) -> tuple:
-    """Semantic-version order: 0.1.0-nightly.999 < 0.1.0-nightly.1000 < 0.1.0."""
     core, _, pre = version.partition("-")
     numbers = tuple(int(part) for part in core.split("."))
     if not pre:

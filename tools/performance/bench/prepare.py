@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Download data only; never import or execute dataset code. Python standard library."""
 import hashlib
 import json
 from pathlib import Path
@@ -46,8 +45,6 @@ def main():
     selected = []
     for i, row in enumerate(general):
         selected.append((row, 'general', 'history' if i < 30 else 'test', ''))
-    # Terms specified before any recognizer runs. Select four with most eligible
-    # examples, excluding the random sample. No model-output-based selection.
     candidates = ['arunachal', 'pradesh', 'panchayat', 'ayushman', 'bharat',
                   'aadhaar', 'aadhar', 'karnataka', 'telangana', 'tamil',
                   'bengaluru', 'gujarat', 'maharashtra', 'odisha', 'hoysala',

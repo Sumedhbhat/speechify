@@ -1,11 +1,3 @@
-//! In-app updates on macOS.
-//!
-//! The release workflow publishes a signed `.app.tar.gz` and a small feed
-//! (`stable.json` or `nightly.json`) that `plugins.updater` in
-//! `tauri.conf.json` points at. Installing replaces the bundle in place and
-//! restarts it. Every release is signed with the same certificate, so macOS
-//! keeps the Accessibility permission across updates. See docs/releases.md.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 #[cfg(target_os = "macos")]
@@ -21,9 +13,8 @@ pub const SUPPORTED: bool = cfg!(target_os = "macos");
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 #[cfg(target_os = "macos")]
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-/// The plugin sets none, and a stalled connection would otherwise leave a
-/// check or a download (and `INSTALLING`) stuck until restart. It covers a
-/// whole request, so it must also fit the ~10 MB download on a slow link.
+// The updater plugin sets no timeout. This one covers a whole request, so it must fit the ~10 MB
+// download on a slow link.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
