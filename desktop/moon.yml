@@ -13,6 +13,7 @@ project:
         name: speechify_desktop
       test:
         - { name: "app", harness: false }
+        - { name: "services", harness: false }
       build-dependencies:
         tauri-build: { features: [] }
       dependencies:
@@ -73,7 +74,7 @@ tasks:
       - "--html"
       - "--output-dir=coverage/desktop"
       - "--show-missing-lines"
-      - "--fail-uncovered-lines=53"
+      - "--fail-uncovered-lines=52"
     deps: ["ui:build"]
     inputs:
       - "**/*"

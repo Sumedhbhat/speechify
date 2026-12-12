@@ -4,171 +4,14 @@ mod support;
 #[cfg(target_os = "linux")]
 mod linux {
     use crate::support::desk::{self, Copier, Listener};
-    use crate::support::panel::Panel;
+    use crate::support::world::*;
     use crate::support::*;
     use serde_json::{json, Value};
     use speechify_core::catalog;
     use std::path::PathBuf;
     use std::process::Command;
     use std::time::{Duration, Instant};
-    use tauri::{AppHandle, Manager};
-
-    type Scenario = (&'static str, fn(&World));
-
-    pub static QUIT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-    extern "C" fn quit_was_requested() {
-        if !QUIT_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
-            eprintln!("Speechify exited before the scenarios asked it to quit");
-            std::process::abort();
-        }
-    }
-
-    extern "C" {
-        fn atexit(callback: extern "C" fn()) -> std::ffi::c_int;
-    }
-
-    pub fn require_requested_quit() {
-        assert_eq!(unsafe { atexit(quit_was_requested) }, 0);
-    }
-
-    pub struct World {
-        pub app: AppHandle,
-        pub server: Server,
-        pub panel: Panel,
-        pub events: Events,
-        pub target: App,
-    }
-
-    fn install(source: &str, model: &catalog::Model) {
-        let source =
-            std::env::var(source).unwrap_or_else(|_| panic!("{source} is needed: run scripts/fetch-test-fixtures.sh"));
-        let dir = data_dir().join("models");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = catalog::path(&dir, model);
-        std::fs::copy(source, &path).unwrap();
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_len(model.bytes)
-            .unwrap();
-    }
-
-    fn feed(version: &str) -> Value {
-        json!({
-            "version": version,
-            "notes": "Faster dictation",
-            "pub_date": "2026-12-01T00:00:00Z",
-            "platforms": {
-                format!("linux-{}", std::env::consts::ARCH): {"url": "http://127.0.0.1:9/update.AppImage", "signature": "dW50cnVzdGVk"},
-            },
-        })
-    }
-
-    pub fn prepare() -> (Server, Panel, tauri::Context) {
-        private_session();
-        let server = Server::start();
-        server.on(
-            "POST /v1/audio/transcriptions",
-            Reply::json(json!({"text": "hello from the server"})),
-        );
-        server.on(
-            "GET /api/tags",
-            Reply::json(json!({"models": [{"name": "qwen3:1.7b"}, {"name": "qwen3.5:9b-q4_K_M"}]})),
-        );
-        server.on(
-            "POST /api/chat",
-            Reply::json(json!({"message": {"role": "assistant", "content": "Hello from the server."}, "done": true})),
-        );
-        server.on("POST /api/generate", Reply::json(json!({"done": true})));
-        server.on(
-            "POST /api/pull",
-            Reply::text(
-                200,
-                "{\"status\":\"pulling\",\"total\":10,\"completed\":5}\n{\"status\":\"success\",\"total\":10,\"completed\":10}\n",
-            ),
-        );
-        server.on("GET /feed.json", Reply::json(feed("0.0.1")));
-        server.on("CONNECT", Reply::text(502, "").after(Duration::from_millis(1500)));
-        std::env::set_var("HTTPS_PROXY", server.url(""));
-        std::fs::create_dir_all(log_dir().join("diagnostics.previous.log")).unwrap();
-        std::fs::write(log_dir().join("diagnostics.log"), "x".repeat(1024 * 1024 - 200) + "\n").unwrap();
-        let panel = Panel::start();
-        install("SPEECHIFY_TEST_STREAM_MODEL", &catalog::dictation());
-        install("SPEECHIFY_TEST_MODEL", &catalog::teacher());
-        let mut context = speechify_desktop::context();
-        context.set_default_window_icon(None);
-        context.config_mut().plugins.0.insert(
-            "updater".into(),
-            json!({
-                "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDczNDY5OEE2ODBDODkyRTUKUldUbGtzaUFwcGhHYzFVY3c2V1FvM3NoZnhqYXlOMTdoVTVlbzZ4c1lqQ1dGbXNPb0J5N1JvT3cK",
-                "endpoints": [server.url("/feed.json")],
-                "dangerousInsecureTransportProtocol": true,
-            }),
-        );
-        (server, panel, context)
-    }
-
-    fn settings(world: &World, change: impl FnOnce(&mut Value)) {
-        let mut settings = call(&world.app, "get_settings", json!({}));
-        change(&mut settings);
-        call(&world.app, "save_settings", json!({ "settings": settings }));
-        std::thread::sleep(Duration::from_millis(200));
-    }
-
-    fn hold(world: &World, keys: &[&str], speech: &[i16]) {
-        world.target.focus();
-        for key in keys {
-            world.target.press(key);
-        }
-        world.events.bar("listening");
-        desk::say(speech).wait().unwrap();
-        std::thread::sleep(Duration::from_millis(300));
-        for key in keys.iter().rev() {
-            world.target.release(key);
-        }
-    }
-
-    fn pasted(world: &World) -> String {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            if let Some(text) = world
-                .target
-                .seen()
-                .iter()
-                .find_map(|seen| seen.strip_prefix("pasted:").map(String::from))
-            {
-                return text;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "nothing was pasted; bar: {:?}",
-                world.events.all("bar")
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    fn fresh(world: &World) {
-        world.events.clear();
-        world.target.calm();
-        world.target.react("v", || {
-            Some(format!("pasted:{}", desk::clipboard_text().unwrap_or_default()))
-        });
-    }
-
-    fn history(world: &World) -> Vec<Value> {
-        call(&world.app, "history", json!({"search": "", "limit": 50, "offset": 0}))
-            .as_array()
-            .unwrap()
-            .clone()
-    }
-
-    fn diagnostics() -> String {
-        let previous = std::fs::read_to_string(log_dir().join("diagnostics.previous.log")).unwrap_or_default();
-        previous + &std::fs::read_to_string(log_dir().join("diagnostics.log")).unwrap_or_default()
-    }
+    use tauri::Manager;
 
     fn a_full_log_rotates_once_its_old_copy_can_go(world: &World) {
         let previous = log_dir().join("diagnostics.previous.log");
@@ -410,7 +253,7 @@ mod linux {
         fresh(world);
         hold(world, &["Shift_R"], &desk::tone(1.0, 0.5));
         assert_eq!(pasted(world), "Hello from the server. ");
-        world.events.bar("done");
+        finished(world);
         assert!(!world.server.requests("POST /v1/audio/transcriptions").is_empty());
         assert!(!world.server.requests("POST /api/chat").is_empty());
         eventually("the cleanup model to be warmed", || {
@@ -431,7 +274,7 @@ mod linux {
         });
         hold(world, &["Control_L", "Super_L", "Alt_L"], &desk::tone(1.0, 0.5));
         assert_eq!(pasted(world), "Hello from the server.");
-        world.events.bar("done");
+        finished(world);
         assert!(world.target.seen().contains(&"+c".to_string()));
         let chat = world.server.requests("POST /api/chat");
         assert!(String::from_utf8_lossy(chat.last().unwrap()).contains("the selected words"));
@@ -505,7 +348,7 @@ mod linux {
         settings(world, |_| {});
         world.target.release("Shift_R");
         assert_eq!(pasted(world).trim_end(), "Hello from the server.");
-        world.events.bar("done");
+        finished(world);
     }
 
     fn a_second_launch_controls_the_running_app(world: &World) {
@@ -635,6 +478,7 @@ mod linux {
         world.target.release("Shift_L");
         world.target.release("Alt_L");
         call(&world.app, "run_teacher", json!({}));
+        world.panel.click("Paste last dictation");
         world.panel.click("Start or stop dictation");
         world.events.wait("bar", |bar| {
             bar["message"] == "Speechify was busy. Try the shortcut again."
@@ -642,6 +486,14 @@ mod linux {
         world.events.wait("teacher-finished", |payload| {
             payload["error"] == "Finish dictating first, then try again."
         });
+        std::thread::sleep(Duration::from_millis(500));
+        let pastes = world
+            .target
+            .seen()
+            .iter()
+            .filter(|seen| seen.starts_with("pasted:"))
+            .count();
+        assert_eq!(pastes, 1, "{:?}", world.target.seen());
         world.server.on(
             "POST /v1/audio/transcriptions",
             Reply::json(json!({"text": "hello from the server"})),
@@ -790,17 +642,15 @@ mod linux {
         fresh(world);
         hold(world, &["Shift_R"], &desk::tone(0.5, 0.5));
         world.events.bar("processing");
-        QUIT_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
-        world.panel.click("Quit Speechify");
-        world
-            .events
-            .wait("bar", |bar| bar["message"] == "Speechify is quitting.");
-        std::thread::sleep(Duration::from_secs(30));
-        panic!("Speechify did not quit");
+        quit_and(world, |world| {
+            world
+                .events
+                .wait("bar", |bar| bar["message"] == "Speechify is quitting.");
+        });
     }
 
-    pub fn run(world: World) {
-        let scenarios: &[Scenario] = &[
+    pub fn scenarios() -> Vec<Scenario> {
+        vec![
             (
                 "a full log rotates once its old copy can go",
                 a_full_log_rotates_once_its_old_copy_can_go,
@@ -886,55 +736,20 @@ mod linux {
                 "quitting while a dictation is processed",
                 quitting_while_a_dictation_is_processed,
             ),
-        ];
-        for (name, scenario) in scenarios {
-            eprintln!("scenario: {name}");
-            scenario(&world);
-        }
+        ]
     }
 }
 
 #[cfg(target_os = "linux")]
 fn main() {
-    let arguments: Vec<String> = std::env::args().collect();
-    if arguments.iter().any(|argument| argument == "--probe-devices") {
-        std::process::exit(3);
-    }
-    let (server, panel, context) = linux::prepare();
-    linux::require_requested_quit();
-    let app = speechify_desktop::launch(vec!["speechify".into(), "--background".into()], context).unwrap();
-    let handle = app.handle().clone();
-    let events = support::Events::record(
-        &handle,
-        &[
-            "bar",
-            "level",
-            "history-changed",
-            "navigate",
-            "bar-hover",
-            "model-progress",
-            "rewrite-progress",
-            "teacher-finished",
-        ],
-    );
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(600));
-        eprintln!("the desktop scenarios took longer than ten minutes");
-        std::process::exit(2);
+    support::world::main(linux::scenarios(), || {
+        std::fs::create_dir_all(support::log_dir().join("diagnostics.previous.log")).unwrap();
+        std::fs::write(
+            support::log_dir().join("diagnostics.log"),
+            "x".repeat(1024 * 1024 - 200) + "\n",
+        )
+        .unwrap();
     });
-    std::thread::spawn(move || {
-        let world = linux::World {
-            app: handle,
-            server,
-            panel,
-            events,
-            target: support::App::open("Notepad", "Shopping list"),
-        };
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| linux::run(world))).is_err() {
-            std::process::exit(1);
-        }
-    });
-    speechify_desktop::run(app);
 }
 
 #[cfg(not(target_os = "linux"))]
