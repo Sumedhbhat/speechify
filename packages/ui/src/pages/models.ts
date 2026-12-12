@@ -332,6 +332,22 @@ export function createModelsPage(dependencies: PageDependencies): Page {
         get: (s) => s.rewrite.min_words,
         set: (s, v) => (s.rewrite.min_words = v),
       }),
+      toggle(store, settings, {
+        label: "Let the model think first",
+        hint: "The model plans its answer before writing it. Slower, but it lays out lists better.",
+        get: (s) => s.rewrite.thinking,
+        set: (s, v) => (s.rewrite.thinking = v),
+      }),
+      number(store, settings, {
+        label: "Thinking budget",
+        hint: "How long the model may think before it must answer. 0 means no limit, which can be slow.",
+        min: 0,
+        max: 4096,
+        step: 16,
+        unit: "tokens",
+        get: (s) => s.rewrite.thinking_budget,
+        set: (s, v) => (s.rewrite.thinking_budget = v),
+      }),
       createElement("details", { className: "advanced" }, [
         createElement("summary", { textContent: "Remote speech server" }),
         createElement("p", {
