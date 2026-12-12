@@ -1,17 +1,6 @@
 language: rust
 layer: tool
 tags: ["layer/benchmark", "scope/quality"]
-dependsOn: ["core"]
-
-project:
-  metadata:
-    cargo:
-      package:
-        name: speechify-bench
-        publish: false
-      dependencies:
-        serde: { features: ["derive"] }
-        serde_json: {}
 
 tasks:
   lint:

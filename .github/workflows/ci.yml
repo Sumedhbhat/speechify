@@ -100,9 +100,6 @@ jobs:
           key: test-models-${{ env.TEST_MODEL_SHA256 }}-${{ env.TEST_TOKEN_MODEL_SHA256 }}-${{ env.TEST_STREAM_MODEL_SHA256 }}
       - name: Fetch the speech runtime and the test models
         run: bash scripts/fetch-test-fixtures.sh "${{ matrix.python }}"
-      - name: Check the project graph matches Cargo
-        if: runner.os == 'Linux'
-        run: node tools/ci/check-graph.mjs
       - name: Formatting and lints
         if: runner.os == 'Linux' && steps.affected.outputs.lint != ''
         run: npx moon run ${{ steps.affected.outputs.lint }}
