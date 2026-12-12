@@ -1,5 +1,3 @@
-# Source this after scripts/bootstrap-linux.py to build against the unpacked
-# libraries:  source scripts/local-env.sh [sysroot-dir]
 SPEECHIFY_SYSROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.build/sysroot}"
 _library_dir="$SPEECHIFY_SYSROOT/usr/lib/x86_64-linux-gnu"
 export PKG_CONFIG_SYSROOT_DIR="$SPEECHIFY_SYSROOT"

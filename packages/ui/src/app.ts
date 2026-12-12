@@ -96,7 +96,6 @@ export function createApp(root: HTMLElement, base: Pick<PageDependencies, "api" 
     content.scrollTop = 0;
     const shown = page;
     shown.show().catch((error: unknown) => {
-      // Leave a way back in place of a half-drawn page, unless the user has moved on.
       if (content.firstChild !== shown.element) return;
       content.replaceChildren(
         emptyState("This page did not load", errorText(error), [
@@ -114,7 +113,6 @@ export function createApp(root: HTMLElement, base: Pick<PageDependencies, "api" 
   async function refreshStatus(): Promise<void> {
     try {
       const asked = base.api.getStatus();
-      // The version shows even when the model list fails, as that is when screenshots matter.
       void asked.then(
         (status) => (versionLine.textContent = `Version ${status.version}`),
         () => {},

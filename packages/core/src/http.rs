@@ -23,11 +23,11 @@ fn explain(url: &str, error: ureq::Error) -> String {
 type Response = ureq::http::Response<ureq::Body>;
 
 impl Http {
-    /// `timeout` covers the whole request; downloads instead bound each read.
     pub fn new(timeout: Option<Duration>) -> Http {
         Self::with_timeouts(timeout, timeout.is_none().then_some(Duration::from_secs(30)))
     }
 
+    #[cfg_attr(feature = "fakes", visibility::make(pub))]
     fn with_timeouts(timeout: Option<Duration>, per_read: Option<Duration>) -> Http {
         let config = ureq::Agent::config_builder()
             .timeout_global(timeout)
@@ -109,7 +109,6 @@ impl Http {
             request = request.header("Range", format!("bytes={existing_bytes}-"));
         }
         let response = Self::check(url, request.call().map_err(|e| explain(url, e))?)?;
-        // A server that ignores Range sends the whole file again.
         let resumed = response.status().as_u16() == 206;
         let length: u64 = response
             .headers()
@@ -147,7 +146,3 @@ impl Http {
             .map_err(|e| format!("Could not save {}: {e}", destination.display()))
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/http.rs"]
-mod tests;

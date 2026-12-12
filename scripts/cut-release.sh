@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Starts a stable release line and retires the one before it:
-#   scripts/cut-release.sh <major>.<minor>
-#
-# Only one release/* branch takes changes at a time. The "release: retired"
-# ruleset makes every release/* branch read-only except the one it excludes,
-# so this script first moves that exclusion to release/<major>.<minor>
-# (locking the previous line) and then creates the branch from main. The root
-# Cargo.toml on main must already be at <major>.<minor>.x. Creating release/*
-# branches needs the repository admin role. See docs/releases.md.
 set -euo pipefail
 
 line="${1:-}"
@@ -36,7 +27,7 @@ esac
 
 id="$(gh api "repos/$repo/rulesets" --jq '.[] | select(.name == "release: retired") | .id')"
 if [ -z "$id" ]; then
-  echo "The \"release: retired\" ruleset is missing. Set it up as docs/releases.md describes." >&2
+  echo "The \"release: retired\" ruleset is missing. Create it before cutting a release." >&2
   exit 1
 fi
 current="$(gh api "repos/$repo/rulesets/$id" --jq '.conditions.ref_name.exclude[0] // ""')"

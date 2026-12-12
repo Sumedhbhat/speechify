@@ -56,8 +56,6 @@ export function createBar(
 
   const sendBarAction = (action: BarAction) =>
     void dependencies.api.barAction(action).catch(() => undefined);
-  // One pending timer at a time: a second Copy must not leave an older
-  // dismissal running that would close whatever the bar shows next.
   const scheduleDismissal = (ms: number, then: () => void) => {
     clearTimeout(timer);
     timer = setTimeout(then, ms);
@@ -70,7 +68,6 @@ export function createBar(
     );
     const still = dependencies.reducedMotion();
     const tick = (time: number) => {
-      // Fast attack, slow release, and a gentle drift so steady speech still moves.
       const rate = level > smoothedLevel ? 0.6 : 0.12;
       smoothedLevel += (level - smoothedLevel) * rate;
       level *= 0.92;

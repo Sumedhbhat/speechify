@@ -1,24 +1,20 @@
-//! In-app updates on macOS.
-//!
-//! The release workflow publishes a signed `.app.tar.gz` and a small feed
-//! (`stable.json` or `nightly.json`) that `plugins.updater` in
-//! `tauri.conf.json` points at. Installing replaces the bundle in place and
-//! restarts it. Every release is signed with the same certificate, so macOS
-//! keeps the Accessibility permission across updates. See docs/releases.md.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+#[cfg(target_os = "macos")]
 use tauri::menu::MenuItem;
-use tauri::{AppHandle, Wry};
+use tauri::AppHandle;
+#[cfg(target_os = "macos")]
+use tauri::Wry;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub const SUPPORTED: bool = cfg!(target_os = "macos");
 
+#[cfg(target_os = "macos")]
 const FIRST_CHECK: Duration = Duration::from_secs(60);
+#[cfg(target_os = "macos")]
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-/// The plugin sets none, and a stalled connection would otherwise leave a
-/// check or a download (and `INSTALLING`) stuck until restart. It covers a
-/// whole request, so it must also fit the ~10 MB download on a slow link.
+// The updater plugin sets no timeout. This one covers a whole request, so it must fit the ~10 MB
+// download on a slow link.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
@@ -55,10 +51,8 @@ async fn replace_and_restart(app: &AppHandle) -> Result<(), String> {
     app.restart()
 }
 
+#[cfg(target_os = "macos")]
 pub fn watch(app: &AppHandle, item: MenuItem<Wry>) {
-    if !SUPPORTED {
-        return;
-    }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(FIRST_CHECK);

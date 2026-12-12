@@ -1,19 +1,10 @@
-//! The nightly teacher: a larger speech model and a larger language model
-//! review the day's dictations, and what they find teaches the everyday
-//! (student) models.
-//!
-//! Nothing is fine-tuned on the user's machine. The student improves in
-//! three ways: recurring recognition mistakes become dictionary corrections,
-//! ideal results become worked examples in the cleanup prompt, and every
-//! reviewed dictation can be exported as training data.
-
 use crate::asr::{strip_tags, Hint, Recognizer};
 use crate::context::Target;
 use crate::diff::{normalize, word_error_rate, words};
 use crate::format::Replacement;
 use crate::learn::{corrections, corroborated, evidence, notable_terms, Evidence};
 use crate::llm::{vet_cleanup, Rewriter};
-use crate::pipeline::compose;
+use crate::pipeline::teacher::compose;
 use crate::settings::Settings;
 use crate::store::{Clock, Dictation, Store, MAX_TERM};
 use crate::Result;
@@ -44,10 +35,6 @@ struct Learner<'a> {
 }
 
 impl Learner<'_> {
-    /// Counts corrections by the evidence for each (see `learn::evidence`).
-    /// Changes of meaning or fact are dropped. Names and terms are learned at
-    /// once if the recogniser was unsure of them, otherwise once they have come
-    /// up `learn_after` times. Everything else only waits as a suggestion.
     fn take(&self, found: Vec<Replacement>, source: &str, report: &mut Report) -> Result<()> {
         for correction in found {
             if correction.from.chars().count() > MAX_TERM || correction.to.chars().count() > MAX_TERM {
@@ -105,7 +92,6 @@ pub fn learn_from_edit(
         && !before.command
         && store.remove_example(&before.raw, before.edited.as_deref())?
     {
-        // Another dictation of the same words may still have a valid user edit.
         if let Some(other) = store.all()?.into_iter().rev().find(|d| {
             d.id != id
                 && !d.command
@@ -118,9 +104,6 @@ pub fn learn_from_edit(
     Ok(report.learned)
 }
 
-/// Reviews unreviewed dictations. `load_audio` reads a stored recording;
-/// `keep_going` is polled between dictations so the run can stop when the
-/// user starts dictating.
 pub fn review(
     store: &Store,
     settings: &Settings,
@@ -142,7 +125,7 @@ pub fn review(
             report.skipped += 1;
             continue;
         };
-        let trimmed = crate::asr::isolate(recognizer, &samples)?;
+        let trimmed = crate::pipeline::teacher::isolate_speech(recognizer, &samples)?;
         if trimmed.samples.is_empty() {
             store.skip_review(dictation.id, clock)?;
             report.skipped += 1;
@@ -162,11 +145,9 @@ pub fn review(
             process: dictation.process.clone(),
             title: dictation.title.clone(),
         };
-        // Commands are instructions, not text: only their recognition is reviewed.
         let ideal = if dictation.command {
             String::new()
         } else {
-            // The teacher always rewrites, however short the dictation.
             let mut strict = settings.clone();
             strict.rewrite.min_words = 0;
             strict.rewrite.enabled = true;
@@ -190,9 +171,6 @@ pub fn review(
             };
             learner.take(corrections(&dictation.raw, &heard), "teacher", &mut report)?;
             if settings.auto_learn {
-                // Shared recognition is independent evidence of the spelling.
-                // Vocabulary biases capable recognisers but never fuzzy-rewrites
-                // ordinary words in the formatter.
                 for term in notable_terms(&heard) {
                     if words(&dictation.raw)
                         .iter()
@@ -256,7 +234,3 @@ pub fn export(dictations: &[Dictation]) -> String {
     }
     output
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/teacher.rs"]
-mod tests;

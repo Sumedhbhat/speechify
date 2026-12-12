@@ -22,7 +22,6 @@ pub struct Model {
 struct Pin {
     id: &'static str,
     name: &'static str,
-    /// Git revision of the Hugging Face repository `<id>-gguf`.
     revision: &'static str,
     sha256: &'static str,
     bytes: u64,
@@ -54,7 +53,6 @@ const PINS: &[Pin] = &[
     },
 ];
 
-/// Models converted for transcribe.cpp, 8-bit quantised.
 pub fn models() -> Vec<Model> {
     PINS.iter()
         .map(|pin| {
@@ -127,12 +125,8 @@ pub struct Plan {
     pub reason: String,
 }
 
-/// Enough graphics memory for the speech model plus a 4B language model.
 const GPU_MEMORY_MB: u64 = 4000;
 
-/// Dictation always uses the one streaming model; what depends on the
-/// machine is whether language-model cleanup can keep up. With a graphics
-/// card it adds well under a second; without one, the rules alone are used.
 pub fn plan(devices: &[Device]) -> Plan {
     let card = devices
         .iter()
@@ -173,8 +167,6 @@ pub fn path(dir: &Path, model: &Model) -> PathBuf {
     dir.join(&model.file)
 }
 
-/// Whether the complete file is on disk. Size is checked here; the checksum
-/// was verified when the download finished.
 pub fn installed(dir: &Path, model: &Model) -> bool {
     std::fs::metadata(path(dir, model)).is_ok_and(|meta| meta.len() == model.bytes)
 }
@@ -210,7 +202,3 @@ pub fn download(dir: &Path, model: &Model, progress: &mut dyn FnMut(u64, u64) ->
     }
     Ok(dest)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/catalog.rs"]
-mod tests;

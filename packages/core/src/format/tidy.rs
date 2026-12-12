@@ -22,7 +22,6 @@ pub fn tidy(text: &str) -> String {
             while tidied.ends_with(' ') {
                 tidied.pop();
             }
-            // "milk,." keeps the stronger mark; "?." keeps the first.
             match tidied.chars().last() {
                 Some(',') | Some(';') if ch != ',' && ch != ';' => {
                     tidied.pop();
@@ -51,7 +50,6 @@ pub fn tidy(text: &str) -> String {
         if ch == '\n' {
             start = true;
         }
-        // A full stop ends a sentence only before a space: "3.5" and "a.m." do not.
         if matches!(ch, '.' | '!' | '?') && chars.get(i + 1).is_none_or(|next| next.is_whitespace()) {
             start = true;
         }
@@ -59,7 +57,3 @@ pub fn tidy(text: &str) -> String {
     }
     result.trim().to_string()
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/tidy.rs"]
-mod tests;

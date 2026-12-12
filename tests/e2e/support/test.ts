@@ -113,7 +113,6 @@ export const test = base.extend<{
           },
         );
       await page.goto(`http://127.0.0.1:${port}${entryPoint}`);
-      // Vite imports the instrumented entry point asynchronously after navigation.
       const ready =
         entryPoint === "/bar.html"
           ? page.getByRole("button", { name: "Click to dictate" })

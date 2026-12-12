@@ -9,13 +9,10 @@ static MARKS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(\b[\w']+)?([,.]?\s*)\b(full stop|comma|question mark|exclamation mark|exclamation point|semicolon|colon)\b[,.]?").unwrap()
 });
 
-/// "Remove the comma" is talking about punctuation, not dictating it.
 const DETERMINERS: &[&str] = &[
     "the", "a", "an", "this", "that", "your", "my", "each", "every", "no", "extra", "missing", "of",
 ];
 
-/// Noun phrases ("a new paragraph about…", "the next line") are content.
-/// A following preposition also attaches content to the noun.
 fn noun(previous: &str, following: &str) -> bool {
     DETERMINERS.contains(&previous) || ["of", "about", "in", "for", "from", "with", "on"].contains(&following)
 }
@@ -80,7 +77,3 @@ pub fn apply(text: &str) -> String {
     let lines: Vec<String> = text.split('\n').map(super::tidy::tidy).collect();
     lines.join("\n").trim().to_string()
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/spoken.rs"]
-mod tests;

@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# Signs the macOS app and writes the release files:
-#   Speechify-<version>-mac-arm64.dmg              the installer
-#   Speechify-<version>-mac-arm64.app.tar.gz(.sig) the in-app update and its signature
-#
-#   scripts/macos-package.sh <Speechify.app> <version> <output dir>
-#
-# macOS keeps Accessibility access only while an app's signature matches the
-# one it was granted to. An ad-hoc signature pins one exact build, so every
-# update loses it. Signing every release with the same certificate pins that
-# certificate instead, and the permission survives updates. See docs/releases.md.
-#
-# Environment:
-#   MACOS_CERTIFICATE_P12         base64 .p12 holding the signing certificate and key
-#   MACOS_CERTIFICATE_PASSWORD    its password
-#   TAURI_SIGNING_PRIVATE_KEY     the update key (contents, not a path); without it no update is written
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-#   REQUIRE_SIGNING=1             fail instead of falling back to ad hoc (set for published releases)
 set -euo pipefail
 
 app="$1"
@@ -49,9 +32,7 @@ if [ -n "${MACOS_CERTIFICATE_P12:-}" ]; then
   security unlock-keychain -p "$keychain_password" "$keychain"
   security import "$work/signing.p12" -k "$keychain" -f pkcs12 -P "${MACOS_CERTIFICATE_PASSWORD:-}" -T /usr/bin/codesign >/dev/null
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
-  # codesign looks for the private key only in keychains on the search list,
-  # even with --keychain. Without this a CI runner finds the certificate but
-  # not its key ("The specified item could not be found in the keychain").
+  # codesign finds the private key only in keychains on the search list, even with --keychain.
   security list-keychains -d user -s "$keychain" ${searched[@]+"${searched[@]}"}
   # Self-signed, so not "valid" to the system: list all identities, not just -v.
   identity="$(security find-identity -p codesigning "$keychain" | awk '/^ *1\)/ { print $2; exit }')"
@@ -60,7 +41,6 @@ if [ -n "${MACOS_CERTIFICATE_P12:-}" ]; then
     exit 1
   fi
   codesign --force --deep --sign "$identity" --keychain "$keychain" --entitlements "$entitlements" "$app"
-  # The designated requirement must name the certificate, not this build's hash.
   requirement="$(codesign -d -r- "$app" 2>&1)"
   case "$requirement" in
     *"certificate root = H"*) ;;

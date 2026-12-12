@@ -41,11 +41,8 @@ function meter(progress: Progress): { element: HTMLElement; update: (progress: P
   return { element: createElement("div", { className: "meter" }, [bar, label]), update };
 }
 
-/**
- * Whether Ollama already has `name`. Ollama lists a bare name as "name:latest"
- * and ignores case. Only a colon after the last "/" is a tag; one before it is
- * a registry port, as in "host:5000/team/model".
- */
+// Ollama lists a bare name as "name:latest", ignores case, and reads a colon
+// before the last "/" as a registry port ("host:5000/team/model").
 export function ollamaHas(models: string[], name: string): boolean {
   if (!name.trim()) return false;
   const wanted = ollamaName(name);
@@ -86,7 +83,6 @@ export function createModelsPage(dependencies: PageDependencies): Page {
   );
   const reachRow = createElement("div", { className: "reach" }, [reachNote, refreshButton]);
   let shown = "";
-  // Page loads and server checks share this ID so a stale reply from either path cannot replace newer status.
   let latestStatusRequestId = 0;
   let heartbeat: ReturnType<typeof setTimeout> | undefined;
   const pullButton = createElement(
@@ -96,7 +92,6 @@ export function createModelsPage(dependencies: PageDependencies): Page {
       className: "btn",
       onclick: () =>
         void runModelAction(async () => {
-          // A model name typed just before clicking may still be saving.
           const current = await store.settled();
           pull = { id: current.rewrite.model, done: 0, total: 0, finished: false, error: "" };
           renderPull();
@@ -255,12 +250,10 @@ export function createModelsPage(dependencies: PageDependencies): Page {
     const focused = document.activeElement === refreshButton;
     refreshButton.disabled = true;
     await runModelAction(async () => {
-      // A server address typed just before clicking may still be saving.
       await store.settled();
       await checkRewriteServer();
     });
     refreshButton.disabled = false;
-    // Disabling drops keyboard focus; give it back unless the user moved on.
     if (focused && document.activeElement === document.body) refreshButton.focus();
   }
 
@@ -272,7 +265,6 @@ export function createModelsPage(dependencies: PageDependencies): Page {
   async function pollRewriteServer(): Promise<void> {
     if (!element.isConnected) return;
     if (!document.hidden) await checkRewriteServer().catch(() => undefined);
-    // The next beat is timed from the end of this one, so a slow server is never asked twice at once.
     startHeartbeat();
   }
 
@@ -387,8 +379,6 @@ export function createModelsPage(dependencies: PageDependencies): Page {
   store.subscribe((next) => {
     if (next.rewrite.url !== server) {
       server = next.rewrite.url;
-      // The old server's list says nothing about the new one: offer the
-      // download until the new server answers.
       reach = { reachable: false, models: [] };
       if (element.isConnected) void checkRewriteServer().catch(() => undefined);
     }

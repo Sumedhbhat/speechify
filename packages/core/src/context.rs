@@ -22,8 +22,6 @@ pub enum Category {
     Other,
 }
 
-/// Matched against the app name and process first, then the window title
-/// (which is how web apps in a browser are told apart).
 const APPS: &[(Category, &[&str])] = &[
     (
         Category::Terminal,
@@ -174,9 +172,7 @@ pub fn categorize(target: &Target, rules: &[Rule]) -> Category {
 #[serde(rename_all = "snake_case")]
 pub enum PasteKeys {
     Standard,
-    /// Ctrl+Shift+V, for Linux terminals.
     WithShift,
-    /// Shift+Insert, which VS Code-family editors on Windows take more reliably.
     ShiftInsert,
 }
 
@@ -210,7 +206,6 @@ impl Category {
         }
     }
 
-    /// Code and terminals take the words as spoken: no respelling, no restyling.
     pub fn literal(self) -> bool {
         matches!(self, Category::Code | Category::Terminal)
     }
@@ -237,8 +232,7 @@ impl Category {
     }
 }
 
-/// How long to wait before putting the user's clipboard back. Slow apps
-/// read the clipboard late; restoring too early pastes the old contents.
+// Some apps read the clipboard asynchronously, after the paste keys; restoring it too early pastes the old contents.
 pub fn restore_delay_ms(target: &Target, os: Os) -> u64 {
     let app = format!("{} {} {}", target.app, target.process, target.title).to_lowercase();
     let has = |names: &[&str]| names.iter().any(|name| app.contains(name));
@@ -260,7 +254,3 @@ pub fn restore_delay_ms(target: &Target, os: Os) -> u64 {
         700
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/context.rs"]
-mod tests;

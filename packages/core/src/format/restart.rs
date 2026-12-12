@@ -217,7 +217,3 @@ pub fn apply(text: &str, edits: &mut Edits) -> String {
         text.to_string()
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/format/restart.rs"]
-mod tests;

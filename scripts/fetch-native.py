@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Download the pinned transcribe.cpp runtime for this machine.
-
-The speech engine is a prebuilt native library (CPU, Vulkan and Metal
-backends included), published as a Python wheel. This script fetches the
-wheel for the current platform, checks its SHA-256 and unpacks the
-libraries into desktop/resources/native, where the app bundles them,
-together with the pinned voice-detection model.
-It installs nothing and needs only the Python standard library.
-"""
-
 import hashlib
 import io
 import json
@@ -44,8 +34,6 @@ WHEELS = {
 }
 
 
-# Silero VAD 6.2 (MIT), converted for transcribe.cpp: finds speech in a
-# recording, including quiet and whispered speech. About 1 MB.
 DETECTOR = (
     "silero-vad-v6.2-F32.gguf",
     "https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/"
@@ -70,8 +58,6 @@ def fetch_detector(destination: pathlib.Path) -> bool:
 
 
 def installed(marker: pathlib.Path, digest: str) -> bool:
-    """The pinned runtime is unpacked here: the marker matches, and every file
-    it lists is present (the library and its companions, such as ggml.dll)."""
     try:
         recorded = json.loads(marker.read_text())
         files = recorded["files"]
@@ -110,7 +96,6 @@ def main() -> int:
                 target = destination / "licenses" / name.split("/licenses/", 1)[1]
             else:
                 continue
-            # Never write outside the destination, whatever the archive says.
             if not target.resolve().is_relative_to(destination.resolve()):
                 print(f"Refusing to unpack {name}: it points outside {destination}", file=sys.stderr)
                 return 1

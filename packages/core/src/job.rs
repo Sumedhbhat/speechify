@@ -1,11 +1,3 @@
-//! Work done on a thread of its own while a dictation goes on.
-//!
-//! Recognising a piece or cleaning up a block can take seconds. Done on the
-//! thread that handles keys, it would hold up a key release or a cancel
-//! until it was over. A job runs elsewhere instead: the caller looks in on
-//! it now and then, waits for it only when it needs the answer, and drops
-//! it when it no longer does.
-
 use crate::Result;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
@@ -19,7 +11,7 @@ pub struct Job<T> {
 const LOST: &str = "The work stopped unexpectedly";
 
 impl<T: Send + 'static> Job<T> {
-    pub fn start(work: impl FnOnce(&AtomicBool) -> Result<T> + Send + 'static) -> Job<T> {
+    pub fn start(mut work: impl FnMut(&AtomicBool) -> Result<T> + Send + 'static) -> Job<T> {
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, result) = sync_channel(1);
         let flag = stop.clone();
@@ -53,7 +45,3 @@ impl<T> Drop for Job<T> {
         self.stop.store(true, Ordering::SeqCst);
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/job.rs"]
-mod tests;

@@ -1,13 +1,13 @@
 id: tests-in-src
 language: rust
 severity: error
-message: Rust tests live in <crate>/tests/unit/, mirroring src/, not in a source file.
+message: Rust tests live under <crate>/tests/, not in a source file.
 note: |
-  Each source file names its tests with
+  A crate with child-module tests in tests/unit/ names them with
   #[cfg(test)]
   #[path = "<relative path>/tests/unit/<module>.rs"]
   mod tests;
-  See docs/testing.md.
+  See AGENTS.md.
 files:
   - "**/src/**/*.rs"
 rule:

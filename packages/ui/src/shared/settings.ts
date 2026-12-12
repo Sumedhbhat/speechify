@@ -4,10 +4,6 @@ import { errorText } from "./ui";
 
 export interface SettingsStore {
   load(): Promise<Settings>;
-  /**
-   * Applies `change` to a copy and saves it. Resolves to "" once saved, or to
-   * the shell's error sentence when the save was rejected.
-   */
   update(change: (settings: Settings) => void): Promise<string>;
   subscribe(listener: (settings: Settings) => void): void;
   settled(): Promise<Settings>;
@@ -42,8 +38,6 @@ export function createSettingsStore(
       onError(message);
       return message;
     }
-    // The setting is saved; a page that fails to follow along must not make
-    // the control look as if the save was rejected.
     for (const listener of listeners) {
       try {
         listener(updatedSettings);
@@ -57,7 +51,6 @@ export function createSettingsStore(
 
   return {
     load,
-    // Saves run one after another so a quick second change builds on the first.
     update(change) {
       const result = queue.then(() => save(change));
       queue = result;

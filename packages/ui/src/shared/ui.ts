@@ -1,11 +1,6 @@
 export type Child = Node | string | false | null | undefined;
 export type Props = Record<string, unknown>;
 
-/**
- * Builds an element. `on*` function props become event listeners, props with a
- * dash (aria-*, data-*) and `role` become attributes, everything else is set
- * as a DOM property (className, textContent, value, disabled, ...).
- */
 export function createElement<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: Props = {},

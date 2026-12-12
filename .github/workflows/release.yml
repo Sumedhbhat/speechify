@@ -10,7 +10,6 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  # Let every push to a release branch finish so no patch release is skipped.
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
@@ -41,13 +40,9 @@ jobs:
                 "$line".*) ;;
                 *) echo "Cargo.toml version $manifest does not belong to release/$line." >&2; exit 1 ;;
               esac
-              # Only the current release line publishes. The "release: retired"
-              # ruleset makes every other release/* branch read-only, so a
-              # branch it covers was retired by scripts/cut-release.sh or was
-              # created without it.
               retired="$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/release/$line" --jq 'map(select(.type == "update")) | length')"
               if [ "$retired" != 0 ]; then
-                echo "release/$line is not the current release line, so it publishes nothing. Use scripts/cut-release.sh (docs/releases.md)." >&2
+                echo "release/$line is not the current release line, so it publishes nothing. Use scripts/cut-release.sh." >&2
                 exit 1
               fi
               channel=stable
@@ -138,8 +133,6 @@ jobs:
           npm run tauri -- build --ci --config "$config" --bundles app -- --locked
           test "$(target/release/speechify --version)" = "speechify $VERSION"
 
-      # A separate step so the build, which runs dependency build scripts,
-      # never sees the signing secrets. Pull requests get none and sign ad hoc.
       - name: Sign and package (macOS)
         if: runner.os == 'macOS'
         env:
@@ -147,7 +140,6 @@ jobs:
           MACOS_CERTIFICATE_PASSWORD: ${{ github.event_name == 'push' && secrets.MACOS_CERTIFICATE_PASSWORD || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-          # Anything that will be published must keep users' permissions.
           REQUIRE_SIGNING: ${{ needs.version.outputs.channel != 'none' && '1' || '' }}
         run: bash scripts/macos-package.sh target/release/bundle/macos/Speechify.app "$VERSION" artifacts
 
@@ -216,7 +208,7 @@ jobs:
           - **macOS** (Apple silicon): [Speechify-$VERSION-mac-arm64.dmg]($url/Speechify-$VERSION-mac-arm64.dmg)
           - **Ubuntu, Debian**: [Speechify-$VERSION-linux-amd64.deb]($url/Speechify-$VERSION-linux-amd64.deb)
 
-          On macOS, Speechify updates itself: use Check for Updates in the menu bar or Settings. Elsewhere, install the new version over the old one. Your dictations, dictionary, settings and models are kept. See docs/releases.md for channels."
+          On macOS, Speechify updates itself: use Check for Updates in the menu bar or Settings. Elsewhere, install the new version over the old one. Your dictations, dictionary, settings and models are kept."
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Speechify $VERSION" \
             --notes "$notes" --generate-notes $prerelease
 
@@ -247,9 +239,6 @@ jobs:
         continue-on-error: true
         run: gh release upload "v$VERSION" performance/performance.json --clobber
 
-      # The app reads updates/<channel>.json. This runs after the versioned
-      # release exists, also on a rerun, and never moves the feed to an older
-      # version (an older release/X.Y patch, or a rerun of an old build).
       - name: Publish the update feed
         run: |
           tag="v$VERSION"
@@ -259,8 +248,8 @@ jobs:
               --notes "Read by Speechify's in-app updater. Not a download: get installers from the versioned releases."
           fi
           gh release download updates --pattern "$CHANNEL.json" --output current.json 2>/dev/null || true
-          # The signature of the archive the release really holds: a full rerun
-          # rebuilds dist/ but does not replace an existing release's files.
+          # The signature of the archive the release really holds: a rerun can
+          # rebuild dist/ while keeping the release's existing files.
           gh release download "$tag" --pattern "$archive.sig" --output published.sig
           status=0
           python3 scripts/update-feed.py "$VERSION" published.sig \

@@ -1,17 +1,3 @@
-"""Summarise and chart a `speechify-bench quiet` run.
-
-    uv run --with matplotlib python -I tools/performance/bench/quiet_report.py RESULTS.jsonl OUT_DIR MANIFEST.json
-
-Reads the JSON lines the bench wrote and the clip manifest. Recordings are
-split into a "dev" half, on which thresholds are judged, and a "report" half
-that every headline number and chart uses. The split is by original
-recording: every piece, level and noise variant of one recording lands on
-the same side. Clips whose reference transcript does not match their audio
-(halves of an EARS take carry the whole take's text) count for detection but
-are left out of word error rate.
-Writes summary.json, summary.md and four PNG charts to OUT_DIR.
-"""
-
 import json
 import pathlib
 import re
@@ -67,12 +53,10 @@ def tick(key):
 
 
 def median(values):
-    """The median, or None when nothing was measured (a run without recognition)."""
     return statistics.median(values) if values else None
 
 
 def origin(family):
-    """The original recording a clip came from: EARS takes were cut into parts."""
     return re.sub(r"_part\d+$", "", family)
 
 
@@ -275,7 +259,6 @@ def main():
 
 
 def examples(rows, path):
-    """Each recording's loudness over time, with what each method kept."""
     figure, grid = plt.subplots(len(rows), 1, figsize=(9, 1.95 * len(rows)), dpi=150, squeeze=False)
     axes = [row[0] for row in grid]
     figure.suptitle("What each method kept, on real recordings", x=0.035, ha="left", fontsize=12, fontweight="bold", color=INK)

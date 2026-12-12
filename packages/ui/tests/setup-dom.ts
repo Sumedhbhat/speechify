@@ -1,7 +1,5 @@
 import { afterEach, vi } from "vitest";
 
-// Dates and numbers render in English whatever the machine's locale, so
-// expectations such as "Tuesday" or "Nov" hold everywhere.
 for (const name of ["toLocaleDateString", "toLocaleTimeString", "toLocaleString"] as const) {
   const original = Date.prototype[name];
   Date.prototype[name] = function (
