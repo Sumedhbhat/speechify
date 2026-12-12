@@ -19,20 +19,20 @@
   },
   "devDependencies": {
     "@ast-grep/cli": "0.51.3",
-    "@babel/core": "7.29.13",
-    "@moonrepo/cli": "2.6.5",
+    "@babel/core": "8.1.4",
+    "@moonrepo/cli": "2.6.6",
     "@playwright/test": "1.65.1",
     "@rolldown/plugin-babel": "0.3.1",
     "@tauri-apps/cli": "2.12.6",
-    "@types/node": "26.6.6",
-    "@vitest/coverage-v8": "5.1.1",
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
     "babel-plugin-istanbul": "8.0.0",
     "jsdom": "31.0.1",
     "nyc": "18.0.0",
     "prettier": "3.10.1",
     "typescript": "7.0.2",
-    "vite": "8.3.8",
-    "vitest": "5.1.1"
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
   },
   "overrides": {
     "glob": "14.0.7",
