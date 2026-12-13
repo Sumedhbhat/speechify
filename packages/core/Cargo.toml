@@ -1,5 +1,6 @@
 [package]
 name = "speechify-core"
+links = "speechify_core"
 description = "Platform-independent dictation logic: formatting, sessions, storage, insights and learning"
 version.workspace = true
 edition.workspace = true
@@ -25,5 +26,6 @@ visibility = { workspace = true, optional = true }
 speechify-core = { path = ".", features = ["fakes"] }
 
 [features]
+cpu-variants = ["transcribe-cpp/dynamic-backends"]
 vulkan = ["transcribe-cpp/vulkan"]
 fakes = ["dep:visibility"]

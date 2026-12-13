@@ -122,9 +122,9 @@ npm ci                               # Node dependencies and Playwright Chromium
 npm run tauri -- dev                 # Vite dev server plus the app
 ```
 
-Cargo builds and statically links transcribe.cpp on the first build. The [Cargo manifests](docs/architecture.md#cargo-manifests) and the small Silero voice detector are checked in. The app downloads the larger dictation and review models on first use. Ollama remains optional for cleanup.
+Cargo builds transcribe.cpp from source and links it statically by default. The [Cargo manifests](docs/architecture.md#cargo-manifests) and the small Silero voice detector are checked in. The app downloads the larger dictation and review models on first use. Ollama remains optional for cleanup.
 
-Development builds use the CPU and also support Metal on macOS. For Vulkan on Linux or Windows, add `--features vulkan` to the desktop build. Install `libvulkan-dev glslc spirv-headers` on Ubuntu or the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) on Windows. The all-features lint also builds the Vulkan backend.
+Development builds use the CPU and also support Metal on macOS. For Vulkan on Linux or Windows, pass `--config desktop/tauri.vulkan.conf.json` to the Tauri build. Install `libvulkan-dev glslc spirv-headers` on Ubuntu or the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) on Windows. The all-features lint also builds the Vulkan backend.
 
 Without root on Linux, put CMake and the C++ compiler on PATH and unpack the desktop libraries into `.build/sysroot`. Start your editor with the same environment so rust-analyzer can find the libraries.
 
@@ -150,13 +150,12 @@ npm run format:check                 # `npm run format` rewrites
 ```
 npm ci
 export SPEECHIFY_VERSION=0.1.0
-export TRANSCRIBE_CMAKE_ARGS=-DTRANSCRIBE_X86_CONSERVATIVE=ON
-npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --features vulkan --bundles deb -- --locked    # Linux
+npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --config desktop/tauri.vulkan.conf.json --bundles deb -- --locked    # Linux
 npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --bundles app -- --locked    # macOS
-npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --features vulkan --bundles nsis -- --locked   # Windows
+npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --config desktop/tauri.vulkan.conf.json --bundles nsis -- --locked   # Windows
 ```
 
-Output lands in `target/release/bundle/`. On macOS, `scripts/macos-package.sh` signs the `.app`, wraps it in a `.dmg` and writes the update archive. Without the signing secrets it signs ad hoc, which loses Accessibility access on every reinstall.
+Output lands in `target/release/bundle/`. Linux and Windows installers include the Cargo-built Vulkan and CPU modules. The engine chooses a compatible CPU implementation at startup, including a generic fallback for older machines. On macOS, `scripts/macos-package.sh` signs the `.app`, wraps it in a `.dmg` and writes the update archive. Without the signing secrets it signs ad hoc, which loses Accessibility access on every reinstall.
 
 ## Testing
 

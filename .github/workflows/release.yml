@@ -85,8 +85,6 @@ jobs:
           - platform: windows
             os: windows-2025
     env:
-      # Do not emit instructions specific to the build runner.
-      TRANSCRIBE_CMAKE_ARGS: -DTRANSCRIBE_X86_CONSERVATIVE=ON
       VERSION: ${{ needs.version.outputs.version }}
       SPEECHIFY_VERSION: ${{ needs.version.outputs.version }}
     defaults:
@@ -125,8 +123,14 @@ jobs:
       - name: Build (Linux)
         if: runner.os == 'Linux'
         run: |
-          npm run tauri -- build --ci --config "{\"version\":\"$VERSION\"}" --features vulkan --bundles deb -- --locked
-          test "$(target/release/speechify --version)" = "speechify $VERSION"
+          npm run tauri -- build --ci --config "{\"version\":\"$VERSION\"}" --config desktop/tauri.vulkan.conf.json --bundles deb -- --locked
+          dpkg-deb -x target/release/bundle/deb/*.deb .build/installed
+          runtime=.build/installed/usr/lib/Speechify
+          test -f "$runtime/libggml-cpu-x64.so"
+          test -f "$runtime/libggml-cpu-haswell.so"
+          test -f "$runtime/libggml-vulkan.so"
+          test "$(.build/installed/usr/bin/speechify --version)" = "speechify $VERSION"
+          .build/installed/usr/bin/speechify --probe-devices | jq -e 'any(.[]; .class == "cpu")'
           mkdir -p artifacts
           cp target/release/bundle/deb/*.deb "artifacts/Speechify-$VERSION-linux-amd64.deb"
 
@@ -156,12 +160,16 @@ jobs:
       - name: Build (Windows)
         if: runner.os == 'Windows'
         run: |
-          npm run tauri -- build --ci --config "{\"version\":\"$VERSION\"}" --features vulkan --bundles nsis -- --locked
+          npm run tauri -- build --ci --config "{\"version\":\"$VERSION\"}" --config desktop/tauri.vulkan.conf.json --bundles nsis -- --locked
+          test -f target/release/ggml-cpu-x64.dll
+          test -f target/release/ggml-cpu-haswell.dll
+          test -f target/release/ggml-vulkan.dll
           test "$(target/release/speechify.exe --version | tr -d '\r')" = "speechify $VERSION"
           mkdir -p artifacts
           cp target/release/bundle/nsis/*-setup.exe "artifacts/Speechify-$VERSION-windows-x64-installer.exe"
 
-      - name: Check the packaged speech backend
+      - name: Check the speech backend
+        if: runner.os != 'Linux'
         run: target/release/speechify --probe-devices | jq -e 'any(.[]; .class == "cpu")'
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

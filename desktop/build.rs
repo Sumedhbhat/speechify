@@ -1,12 +1,8 @@
 fn main() {
-    // The SDK provides the import library. The driver provides the DLL, which
-    // may be absent on a CPU-only Windows machine.
-    if cfg!(feature = "vulkan") && std::env::var("TARGET").is_ok_and(|target| target.ends_with("windows-msvc")) {
-        println!("cargo:rerun-if-env-changed=VULKAN_SDK");
-        let sdk = std::env::var("VULKAN_SDK").expect("install the Vulkan SDK to enable Vulkan");
-        println!("cargo:rustc-link-search=native={sdk}/Lib");
-        println!("cargo:rustc-link-arg=/DELAYLOAD:vulkan-1.dll");
-        println!("cargo:rustc-link-lib=delayimp");
+    if std::env::var_os("DEP_SPEECHIFY_CORE_RUNTIME_DIR").is_some()
+        && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+    {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/../lib/Speechify:$ORIGIN");
     }
     tauri_build::build()
 }

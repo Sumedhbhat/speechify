@@ -280,7 +280,9 @@ Parakeet Unified re-encodes 5.6 s of left context plus 1.04 s of lookahead for e
 
 ## Speech recognition
 
-Cargo builds the C++ sources shipped by `transcribe-cpp-sys` and statically links them into each binary. Pin it and `transcribe-cpp` to the same patch version in the root Cargo manifest. The bindings check the linked version on the first model load. Installers enable Metal on macOS and Vulkan on Linux and Windows.
+Cargo builds the C++ sources shipped by `transcribe-cpp-sys`. Default builds and the macOS installer link them statically. Pin it and `transcribe-cpp` to the same patch version in the root Cargo manifest. The bindings check the linked version on the first model load. The macOS installer enables Metal.
+
+The Linux and Windows installers enable Vulkan and `speechify-core/cpu-variants`. The latter uses the binding’s `dynamic-backends` feature to build a generic x86 CPU module and optimised variants. The engine selects one on the user's machine. Cargo supplies the library paths to `packages/core/build.rs`, which stages the files for Tauri or the performance job. CI packages each performance binary with its own CPU modules and compares the libraries as well as the executable before skipping a duplicate measurement.
 
 The [Silero VAD model](https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/tree/a9b2d61c20ae4ddf3644edb34969e8185a485448) lives in `packages/core/resources/`. Its SHA-256 is `0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6`. Tauri copies it and the license notices into the app's resources. It runs on the CPU regardless of the dictation device.
 

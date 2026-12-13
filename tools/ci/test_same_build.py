@@ -38,6 +38,20 @@ class SameBuild(unittest.TestCase):
     def test_other_files_must_match_exactly(self):
         self.assertFalse(self.compare(b"MZ program", b"MZ progran"))
 
+    def test_the_same_executable_can_use_different_speech_libraries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            head, base = Path(tmp, "head"), Path(tmp, "base")
+            for folder in (head, base):
+                folder.mkdir()
+                (folder / "perf").write_bytes(b"same program")
+            for name in ("libtranscribe.so.0.4", "libggml-cpu-x64.so", "ggml-cpu-haswell.dll"):
+                (head / name).write_bytes(b"current")
+                self.assertFalse(same_build.same(head / "perf", base / "perf"))
+                (base / name).write_bytes(b"previous")
+                self.assertFalse(same_build.same(head / "perf", base / "perf"))
+                (base / name).write_bytes(b"current")
+                self.assertTrue(same_build.same(head / "perf", base / "perf"))
+
     def test_mach_o_ignores_its_uuid_and_signature(self):
         first = macho(b"code" * 8, b"\x01" * 16, b"\x0a" * 32)
         second = macho(b"code" * 8, b"\x02" * 16, b"\x0b" * 32)

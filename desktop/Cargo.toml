@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-vulkan = ["speechify-core/vulkan"]
+vulkan = ["speechify-core/vulkan", "speechify-core/cpu-variants"]
 
 [build-dependencies]
 tauri-build.workspace = true

@@ -13,8 +13,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Measure the same portable CPU kernels that the installers ship.
-  TRANSCRIBE_CMAKE_ARGS: -DTRANSCRIBE_X86_CONSERVATIVE=ON
   SPEECHIFY_REQUIRE_NATIVE: '1'
   BASE_SHA: ${{ github.event.pull_request.base.sha }}
   TEST_MODEL_URL: https://huggingface.co/handy-computer/whisper-tiny.en-gguf/resolve/9dd46e00ef0577e354e658c07b3ac5580e9cd211/whisper-tiny.en-Q8_0.gguf
@@ -158,9 +156,7 @@ jobs:
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C link-arg=/Brepro
         run: |
-          npx moon run perf:release
-          mkdir -p .build/perf-bin/head
-          cp "target/release/perf${{ matrix.exe }}" .build/perf-bin/head/
+          bash tools/ci/build-perf.sh . head "${{ matrix.exe }}"
       - name: Find the commit on main to compare with
         id: main
         if: steps.affected.outputs.measure == 'true' && github.event_name == 'pull_request'
@@ -170,7 +166,7 @@ jobs:
         if: steps.main.outputs.sha
         with:
           path: .build/perf-bin/main
-          key: perf-main-conservative-${{ matrix.platform }}-${{ steps.main.outputs.sha }}
+          key: perf-main-variants-${{ matrix.platform }}-${{ steps.main.outputs.sha }}
       - name: Build the performance binary from main
         if: steps.main.outputs.sha && steps.main-cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -180,11 +176,9 @@ jobs:
         run: |
           git worktree add --detach .build/main-src "$MAIN_SHA"
           if [ -f .build/main-src/tools/ci/cargo-manifests.mjs ]; then node .build/main-src/tools/ci/cargo-manifests.mjs; fi
-          (cd .build/main-src && cargo build --release --locked -p speechify-perf --bin perf --target-dir ../../target)
-          mkdir -p .build/perf-bin/main
-          cp "target/release/perf${{ matrix.exe }}" .build/perf-bin/main/
+          bash tools/ci/build-perf.sh .build/main-src main "${{ matrix.exe }}"
           git worktree remove --force .build/main-src
-      # A base predating static linking still needs its own pinned libraries.
+      # A base predating the Cargo bindings still needs its own pinned libraries.
       - name: Include the base build's runtime installer if needed
         if: steps.main.outputs.sha
         env:
