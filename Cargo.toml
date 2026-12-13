@@ -27,6 +27,8 @@ rusqlite = "=0.41.1"
 serde = "=1.0.229"
 serde_json = "=1.0.154"
 sha2 = "=0.11.1"
+tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["registry", "std"] }
 tauri = "=2.12.5"
 tauri-build = "=2.7.4"
 tauri-plugin-autostart = "=2.7.0"
