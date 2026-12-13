@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # perf runs on another machine, which can have a different CPU.
-  TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF
+  # Measure the same portable CPU kernels that the installers ship.
+  TRANSCRIBE_CMAKE_ARGS: -DTRANSCRIBE_X86_CONSERVATIVE=ON
   SPEECHIFY_REQUIRE_NATIVE: '1'
   BASE_SHA: ${{ github.event.pull_request.base.sha }}
   TEST_MODEL_URL: https://huggingface.co/handy-computer/whisper-tiny.en-gguf/resolve/9dd46e00ef0577e354e658c07b3ac5580e9cd211/whisper-tiny.en-Q8_0.gguf
@@ -170,7 +170,7 @@ jobs:
         if: steps.main.outputs.sha
         with:
           path: .build/perf-bin/main
-          key: perf-main-reproducible-${{ matrix.platform }}-${{ steps.main.outputs.sha }}
+          key: perf-main-conservative-${{ matrix.platform }}-${{ steps.main.outputs.sha }}
       - name: Build the performance binary from main
         if: steps.main.outputs.sha && steps.main-cache.outputs.cache-hit != 'true'
         continue-on-error: true

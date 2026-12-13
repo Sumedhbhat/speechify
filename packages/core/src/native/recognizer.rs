@@ -46,12 +46,12 @@ impl Recognizer for Engine {
         self.begin(&self.options(hint)?, stop)
     }
 
-    fn stream_feed(&mut self, audio: &[f32], stop: &CancelToken) -> Result<Streamed> {
-        self.step(Some(audio), stop)
+    fn stream_feed(&mut self, audio: &[f32]) -> Result<Streamed> {
+        self.step(Some(audio))
     }
 
-    fn stream_end(&mut self, stop: &CancelToken) -> Result<Streamed> {
-        self.step(None, stop)
+    fn stream_end(&mut self) -> Result<Streamed> {
+        self.step(None)
     }
 
     fn detect(&mut self, audio: &[f32], threshold: f64) -> Option<Result<Vec<Range<usize>>>> {

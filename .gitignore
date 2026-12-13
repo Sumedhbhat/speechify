@@ -3,6 +3,7 @@ node_modules/
 dist/
 coverage/
 .build/
+desktop/resources/native/
 desktop/gen/
 *.profraw
 lcov.info

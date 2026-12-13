@@ -36,15 +36,12 @@ fetch "$model" "$model_url" "$model_sha256"
 fetch "$token_model" "$token_url" "$token_model_sha256"
 fetch "$stream_model" "$stream_url" "$stream_model_sha256"
 
-detector="$root/packages/core/resources/silero-vad-v6.2-F32.gguf"
 if command -v cygpath >/dev/null 2>&1; then
-  detector="$(cygpath -m "$detector")"
   model="$(cygpath -m "$model")"
   token_model="$(cygpath -m "$token_model")"
   stream_model="$(cygpath -m "$stream_model")"
 fi
 cat > "$root/.build/test-env.sh" <<EOF
-export SPEECHIFY_TEST_DETECTOR="$detector"
 export SPEECHIFY_TEST_MODEL="$model"
 export SPEECHIFY_TEST_TOKEN_MODEL="$token_model"
 export SPEECHIFY_TEST_STREAM_MODEL="$stream_model"

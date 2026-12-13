@@ -32,10 +32,10 @@ pub trait Recognizer {
     fn stream_start(&mut self, _hint: &Hint, _stop: &CancelToken) -> Result<()> {
         Err(NOT_STREAMING.into())
     }
-    fn stream_feed(&mut self, _audio: &[f32], _stop: &CancelToken) -> Result<Streamed> {
+    fn stream_feed(&mut self, _audio: &[f32]) -> Result<Streamed> {
         Err(NOT_STREAMING.into())
     }
-    fn stream_end(&mut self, _stop: &CancelToken) -> Result<Streamed> {
+    fn stream_end(&mut self) -> Result<Streamed> {
         Err(NOT_STREAMING.into())
     }
 }

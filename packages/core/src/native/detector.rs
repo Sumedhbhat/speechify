@@ -34,15 +34,15 @@ impl Detector {
     }
 
     pub fn speech(&mut self, audio: &[f32], how: &Detection) -> Result<Vec<Range<usize>>> {
+        if audio.is_empty() {
+            return Ok(Vec::new());
+        }
         let options = VadOptions {
             threshold: how.threshold,
             min_speech_ms: how.min_speech_ms,
             min_silence_ms: how.min_silence_ms,
             ..Default::default()
         };
-        if audio.is_empty() {
-            return Ok(Vec::new());
-        }
         let result = self.0.run(audio, &options).map_err(explain)?;
         Ok(result
             .segments

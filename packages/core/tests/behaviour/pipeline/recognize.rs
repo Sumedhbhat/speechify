@@ -1,6 +1,5 @@
 use crate::asr::Talker;
-use speechify_core::asr::{Fixed, Shared};
-use speechify_core::asr::{Hint, Recognizer};
+use speechify_core::asr::{CancelToken, Fixed, Hint, Recognizer, Shared};
 use speechify_core::audio::tone;
 use speechify_core::pipeline::recognize::*;
 use speechify_core::trace::Stage;
@@ -8,7 +7,6 @@ use speechify_core::Result;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use transcribe_cpp::CancelToken;
 
 const MS: usize = speechify_core::audio::RATE as usize / 1000;
 
@@ -382,6 +380,7 @@ fn a_shared_streaming_model_is_fed_on_its_own_thread() {
     let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
     assert_eq!(heard.parts, ["Fed elsewhere.", "Then more."]);
     assert_eq!(asr.lock().fed, recording.len());
+    assert!(!asr.lock().stop.as_ref().unwrap().is_cancelled());
 }
 
 #[test]
@@ -397,11 +396,14 @@ fn a_stream_that_falls_behind_is_given_up() {
         live.advance(&recording[live.consumed_samples()..1000 * MS], &mut asr, &HINT)
             .unwrap()
     });
+    let stop = asr.lock().stop.clone().unwrap();
+    assert!(!stop.is_cancelled());
     let held = gate.lock().unwrap();
     assert!(!live.advance(&recording[1000 * MS..1500 * MS], &mut asr, &HINT).unwrap());
     assert!(live.listening());
     assert!(!live.advance(&recording[1000 * MS..], &mut asr, &HINT).unwrap());
     assert!(!live.listening());
+    assert!(stop.is_cancelled());
     drop(held);
     let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
     assert_eq!((heard.raw.as_str(), heard.revised), ("in one go", true));

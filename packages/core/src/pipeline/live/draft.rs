@@ -68,7 +68,7 @@ impl Draft {
     pub fn clean(&mut self, to: &Destination, (circuit, now_ms): (&mut RewriteCircuit, u64)) -> bool {
         let _trace = self.trace().enter();
         let mut landed = false;
-        if let Some(cleaning) = &self.cleaning {
+        if let Some(cleaning) = &mut self.cleaning {
             let Some(answer) = cleaning.job.poll() else { return false };
             let cleaning = self.cleaning.take().expect("a block being cleaned up");
             self.land(cleaning.block, answer, to, (&mut *circuit, now_ms));

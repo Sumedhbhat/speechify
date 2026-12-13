@@ -16,19 +16,7 @@ fn register(requested: BackendMask) -> Result<BackendMask> {
     static REGISTERED: OnceLock<Result<BackendMask>> = OnceLock::new();
     REGISTERED
         .get_or_init(|| {
-            // The Windows installer delay-loads Vulkan. Avoid calling into a
-            // missing loader, even during device discovery or automatic selection.
-            #[cfg(all(target_os = "windows", feature = "vulkan"))]
-            let mask = if std::env::var_os("SystemRoot")
-                .is_some_and(|root| Path::new(&root).join("System32/vulkan-1.dll").is_file())
-            {
-                requested
-            } else {
-                BackendMask::CPU
-            };
-            #[cfg(not(all(target_os = "windows", feature = "vulkan")))]
-            let mask = requested;
-            init_backends_with(None::<&Path>, mask).map_err(explain)?;
+            init_backends_with(None::<&Path>, requested).map_err(explain)?;
             Ok(requested)
         })
         .clone()

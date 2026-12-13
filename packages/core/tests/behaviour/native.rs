@@ -1,12 +1,9 @@
-use speechify_core::asr::{Hint, Recognizer, Streamed, NOT_STREAMING};
+use speechify_core::asr::{CancelToken, Hint, Recognizer, Streamed, NOT_STREAMING};
 use speechify_core::native::*;
 use std::path::PathBuf;
-use transcribe_cpp::CancelToken;
 
-fn fixture() -> Option<(PathBuf, PathBuf)> {
-    let found = std::env::var_os("SPEECHIFY_TEST_DETECTOR")
-        .zip(std::env::var_os("SPEECHIFY_TEST_MODEL"))
-        .map(|(a, b)| (PathBuf::from(a), PathBuf::from(b)));
+fn fixture() -> Option<PathBuf> {
+    let found = std::env::var_os("SPEECHIFY_TEST_MODEL").map(PathBuf::from);
     assert!(
         found.is_some() || std::env::var_os("SPEECHIFY_REQUIRE_NATIVE").is_none(),
         "native fixture missing"
@@ -68,7 +65,7 @@ fn a_truncated_stream_must_not_be_pasted() {
 
 #[test]
 fn transcribes_speech_on_the_cpu() {
-    let Some((_, model)) = fixture() else { return };
+    let Some(model) = fixture() else { return };
     let mut engine = Engine::open(&model, "cpu").unwrap();
     assert!(engine.device().starts_with("cpu"), "{}", engine.device());
     assert_eq!(engine.name(), model.file_stem().unwrap().to_string_lossy());
@@ -114,7 +111,10 @@ fn transcribes_speech_on_the_cpu() {
 
 #[test]
 fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
-    let Some((detector_path, model)) = fixture() else { return };
+    let Some(model) = fixture() else { return };
+    let detector_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join(DETECTOR_FILE);
     let mut detector = Detector::open(&detector_path, "cpu").unwrap();
     let speech = speechify_core::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
     let how = speechify_core::audio::DETECTION;
@@ -186,7 +186,7 @@ fn tokens_join_into_words_with_the_least_certain_piece() {
 
 #[test]
 fn a_transducer_model_reports_how_sure_it_was_of_each_word() {
-    let Some((_, _)) = fixture() else { return };
+    let Some(_) = fixture() else { return };
     let path = std::env::var_os("SPEECHIFY_TEST_TOKEN_MODEL")
         .map(PathBuf::from)
         .expect("token model fixture");
@@ -210,7 +210,7 @@ fn a_transducer_model_reports_how_sure_it_was_of_each_word() {
 
 #[test]
 fn a_streaming_model_recognises_speech_as_it_comes() {
-    let Some((_, model)) = fixture() else { return };
+    let Some(model) = fixture() else { return };
     let stop = CancelToken::new();
     let english = Hint {
         language: "en",
@@ -232,10 +232,7 @@ fn a_streaming_model_recognises_speech_as_it_comes() {
         ..Hint::default()
     };
     assert!(engine.stream_start(&invalid, &stop).is_err());
-    assert!(engine
-        .stream_feed(&[0.0; 1600], &stop)
-        .unwrap_err()
-        .contains("No speech"));
+    assert!(engine.stream_feed(&[0.0; 1600]).unwrap_err().contains("No speech"));
     let hindi = Hint {
         language: "hi",
         ..Hint::default()
@@ -246,33 +243,34 @@ fn a_streaming_model_recognises_speech_as_it_comes() {
     engine.stream_start(&english, &stop).unwrap();
     let mut seen = Streamed::default();
     for chunk in speech.chunks(8000) {
-        seen = engine.stream_feed(chunk, &stop).unwrap();
+        seen = engine.stream_feed(chunk).unwrap();
     }
-    assert_eq!(engine.stream_feed(&[], &stop).unwrap(), seen);
-    let ended = engine.stream_end(&stop).unwrap();
+    assert_eq!(engine.stream_feed(&[]).unwrap(), seen);
+    let ended = engine.stream_end().unwrap();
     let text = ended.full.to_lowercase();
     assert!(text.contains("ask not what your country can do for you"), "{text}");
     assert!(ended.full.starts_with(seen.settled.trim()), "{ended:?} {seen:?}");
 
-    engine.stream_start(&english, &stop).unwrap();
-    engine.stream_feed(&speech[..32_000], &stop).unwrap();
     let cancelled = CancelToken::new();
+    engine.stream_start(&english, &cancelled).unwrap();
+    engine.stream_feed(&speech[..32_000]).unwrap();
     cancelled.cancel();
-    let stopped = engine.stream_feed(&speech[32_000..], &cancelled).unwrap_err();
+    let stopped = engine.stream_feed(&speech[32_000..]).unwrap_err();
     assert_eq!(stopped, "Recognition was stopped");
     let stopped = engine.stream_start(&english, &cancelled).unwrap_err();
     assert_eq!(stopped, "Recognition was stopped");
-    assert!(engine.stream_feed(&[f32::NAN; 160], &stop).is_err());
-    assert!(engine.stream_end(&stop).is_err());
     engine.stream_start(&english, &stop).unwrap();
-    engine.stream_feed(&speech[..32_000], &stop).unwrap();
+    assert!(engine.stream_feed(&[f32::NAN; 160]).is_err());
+    assert!(engine.stream_end().is_err());
+    engine.stream_start(&english, &stop).unwrap();
+    engine.stream_feed(&speech[..32_000]).unwrap();
     let again = engine.transcribe(&speech, &english).unwrap().to_lowercase();
     assert!(again.contains("ask not"), "{again}");
 }
 
 #[test]
 fn explicit_unsupported_languages_fail_without_transcription() {
-    let Some((_, model)) = fixture() else { return };
+    let Some(model) = fixture() else { return };
     let mut engine = Engine::open(&model, "cpu").unwrap();
     assert!(engine.languages_mut().contains(&"en".into()));
     assert!(engine

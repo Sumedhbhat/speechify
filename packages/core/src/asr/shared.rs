@@ -73,10 +73,10 @@ impl<R: Recognizer + Send + 'static> Recognizer for Shared<R> {
     fn stream_start(&mut self, hint: &Hint, stop: &CancelToken) -> Result<()> {
         self.lock().stream_start(hint, stop)
     }
-    fn stream_feed(&mut self, audio: &[f32], stop: &CancelToken) -> Result<Streamed> {
-        self.lock().stream_feed(audio, stop)
+    fn stream_feed(&mut self, audio: &[f32]) -> Result<Streamed> {
+        self.lock().stream_feed(audio)
     }
-    fn stream_end(&mut self, stop: &CancelToken) -> Result<Streamed> {
-        self.lock().stream_end(stop)
+    fn stream_end(&mut self) -> Result<Streamed> {
+        self.lock().stream_end()
     }
 }

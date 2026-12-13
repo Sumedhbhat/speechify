@@ -48,13 +48,21 @@ impl Engine {
             })
             .map_err(explain)?;
         let capabilities = model.capabilities().map_err(explain)?;
-        let info = model.device().map_err(explain)?;
+        let device = model
+            .device()
+            .ok()
+            .map(|info| format!("{} {}", info.kind, info.description))
+            .as_deref()
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+            .unwrap_or("cpu")
+            .to_owned();
         Ok(Self {
             model,
             session: Some(session),
             stream: None,
             name: path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
-            device: format!("{} {}", info.kind, info.description).trim().to_string(),
+            device,
             capabilities,
             detector: None,
             heard: Vec::new(),

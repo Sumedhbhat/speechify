@@ -168,7 +168,7 @@ npm test                              # interface (Vitest, jsdom)
 npx moon run :lint :test :build --affected --downstream deep   # what your uncommitted changes reach
 ```
 
-`fetch-test-fixtures.sh` writes `.build/test-env.sh`, which sets `SPEECHIFY_TEST_DETECTOR`, `SPEECHIFY_TEST_MODEL`, `SPEECHIFY_TEST_TOKEN_MODEL` and `SPEECHIFY_TEST_STREAM_MODEL`. Without them the speech-engine tests skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` (set by CI and `core:coverage`) makes them fail.
+`fetch-test-fixtures.sh` writes `.build/test-env.sh`, which sets `SPEECHIFY_TEST_MODEL`, `SPEECHIFY_TEST_TOKEN_MODEL` and `SPEECHIFY_TEST_STREAM_MODEL`. Without them the speech-engine tests skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` (set by CI and `core:coverage`) makes them fail.
 
 Narrower runs:
 

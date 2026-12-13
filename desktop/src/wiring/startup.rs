@@ -52,12 +52,21 @@ pub fn library(app: &AppHandle) -> Result<Library, Box<dyn std::error::Error>> {
 
 pub fn controller(app: &AppHandle, state: &Shared) -> speechify_application::Result<Controller<Desktop, Models>> {
     let desktop = Desktop::new(app.clone(), state.library.audio_dir(), state.quitting.clone());
+    let detector = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("resources")
+        .join(speechify_core::native::DETECTOR_FILE);
     // Integration test binaries live in deps/, outside Tauri's resource lookup.
     #[cfg(debug_assertions)]
-    let resources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../packages/core/resources");
-    #[cfg(not(debug_assertions))]
-    let resources = app.path().resource_dir().map_err(|e| e.to_string())?.join("resources");
-    let detector = resources.join(speechify_core::native::DETECTOR_FILE);
+    let detector = if detector.is_file() {
+        detector
+    } else {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../packages/core/resources")
+            .join(speechify_core::native::DETECTOR_FILE)
+    };
     let models = Models::new(detector, state.library.models_dir(), state.speech.clone());
     state.library.controller(desktop, models, probe_devices)
 }

@@ -1,11 +1,10 @@
 use crate::asr::CancelToken;
 use crate::Result;
-use std::cell::Cell;
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
 
 pub struct Job<T> {
     result: Receiver<Result<T>>,
-    stop: Cell<Option<CancelToken>>,
+    stop: Option<CancelToken>,
 }
 
 const LOST: &str = "The work stopped unexpectedly";
@@ -31,11 +30,11 @@ impl<T: Send + 'static> Job<T> {
         });
         Job {
             result,
-            stop: Cell::new(Some(stop)),
+            stop: Some(stop),
         }
     }
 
-    pub fn poll(&self) -> Option<Result<T>> {
+    pub fn poll(&mut self) -> Option<Result<T>> {
         match self.result.try_recv() {
             Ok(answer) => {
                 self.stop.take();
@@ -46,7 +45,7 @@ impl<T: Send + 'static> Job<T> {
         }
     }
 
-    pub fn wait(self) -> Result<T> {
+    pub fn wait(mut self) -> Result<T> {
         let answer = self.result.recv().unwrap_or_else(|_| Err(LOST.into()));
         self.stop.take();
         answer

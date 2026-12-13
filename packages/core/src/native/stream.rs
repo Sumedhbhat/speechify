@@ -10,6 +10,7 @@ use transcribe_cpp::{CancelToken, RunOptions, Session, Stream, StreamText};
 #[ouroboros::self_referencing]
 pub(super) struct Active {
     session: Session,
+    stop: CancelToken,
     #[borrows(mut session)]
     #[covariant]
     stream: Stream<'this>,
@@ -39,7 +40,9 @@ impl Engine {
         self.idle().set_cancel_token(stop);
         self.heard.clear();
         let session = self.session.take().expect("idle session");
-        match Active::try_new_or_recover(session, |session| session.stream(run, &Default::default())) {
+        match Active::try_new_or_recover(session, stop.clone(), |session| {
+            session.stream(run, &Default::default())
+        }) {
             Ok(active) => {
                 self.stream = Some(active);
                 Ok(())
@@ -51,12 +54,13 @@ impl Engine {
         }
     }
 
-    pub(super) fn step(&mut self, audio: Option<&[f32]>, stop: &CancelToken) -> Result<Streamed> {
+    pub(super) fn step(&mut self, audio: Option<&[f32]>) -> Result<Streamed> {
         let active = self
             .stream
             .as_mut()
             .ok_or("No speech is being recognised as it comes")?;
-        if stop.is_cancelled() {
+        if active.borrow_stop().is_cancelled() {
+            self.idle();
             return Err(STOPPED.into());
         }
         let result = active.with_stream_mut(|stream| {

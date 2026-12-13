@@ -47,15 +47,11 @@ impl Recognizer for Diagnosed {
     ) -> Result<()> {
         diagnostics::trace_result("speech.stream_start", || self.0.stream_start(hint, stop))
     }
-    fn stream_feed(
-        &mut self,
-        audio: &[f32],
-        stop: &speechify_core::asr::CancelToken,
-    ) -> Result<speechify_core::asr::Streamed> {
-        diagnostics::trace_result("speech.stream_feed", || self.0.stream_feed(audio, stop))
+    fn stream_feed(&mut self, audio: &[f32]) -> Result<speechify_core::asr::Streamed> {
+        diagnostics::trace_result("speech.stream_feed", || self.0.stream_feed(audio))
     }
-    fn stream_end(&mut self, stop: &speechify_core::asr::CancelToken) -> Result<speechify_core::asr::Streamed> {
-        diagnostics::trace_result("speech.stream_end", || self.0.stream_end(stop))
+    fn stream_end(&mut self) -> Result<speechify_core::asr::Streamed> {
+        diagnostics::trace_result("speech.stream_end", || self.0.stream_end())
     }
 }
 
