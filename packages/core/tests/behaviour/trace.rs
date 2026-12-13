@@ -206,3 +206,14 @@ fn spans_outside_a_dictation_are_not_kept() {
     drop(Trace::default().child(Stage::Load));
     assert!(trace.spans().is_empty() && trace.steps().is_empty());
 }
+
+#[tracing::instrument(target = "speechify", name = "scan", skip_all)]
+fn scan() {}
+
+#[test]
+fn a_span_first_reached_outside_a_dictation_is_still_kept_inside_one() {
+    drop(Trace::new());
+    scan();
+    let (_, trace) = traced(scan);
+    assert_eq!(trace.spans()[0].stage, Stage::Scan);
+}

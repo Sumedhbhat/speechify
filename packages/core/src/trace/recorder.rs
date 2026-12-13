@@ -4,6 +4,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
+use tracing::subscriber::NoSubscriber;
 use tracing::{Dispatch, Metadata, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, Layered, SubscriberExt};
 use tracing_subscriber::registry::{LookupSpan, Registry};
@@ -95,7 +96,12 @@ struct Recorder;
 
 type Recording = Layered<Recorder, Registry>;
 
-static DISPATCH: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(Registry::default().with(Recorder)));
+static IDLE: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber::default()));
+
+static DISPATCH: LazyLock<Dispatch> = LazyLock::new(|| {
+    LazyLock::force(&IDLE);
+    Dispatch::new(Registry::default().with(Recorder))
+});
 
 fn ours(metadata: &Metadata) -> bool {
     metadata.is_span() && metadata.target().starts_with("speechify")
