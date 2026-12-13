@@ -19,26 +19,52 @@ fn wait(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
+#[tracing::instrument(target = "speechify", name = "piece", skip_all, fields(audio_ms, words))]
+fn piece(work: impl FnOnce()) {
+    work()
+}
+
+#[tracing::instrument(target = "speechify", name = "stop", skip_all)]
+fn stop(work: impl FnOnce()) {
+    work()
+}
+
+#[tracing::instrument(target = "speechify", name = "paste", skip_all)]
+fn paste() {}
+
+#[tracing::instrument(target = "speechify", name = "speech", skip_all)]
+fn speech() {}
+
+#[tracing::instrument(target = "speechify", name = "feed", skip_all)]
+fn feed(work: impl FnOnce()) {
+    work()
+}
+
+#[tracing::instrument(
+    target = "speechify",
+    name = "step",
+    skip_all,
+    fields(stage = %of, step = %name, changed, before, after)
+)]
+fn step(of: &str, name: &str, before: &str, after: &str) {
+    changed(before != after, before, after);
+}
+
 #[test]
 fn stages_are_placed_around_the_release_and_sorted_by_start() {
-    let trace = Trace::new();
-    let piece = trace.child(Stage::Piece).entered();
-    detail(
-        &piece,
-        Detail {
-            audio_ms: Some(4000),
-            words: words("one two three"),
-            ..Detail::default()
-        },
-    );
-    wait(30);
-    drop(piece);
-    wait(20);
-    let stopping = trace.child(Stage::Stop);
-    wait(5);
-    drop(stopping);
-    let pasting = trace.child(Stage::Paste);
-    drop(pasting);
+    let (_, trace) = traced(|| {
+        piece(|| {
+            detail(Detail {
+                audio_ms: Some(4000),
+                words: words("one two three"),
+                ..Detail::default()
+            });
+            wait(30);
+        });
+        wait(20);
+        stop(|| wait(5));
+        paste();
+    });
     let spans = trace.spans();
     let stages: Vec<Stage> = spans.iter().map(|span| span.stage).collect();
     assert_eq!(stages, [Stage::Piece, Stage::Stop, Stage::Paste]);
@@ -62,11 +88,12 @@ fn stages_are_placed_around_the_release_and_sorted_by_start() {
 #[test]
 fn without_a_release_spans_are_timed_from_when_processing_began() {
     let trace = Trace::new();
+    let _inside = trace.enter();
     wait(10);
-    drop(trace.child(Stage::Piece));
+    piece(|| {});
     assert!(trace.spans()[0].at_ms >= 10);
     wait(10);
-    drop(trace.child(Stage::Speech));
+    speech();
     let spans = trace.spans();
     assert!(spans[0].at_ms <= -10 && spans[1].at_ms == 0, "{spans:?}");
 }
@@ -74,11 +101,9 @@ fn without_a_release_spans_are_timed_from_when_processing_began() {
 #[test]
 fn repeated_stages_are_numbered_and_the_latest_is_known() {
     let (_, trace) = traced(|| {
-        drop(stage(Stage::Feed));
-        let slow = stage(Stage::Feed).entered();
-        wait(15);
-        drop(slow);
-        drop(stage(Stage::Model));
+        feed(|| {});
+        feed(|| wait(15));
+        let _ = ask_model("", || Ok(((), ModelTime::default())));
     });
     let chunks: Vec<_> = trace
         .spans()
@@ -117,10 +142,8 @@ fn a_model_call_keeps_its_words_and_the_servers_timings_when_it_answers() {
 #[test]
 fn steps_keep_their_text_only_when_they_changed_it() {
     let (_, trace) = traced(|| {
-        let tidy = step("text", "fillers");
-        changed(&tidy, true, "um hi", "hi");
-        drop(tidy);
-        changed(&step("audio", "speech"), false, "10 samples", "10 samples");
+        step("text", "fillers", "um hi", "hi");
+        step("audio", "speech", "10 samples", "10 samples");
     });
     let steps = trace.steps();
     assert_eq!(
@@ -146,7 +169,7 @@ fn steps_keep_their_text_only_when_they_changed_it() {
 fn work_on_another_thread_belongs_to_the_dictation_that_started_it() {
     let (job, trace) = traced(|| {
         Job::start(|_| {
-            drop(stage(Stage::Piece));
+            piece(|| {});
             Ok(())
         })
     });
@@ -182,29 +205,22 @@ fn an_application_subscriber_neither_takes_the_trace_nor_sees_what_was_said() {
     let host = Host::default();
     let _installed = tracing::subscriber::set_default(Registry::default().with(host.clone()));
     let (job, trace) = traced(|| {
-        changed(&step("text", "fillers"), true, "um the secret plan", "The secret plan.");
+        step("text", "fillers", "um the secret plan", "The secret plan.");
         Job::start(|_| {
-            drop(stage(Stage::Piece));
+            piece(|| {});
             Ok(())
         })
     });
     job.wait().unwrap();
-    changed(&step("text", "fillers"), true, "um a preview", "A preview.");
-    drop(stage(Stage::Model));
+    assert!(host.0.lock().unwrap().is_empty());
+    step("text", "fillers", "um a preview", "A preview.");
     tracing::info_span!(target: "elsewhere", "host").in_scope(|| {});
     assert_eq!(trace.spans()[0].stage, Stage::Piece);
     assert_eq!(trace.steps()[0].before, "um the secret plan");
     let seen = host.0.lock().unwrap();
-    assert_eq!(seen.len(), 1, "{seen:?}");
-    assert!(seen[0].starts_with("elsewhere"));
-}
-
-#[test]
-fn spans_outside_a_dictation_are_not_kept() {
-    let trace = Trace::new();
-    drop(stage(Stage::Model));
-    drop(Trace::default().child(Stage::Load));
-    assert!(trace.spans().is_empty() && trace.steps().is_empty());
+    assert!(seen.iter().all(|line| !line.contains("preview")), "{seen:?}");
+    assert!(seen.iter().any(|line| line.starts_with("speechify")), "{seen:?}");
+    assert!(seen.iter().any(|line| line.starts_with("elsewhere")), "{seen:?}");
 }
 
 #[tracing::instrument(target = "speechify", name = "scan", skip_all)]
@@ -216,4 +232,12 @@ fn a_span_first_reached_outside_a_dictation_is_still_kept_inside_one() {
     scan();
     let (_, trace) = traced(scan);
     assert_eq!(trace.spans()[0].stage, Stage::Scan);
+}
+
+#[test]
+fn spans_outside_a_dictation_are_not_kept() {
+    let trace = Trace::new();
+    piece(|| {});
+    step("text", "fillers", "um", "");
+    assert!(trace.spans().is_empty() && trace.steps().is_empty());
 }

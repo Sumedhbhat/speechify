@@ -4,7 +4,6 @@ use recorder::{Closed, Log};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use tracing::field::Empty;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -103,11 +102,6 @@ impl Trace {
         }
     }
 
-    pub fn child(&self, of: Stage) -> tracing::Span {
-        let _inside = self.enter();
-        stage(of)
-    }
-
     pub fn latest(&self, of: Stage) -> Option<Duration> {
         self.log.latest(of)
     }
@@ -174,41 +168,12 @@ fn offset_ms(start: Instant, released: Instant) -> i64 {
     }
 }
 
-pub fn stage(of: Stage) -> tracing::Span {
-    if !recorder::active() {
-        return tracing::Span::none();
-    }
-    macro_rules! open {
-        ($name:literal) => {
-            tracing::info_span!(
-                $name,
-                audio_ms = Empty,
-                words = Empty,
-                model_answered = Empty,
-                model_load_ms = Empty,
-                model_prompt_ms = Empty,
-                model_answer_ms = Empty,
-                model_prompt_tokens = Empty,
-                model_answer_tokens = Empty
-            )
-        };
-    }
-    match of {
-        Stage::Stop => open!("stop"),
-        Stage::Load => open!("load"),
-        Stage::Speech => open!("speech"),
-        Stage::Settle => open!("settle"),
-        Stage::Cleanup => open!("cleanup"),
-        Stage::Paste => open!("paste"),
-        Stage::Detect => open!("detect"),
-        Stage::Scan => open!("scan"),
-        Stage::Piece => open!("piece"),
-        Stage::Feed => open!("feed"),
-        Stage::Model => open!("model"),
-    }
+pub fn recording() -> bool {
+    recorder::active()
 }
 
-pub fn detail(span: &tracing::Span, detail: Detail) {
+pub fn detail(detail: Detail) {
+    let span = tracing::Span::current();
     let numbers = [("audio_ms", detail.audio_ms), ("words", detail.words)];
     let model = detail.model.unwrap_or_default();
     let timed = [
@@ -228,34 +193,37 @@ pub fn detail(span: &tracing::Span, detail: Detail) {
     }
 }
 
+#[tracing::instrument(
+    name = "model",
+    skip_all,
+    fields(
+        words = spoken.split_whitespace().count(),
+        model_answered,
+        model_load_ms,
+        model_prompt_ms,
+        model_answer_ms,
+        model_prompt_tokens,
+        model_answer_tokens
+    )
+)]
 pub fn ask_model<T>(
     spoken: &str,
     ask: impl FnOnce() -> crate::Result<(T, ModelTime)>,
 ) -> crate::Result<(T, ModelTime)> {
-    let span = stage(Stage::Model).entered();
     let answer = ask();
-    let model = answer.as_ref().ok().map(|(_, model)| *model);
-    detail(
-        &span,
-        Detail {
-            words: words(spoken),
-            model,
+    if let Ok((_, model)) = &answer {
+        detail(Detail {
+            model: Some(*model),
             ..Detail::default()
-        },
-    );
+        });
+    }
     answer
 }
 
-pub fn step(of: &'static str, name: &'static str) -> tracing::Span {
-    if !recorder::active() {
-        return tracing::Span::none();
-    }
-    tracing::info_span!("step", stage = %of, step = %name, changed = Empty, before = Empty, after = Empty)
-}
-
-pub fn changed(span: &tracing::Span, changed: bool, before: &str, after: &str) {
+pub fn changed(changed: bool, before: &str, after: &str) {
+    let span = tracing::Span::current();
     span.record("changed", changed);
-    if changed {
+    if changed && recording() {
         span.record("before", tracing::field::display(before));
         span.record("after", tracing::field::display(after));
     }

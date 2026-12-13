@@ -1,15 +1,16 @@
 use super::command::rewrite_selection;
 use super::compose::{compose_dictation, Destination};
 use super::live::{finish_blocks, Draft};
+use super::recognize::Transcript;
 use super::request::{paste_form, Outcome, Request};
-use super::text::dictation_steps;
+use super::text::{dictation_steps, Composed};
 use crate::asr::{Hint, Recognizer};
 use crate::context::categorize;
 use crate::llm::Rewriter;
 use crate::services::RewriteCircuit;
 use crate::settings::Settings;
 use crate::store::{Dictation, Store};
-use crate::trace::{self, Span, Stage, Trace};
+use crate::trace::{Span, Stage, Trace};
 use crate::{audio, format, Result};
 
 pub fn run(
@@ -58,15 +59,7 @@ pub fn run_live(
     (circuit, now_ms): (&mut RewriteCircuit, u64),
 ) -> Result<Outcome> {
     let _trace = draft.trace().enter();
-    let speech = trace::stage(Stage::Speech).entered();
-    let vocabulary = store.vocabulary();
-    let hint = Hint {
-        language: &settings.speech.language,
-        vocabulary: &vocabulary,
-        previous: "",
-    };
-    let finished = draft.live.finish(request.audio, recognizer, &hint);
-    drop(speech);
+    let (vocabulary, finished) = hear(request, draft, settings, store, recognizer);
     let Some(heard) = finished? else { return Ok(Outcome::Silent) };
     let raw = heard.raw;
     if raw.is_empty() {
@@ -100,21 +93,9 @@ pub fn run_live(
             rewriter,
         };
         if draft.cleaning() {
-            let _settling = trace::stage(Stage::Settle).entered();
             draft.settle(&to, (&mut *circuit, now_ms));
         }
-        let cleaning = trace::stage(Stage::Cleanup).entered();
-        let blocks = std::mem::take(&mut draft.blocks);
-        let (used, whole) = (draft.used, draft.whole);
-        let rest = &heard.parts[used.min(heard.parts.len())..];
-        let factories = dictation_steps();
-        let part = if used == 0 || whole || heard.revised || format::reaches_back(&rest.join(" ")) {
-            compose_dictation(&raw, &to, (circuit, now_ms), factories)
-        } else {
-            finish_blocks(blocks, rest, &to, (circuit, now_ms), factories)
-        };
-        drop(cleaning);
-        let Some(composed) = part else {
+        let Some(composed) = clean_up(draft, (&raw, &heard.parts, heard.revised), &to, (circuit, now_ms)) else {
             return Ok(Outcome::Nothing);
         };
         record.text = composed.text;
@@ -133,6 +114,42 @@ pub fn run_live(
         record: Box::new(record),
         press_enter,
     })
+}
+
+#[tracing::instrument(name = "speech", skip_all)]
+fn hear(
+    request: &Request,
+    draft: &mut Draft,
+    settings: &Settings,
+    store: &Store,
+    recognizer: &mut dyn Recognizer,
+) -> (Vec<String>, Result<Option<Transcript>>) {
+    let vocabulary = store.vocabulary();
+    let hint = Hint {
+        language: &settings.speech.language,
+        vocabulary: &vocabulary,
+        previous: "",
+    };
+    let finished = draft.live.finish(request.audio, recognizer, &hint);
+    (vocabulary, finished)
+}
+
+#[tracing::instrument(name = "cleanup", skip_all)]
+fn clean_up(
+    draft: &mut Draft,
+    (raw, parts, revised): (&str, &[String], bool),
+    to: &Destination,
+    (circuit, now_ms): (&mut RewriteCircuit, u64),
+) -> Option<Composed> {
+    let blocks = std::mem::take(&mut draft.blocks);
+    let (used, whole) = (draft.used, draft.whole);
+    let rest = &parts[used.min(parts.len())..];
+    let factories = dictation_steps();
+    if used == 0 || whole || revised || format::reaches_back(&rest.join(" ")) {
+        compose_dictation(raw, to, (circuit, now_ms), factories)
+    } else {
+        finish_blocks(blocks, rest, to, (circuit, now_ms), factories)
+    }
 }
 
 fn time(record: &mut Dictation, trace: &Trace) {

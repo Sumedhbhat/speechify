@@ -1,6 +1,6 @@
 use crate::llm::{command_prompt, vet_command, Rewriter};
 use crate::store::Dictation;
-use crate::trace::{self, Stage};
+use crate::trace;
 use crate::Result;
 
 pub(crate) fn rewrite_selection(
@@ -10,12 +10,15 @@ pub(crate) fn rewrite_selection(
     rewriter: Option<&dyn Rewriter>,
 ) -> Result<()> {
     let rewriter = rewriter.ok_or("Command Mode needs the language model. Turn it on in Settings.")?;
-    let (system, user) = command_prompt(selection, &record.raw, vocabulary);
-    let cleaning = trace::stage(Stage::Cleanup).entered();
-    let answered = trace::ask_model(&record.raw, || rewriter.rewrite_timed(&system, &user));
-    drop(cleaning);
-    let (answer, _) = answered?;
+    let answer = command(selection, &record.raw, vocabulary, rewriter)?;
     record.text = vet_command(&answer).ok_or("The language model returned nothing for that command")?;
     record.rewritten = true;
     Ok(())
+}
+
+#[tracing::instrument(name = "cleanup", skip_all)]
+fn command(selection: &str, raw: &str, vocabulary: &[String], rewriter: &dyn Rewriter) -> Result<String> {
+    let (system, user) = command_prompt(selection, raw, vocabulary);
+    let (answer, _) = trace::ask_model(raw, || rewriter.rewrite_timed(&system, &user))?;
+    Ok(answer)
 }

@@ -1,10 +1,9 @@
 use super::cuts::{BEHIND_MS, FEED_MS, MS};
-use super::live::{audio_ms, Live};
+use super::live::Live;
 use super::transcript::Transcript;
 use crate::asr::{is_phantom, strip_tags, Hint, Recognizer, Streamed};
 use crate::audio;
 use crate::job::Job;
-use crate::trace::{self, Stage};
 use crate::Result;
 use std::ops::Range;
 
@@ -117,8 +116,7 @@ impl Live {
         } else {
             feed(recognizer, rest, &stop).and_then(|(_, speech_ms)| {
                 self.speech_ms += speech_ms;
-                let _ending = trace::stage(Stage::Piece).entered();
-                recognizer.stream_end(&stop)
+                end(recognizer, &stop)
             })
         };
         let Ok(ended) = ended else {
@@ -175,9 +173,13 @@ impl Stream {
     }
 }
 
+#[tracing::instrument(name = "piece", skip_all)]
+fn end(recognizer: &mut dyn Recognizer, stop: &std::sync::atomic::AtomicBool) -> Result<Streamed> {
+    recognizer.stream_end(stop)
+}
+
+#[tracing::instrument(name = "feed", skip_all, fields(audio_ms = audio.len() / MS))]
 fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic::AtomicBool) -> Result<StreamResult> {
-    let feeding = trace::stage(Stage::Feed).entered();
-    trace::detail(&feeding, audio_ms((audio.len() / MS) as u64));
     let speech = match audio::normalize(audio) {
         None => 0,
         Some(loud) => match recognizer.detect(&loud, audio::DETECTION.threshold) {

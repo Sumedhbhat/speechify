@@ -12,18 +12,25 @@ pub fn run_audio(
     let mut trimmed: Option<Trimmed> = None;
     for factory in factories {
         let input = trimmed.as_ref().map_or(audio, |trimmed| &trimmed.samples[..]);
-        let step = trace::step("audio", factory.name).entered();
-        let output = (factory.build)().apply(input, detector)?;
-        let changed = input != &output.samples[..];
-        trace::changed(&step, changed, &samples(input.len()), &samples(output.samples.len()));
-        drop(step);
-        trimmed = Some(output);
+        trimmed = Some(apply(factory, input, detector)?);
     }
     Ok(trimmed.unwrap_or_else(|| Trimmed {
         samples: audio.to_vec(),
         speech_ms: audio.len() as u64 * 1000 / crate::audio::RATE as u64,
         span: 0..audio.len(),
     }))
+}
+
+#[tracing::instrument(
+    name = "step",
+    skip_all,
+    fields(stage = %"audio", step = %factory.name, changed, before, after)
+)]
+fn apply(factory: &AudioStepFactory, input: &[f32], detector: &mut dyn Recognizer) -> Result<Trimmed> {
+    let output = (factory.build)().apply(input, detector)?;
+    let changed = input != &output.samples[..];
+    trace::changed(changed, &samples(input.len()), &samples(output.samples.len()));
+    Ok(output)
 }
 
 fn samples(count: usize) -> String {

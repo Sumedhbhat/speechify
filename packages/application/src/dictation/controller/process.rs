@@ -1,11 +1,12 @@
 use super::{Controller, Retry};
 use crate::services::{Bar, Engines, Platform};
+use speechify_core::asr::Recognizer;
 use speechify_core::audio::Chime;
 use speechify_core::context::Target;
+use speechify_core::llm::Rewriter;
 use speechify_core::pipeline::{self, Draft, Outcome, Request};
 use speechify_core::settings::Settings;
 use speechify_core::store;
-use speechify_core::trace::Stage;
 
 impl<P: Platform, E: Engines> Controller<P, E> {
     pub(super) fn process(
@@ -17,6 +18,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         command: bool,
         selection: String,
     ) {
+        let _trace = draft.trace().enter();
         self.platform.show(Bar::Processing);
         let clock = self.platform.clock();
         let request = Request {
@@ -30,10 +32,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         let now_ms = self.platform.monotonic_ms();
         let mut active = settings.clone();
         active.rewrite.enabled &= !self.rewrite_circuit.cooling(now_ms) || command;
-        let loading = draft.trace().child(Stage::Load).entered();
-        let engines = self.engines.everyday(&active);
-        drop(loading);
-        let outcome = engines.and_then(|(recognizer, rewriter)| {
+        let outcome = load(&mut self.engines, &active).and_then(|(recognizer, rewriter)| {
             pipeline::run_live(
                 &request,
                 &mut draft,
@@ -62,9 +61,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                 mut record,
                 press_enter,
             }) => {
-                let pasting = draft.trace().child(Stage::Paste).entered();
                 let pasted = self.deliver(&paste, &target, press_enter);
-                drop(pasting);
                 record.trace = draft.trace().spans();
                 record.outcome = if pasted { store::Outcome::Pasted } else { store::Outcome::Copied };
                 let typed = !record.text.is_empty();
@@ -101,4 +98,12 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             }
         }
     }
+}
+
+#[tracing::instrument(name = "load", skip_all)]
+fn load<'a>(
+    engines: &'a mut impl Engines,
+    settings: &Settings,
+) -> speechify_core::Result<(&'a mut dyn Recognizer, Option<&'a dyn Rewriter>)> {
+    engines.everyday(settings)
 }

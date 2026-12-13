@@ -19,6 +19,7 @@ fn app_name(target: &Target) -> &str {
 }
 
 impl<P: Platform, E: Engines> Controller<P, E> {
+    #[tracing::instrument(name = "paste", skip_all)]
     pub(super) fn deliver(&mut self, text: &str, target: &Target, press_enter: bool) -> bool {
         let category = categorize(target, &self.store.rules());
         let os = Os::current();

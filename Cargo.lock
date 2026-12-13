@@ -4601,6 +4601,7 @@ dependencies = [
  "serde_json",
  "speechify-application",
  "speechify-core",
+ "tracing",
  "visibility",
 ]
 

@@ -153,6 +153,7 @@ impl Draft {
         self.cleaning.is_some()
     }
 
+    #[tracing::instrument(name = "settle", skip_all)]
     pub(crate) fn settle(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
         if let Some(Cleaning { job, block }) = self.cleaning.take() {
             self.land(block, job.wait(), to, circuit);

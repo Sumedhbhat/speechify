@@ -5,7 +5,7 @@ use super::transcript::Transcript;
 use crate::asr::{Heard, Hint, Recognizer};
 use crate::audio::Trimmed;
 use crate::pipeline::audio::isolate_speech;
-use crate::trace::{self, Detail, Stage, Trace};
+use crate::trace::Trace;
 use crate::Result;
 
 #[derive(Debug, Default)]
@@ -60,9 +60,8 @@ impl Live {
         &self.trace
     }
 
+    #[tracing::instrument(name = "detect", skip_all, fields(audio_ms = audio.len() / MS))]
     pub(super) fn isolate(&mut self, recognizer: &mut dyn Recognizer, audio: &[f32]) -> Result<Trimmed> {
-        let detecting = trace::stage(Stage::Detect).entered();
-        trace::detail(&detecting, audio_ms((audio.len() / MS) as u64));
         isolate_speech(recognizer, audio)
     }
 
@@ -89,11 +88,7 @@ impl Live {
             return Ok(false);
         }
         self.last_pause_check_samples = length;
-        let scanning = trace::stage(Stage::Scan).entered();
-        trace::detail(&scanning, audio_ms((pending.len() / MS) as u64));
-        let found = self.find_cut(pending, recognizer);
-        drop(scanning);
-        let Some(cut) = found? else { return Ok(false) };
+        let Some(cut) = self.find_cut(pending, recognizer)? else { return Ok(false) };
         let trimmed = self.isolate(recognizer, &pending[..cut])?;
         let shared = if trimmed.samples.is_empty() { None } else { recognizer.share() };
         if let Some(shared) = shared {
@@ -131,12 +126,5 @@ impl Live {
             parts: std::mem::take(&mut self.pieces),
             revised: false,
         }))
-    }
-}
-
-pub(super) fn audio_ms(ms: u64) -> Detail {
-    Detail {
-        audio_ms: Some(ms as u32),
-        ..Detail::default()
     }
 }

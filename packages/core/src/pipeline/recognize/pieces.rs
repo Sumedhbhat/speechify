@@ -1,5 +1,5 @@
 use super::cuts::MS;
-use super::live::{audio_ms, Live};
+use super::live::Live;
 use crate::asr::{is_phantom, strip_tags, Heard, Hint, Recognizer};
 use crate::audio::{self, Trimmed};
 use crate::job::Job;
@@ -17,6 +17,7 @@ pub(super) struct PendingRecognition {
 }
 
 impl Live {
+    #[tracing::instrument(name = "scan", skip_all, fields(audio_ms = pending.len() / MS))]
     pub(super) fn find_cut(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer) -> Result<Option<usize>> {
         let Some(loud) = audio::normalize(pending) else { return Ok(None) };
         let Some(found) = recognizer.detect(&loud, audio::DETECTION.threshold) else {
@@ -104,16 +105,12 @@ impl Live {
     }
 }
 
+#[tracing::instrument(name = "piece", skip_all, fields(audio_ms = speech_ms, words))]
 fn piece(speech_ms: u64, transcribe: impl FnOnce() -> Result<String>) -> Result<String> {
-    let recognizing = trace::stage(Stage::Piece).entered();
     let raw = transcribe()?;
-    let words = trace::words(&strip_tags(&raw));
-    trace::detail(
-        &recognizing,
-        Detail {
-            words,
-            ..audio_ms(speech_ms)
-        },
-    );
+    trace::detail(Detail {
+        words: trace::words(&strip_tags(&raw)),
+        ..Detail::default()
+    });
     Ok(raw)
 }

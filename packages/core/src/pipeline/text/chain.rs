@@ -14,14 +14,21 @@ impl Built<'_> {
         if context.spoken.is_empty() || context.discarded {
             return text;
         }
-        let step = trace::step("text", self.name);
-        if step.is_disabled() {
+        self.run(text, context)
+    }
+
+    #[tracing::instrument(
+        name = "step",
+        skip_all,
+        fields(stage = %"text", step = %self.name, changed, before, after)
+    )]
+    fn run(&self, text: String, context: &mut TextContext) -> String {
+        if !trace::recording() {
             return self.step.apply(text, context);
         }
-        let step = step.entered();
         let before = text.clone();
         let after = self.step.apply(text, context);
-        trace::changed(&step, before != after, &before, &after);
+        trace::changed(before != after, &before, &after);
         after
     }
 }
