@@ -6,9 +6,9 @@ use speechify_core::pipeline::recognize::*;
 use speechify_core::trace::Stage;
 use speechify_core::Result;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use transcribe_cpp::CancelToken;
 
 const MS: usize = speechify_core::audio::RATE as usize / 1000;
 
@@ -197,8 +197,8 @@ impl Recognizer for Patient {
     fn transcribe(&mut self, _: &[f32], _: &Hint) -> Result<String> {
         Ok("never".into())
     }
-    fn transcribe_until(&mut self, _: &[f32], _: &Hint, stop: &AtomicBool) -> Result<String> {
-        eventually(|| stop.load(Ordering::SeqCst));
+    fn transcribe_until(&mut self, _: &[f32], _: &Hint, stop: &CancelToken) -> Result<String> {
+        eventually(|| stop.is_cancelled());
         Err("stopped".into())
     }
     fn name(&self) -> &str {

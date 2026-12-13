@@ -22,7 +22,7 @@ mod startup;
 mod time;
 
 pub use engines::{Models, SpeechStatus, RELEASE_WAIT};
-pub use startup::{answer_probe, controller, library, runtime_dir};
+pub use startup::{answer_probe, controller, library};
 
 pub type DictationController = Controller<Desktop, Models>;
 

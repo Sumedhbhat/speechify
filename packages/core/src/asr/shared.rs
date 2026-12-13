@@ -1,8 +1,8 @@
 use super::{Heard, Hint, Recognizer, Streamed};
 use crate::Result;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use transcribe_cpp::CancelToken;
 
 pub struct Shared<R> {
     inner: Arc<Mutex<R>>,
@@ -49,7 +49,7 @@ impl<R: Recognizer + Send + 'static> Recognizer for Shared<R> {
     fn transcribe(&mut self, audio: &[f32], hint: &Hint) -> Result<String> {
         self.lock().transcribe(audio, hint)
     }
-    fn transcribe_until(&mut self, audio: &[f32], hint: &Hint, stop: &AtomicBool) -> Result<String> {
+    fn transcribe_until(&mut self, audio: &[f32], hint: &Hint, stop: &CancelToken) -> Result<String> {
         self.lock().transcribe_until(audio, hint, stop)
     }
     fn name(&self) -> &str {
@@ -70,13 +70,13 @@ impl<R: Recognizer + Send + 'static> Recognizer for Shared<R> {
     fn streams(&self) -> bool {
         self.streams
     }
-    fn stream_start(&mut self, hint: &Hint, stop: &AtomicBool) -> Result<()> {
+    fn stream_start(&mut self, hint: &Hint, stop: &CancelToken) -> Result<()> {
         self.lock().stream_start(hint, stop)
     }
-    fn stream_feed(&mut self, audio: &[f32], stop: &AtomicBool) -> Result<Streamed> {
+    fn stream_feed(&mut self, audio: &[f32], stop: &CancelToken) -> Result<Streamed> {
         self.lock().stream_feed(audio, stop)
     }
-    fn stream_end(&mut self, stop: &AtomicBool) -> Result<Streamed> {
+    fn stream_end(&mut self, stop: &CancelToken) -> Result<Streamed> {
         self.lock().stream_end(stop)
     }
 }

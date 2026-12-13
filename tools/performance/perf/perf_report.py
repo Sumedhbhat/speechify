@@ -481,7 +481,7 @@ def render(current, baseline_doc, run_url, head_sha="", same_build=()):
         notes.append(
             f"On {labels(alike)} this branch's `perf` build is the same as `{ref}`'s, so `{ref}` was not run again there: "
             "the same program on the same inputs performs the same, so every difference is zero by construction. "
-            "Both would run with this branch's speech runtime, models, language model server and scenarios, "
+            "Each build uses its own speech runtime, with this branch's models, language model server and scenarios, "
             "so a change to one of those shared inputs cannot show as a difference."
         )
     flags = []

@@ -18,7 +18,7 @@ speechify/
     lint/                     ast-grep rules and their tests (sgconfig.yml at the root points here)
   tests/
     e2e/                      e2e          speechify-e2e          Playwright tests of the interface against isolated, seeded libraries
-  scripts/                    fetch-native.py, Linux bootstrap helpers
+  scripts/                    test fixtures and Linux bootstrap helpers
   .moon/                      workspace.yml (the project list and its constraints), tasks/all.yml (shared file groups), toolchains.yml (Rust dependency inference)
 ```
 
@@ -78,7 +78,7 @@ Cargo resolves dependencies and checks the lockfile during `--locked` builds. Mo
 | `os` | `lint`, `test`, `coverage` | `packages/os/` changes, or the shared Rust files |
 | `desktop` | `lint`, `test`, `build`, `coverage` | anything it is built from: `desktop/`, `application`, `core`, `os`, or the `ui` build |
 | `ui` | `lint`, `test`, `build`, `coverage` | `packages/ui/`, `package.json` or `package-lock.json` changes |
-| `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `tools/performance/perf/` or `packages/core/` changes, or the root `Cargo.toml`, the toolchain, the speech runtime pin, the report action, or the CI and moon setup. Not for `Cargo.lock` alone |
+| `perf` | `lint`, `test`, `test-report`, `release`, `measure` | `measure` runs when `tools/performance/perf/` or `packages/core/` changes, or the root `Cargo.toml`, the toolchain, the report action, or the CI and moon setup. Not for `Cargo.lock` alone |
 | `bench` | `lint`, `test` | `tools/performance/bench/` or `packages/core/` changes |
 | `e2e` | `lint`, `test`, `run` | `run` drives the interface in Chromium and is affected by changes to `tests/e2e/`, `ui`, `application`, `core`, or the shared Rust and npm files. `lint` checks the specs and adapter. `test` runs the Rust fixture tests |
 
@@ -141,7 +141,7 @@ The commands the interface calls are use cases too. `Library` in `packages/appli
 | `format/*` | The deterministic formatter, one file per pass |
 | `llm/` | `rewriter.rs` (the `Rewriter` trait), `chat.rs` (the Ollama/OpenAI-compatible client), `prompts.rs`, `vetting.rs` (checking answers), `fakes.rs` |
 | `asr/` | `recognizer.rs` (the `Recognizer` trait), `shared.rs`, `isolate.rs` (the speech step's rule), `prompt.rs`, `phantom.rs` (phantom-phrase guard), `remote.rs` (server client), `fakes.rs` |
-| `native/` | On-device recognition through the transcribe.cpp library, loaded at run time: `ffi.rs` and `api.rs` (the C interface), `runtime.rs` (loading it per backend), `engine.rs` and `recognizer.rs` (the `Recognizer`), `stream.rs`, `detector.rs` (the voice detector), `devices.rs`, `words.rs`, `strings.rs`, `status.rs` |
+| `native/` | On-device recognition via `transcribe-cpp`. `engine.rs` opens a model and session, `recognizer.rs` implements `Recognizer`, `stream.rs` owns the active stream, and `detector.rs` finds speech. Device selection, token grouping and errors live in `devices.rs`, `words.rs` and `status.rs`. |
 | `catalog` | Pinned model list, download with resume and checksum |
 | `store/` | SQLite, one file per table or concern: `schema.rs`, `dictations.rs`, `attempts.rs`, `retention.rs`, `dictionary.rs`, `replacements.rs`, `snippets.rs`, `notes.rs`, `suggestions.rs`, `review.rs`, `examples.rs`; settings and rules in `mod.rs` |
 | `learn`, `diff` | Word alignment, finding corrections worth keeping, word error rate |
@@ -157,7 +157,7 @@ The commands the interface calls are use cases too. `Library` in `packages/appli
 
 | Module | Role |
 | --- | --- |
-| `wiring/` | The composition root: `startup.rs` (the `Library`, the `Controller`, the device probe, the runtime folder), `engines.rs` and `diagnosed.rs` (`Engines`), `mod.rs` (`Desktop`) and one adapter file per service trait |
+| `wiring/` | The composition root: `startup.rs` (the `Library`, the `Controller`, the device probe, the detector path), `engines.rs` and `diagnosed.rs` (`Engines`), `mod.rs` (`Desktop`) and one adapter file per service trait |
 | `worker/` | The worker thread, the single owner of the `Controller`: `mod.rs` (`Shared`, `start`), `queue.rs` (sending messages, quitting, releasing the models at exit), `key_poller.rs` (the keyboard thread), `run.rs` (the loop), and one handler per message beside it (`input.rs`, `reload.rs`, `teacher.rs`, `startup_toggle.rs`, and `idle.rs` for a quiet channel), joined by one `match` |
 | `commands/` | The Tauri commands, one file per feature: `settings.rs`, `status.rs`, `updates.rs`, `history.rs`, `insights.rs`, `vocabulary.rs`, `notes.rs`, `rules.rs`, `models.rs`, `review.rs`, `preview.rs`, `bar.rs`, `diagnostics.rs` |
 | `shell/` | Windows and menus: `bar/` (placing and showing the bar, `pointer.rs` for click-through), `main_window.rs`, `tray.rs`, and `menu.rs` (the macOS app menu) |
@@ -280,7 +280,11 @@ Parakeet Unified re-encodes 5.6 s of left context plus 1.04 s of lookahead for e
 
 ## Speech recognition
 
-`packages/core/src/native/` loads the transcribe.cpp runtime (`runtime.rs`) with `libloading`, from the directory `desktop/resources/native` (bundled into the installer). A debug desktop build uses `SPEECHIFY_NATIVE_DIR` instead when it is set; release builds always use the bundled runtime. It declares the C structs the runtime uses, with spare space at the end of each, and checks the ABI at load time. One binary uses the CPU, Vulkan or Metal backend depending on the machine. `scripts/fetch-native.py` downloads the pinned wheel (version 0.4.1) for the platform and verifies its SHA-256 before unpacking.
+Cargo builds the C++ sources shipped by `transcribe-cpp-sys` and statically links them into each binary. Pin it and `transcribe-cpp` to the same patch version in the root Cargo manifest. The bindings check the linked version on the first model load. Installers enable Metal on macOS and Vulkan on Linux and Windows.
+
+The [Silero VAD model](https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/tree/a9b2d61c20ae4ddf3644edb34969e8185a485448) lives in `packages/core/resources/`. Its SHA-256 is `0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6`. Tauri copies it and the license notices into the app's resources. It runs on the CPU regardless of the dictation device.
+
+A streaming session borrows its decoder until the stream ends or is abandoned. `Active` keeps that borrow valid across feed jobs. All feeds for one recording share the cancellation token installed when the stream starts. Collecting a completed job leaves the token alone. Dropping an outstanding job cancels recognition.
 
 The device setting is "auto", "cpu", "vulkan", "metal" or "cuda". With "auto" the runtime picks its preferred device. If that turns out to be a virtual-machine Metal device ("paravirtual"), which produces garbage, the model is reloaded on the CPU. The runtime registers its backends once per process, so switching from CPU to a graphics device needs a restart of the app; the error says so.
 
@@ -322,7 +326,7 @@ The bar is its own window (`packages/ui/bar.html`), transparent, always on top, 
 1. Find the GGUF file in the handy-computer Hugging Face collection (`<id>-gguf`, file `<id>-Q8_0.gguf`) and pick a commit hash. Never point at `main`.
 2. Add a `Pin` to `PINS` in `packages/core/src/catalog.rs` with the id, display name, revision, SHA-256, exact byte size, `wants_gpu`, and a one-line note.
 3. Run `cargo test -p speechify-core catalog`. `catalog_is_consistent` checks the checksum length, that the URL is pinned, the size, and that the default model ids in `Settings` exist.
-4. The Models page lists whatever `catalog::models()` returns, so no UI change is needed. If the new model needs a newer runtime, update the version and wheel hashes in `scripts/fetch-native.py` and the struct mirrors in `native/ffi.rs`.
+4. The Models page lists whatever `catalog::models()` returns, so no UI change is needed. If the new model needs a newer runtime, update both transcribe.cpp pins in `Cargo.toml` together and check the bundled license notices.
 
 ## Adding a formatter rule
 

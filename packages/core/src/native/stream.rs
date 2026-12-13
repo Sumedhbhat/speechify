@@ -1,48 +1,103 @@
-use super::api::{stopped, Api};
 use super::engine::Engine;
-use super::ffi::StreamText;
-use super::status::{check, explain};
-use super::strings::read_utf8_lossy;
+use super::status::{explain, STOPPED, TOO_LONG};
+use super::words::group;
 use crate::asr::Streamed;
 use crate::Result;
-use std::ffi::c_void;
-use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use transcribe_cpp::{CancelToken, RunOptions, Session, Stream, StreamText};
+
+// A stream exclusively borrows its session across multiple worker jobs.
+// Dropping it resets the decoder before we reuse the same session.
+#[ouroboros::self_referencing]
+pub(super) struct Active {
+    session: Session,
+    #[borrows(mut session)]
+    #[covariant]
+    stream: Stream<'this>,
+}
+
+impl From<StreamText> for Streamed {
+    fn from(text: StreamText) -> Self {
+        Self {
+            settled: text.committed,
+            full: text.full,
+        }
+    }
+}
 
 impl Engine {
-    pub(super) fn abandon(&mut self) {
-        if std::mem::take(&mut self.streaming) {
-            unsafe { (self.runtime.api.transcribe_stream_reset)(self.session) };
+    pub(super) fn idle(&mut self) -> &mut Session {
+        if let Some(active) = self.stream.take() {
+            self.session = Some(active.into_heads().session);
+        }
+        self.session.as_mut().expect("the stream returned its session")
+    }
+
+    pub(super) fn begin(&mut self, run: &RunOptions, stop: &CancelToken) -> Result<()> {
+        if stop.is_cancelled() {
+            return Err(STOPPED.into());
+        }
+        self.idle().set_cancel_token(stop);
+        self.heard.clear();
+        let session = self.session.take().expect("idle session");
+        match Active::try_new_or_recover(session, |session| session.stream(run, &Default::default())) {
+            Ok(active) => {
+                self.stream = Some(active);
+                Ok(())
+            }
+            Err((error, heads)) => {
+                self.session = Some(heads.session);
+                Err(explain(error))
+            }
         }
     }
 
-    pub(super) fn step(&mut self, stop: &AtomicBool, run: impl FnOnce(&Api, *mut c_void) -> i32) -> Result<Streamed> {
-        if !self.streaming {
-            return Err("No speech is being recognised as it comes".into());
+    pub(super) fn step(&mut self, audio: Option<&[f32]>, stop: &CancelToken) -> Result<Streamed> {
+        let active = self
+            .stream
+            .as_mut()
+            .ok_or("No speech is being recognised as it comes")?;
+        if stop.is_cancelled() {
+            return Err(STOPPED.into());
         }
-        if stop.load(Ordering::SeqCst) {
-            return Err(explain(13));
+        let result = active.with_stream_mut(|stream| {
+            match audio {
+                Some([]) => {}
+                Some(samples) => {
+                    stream.feed(samples)?;
+                }
+                None => {
+                    stream.finalize()?;
+                }
+            }
+            Ok(stream.text().into())
+        });
+        if result.is_err() {
+            self.idle();
         }
-        let api = &self.runtime.api;
-        let flag = stop as *const AtomicBool as *mut c_void;
-        let status = unsafe {
-            (api.transcribe_set_abort_callback)(self.session, Some(stopped), flag);
-            let status = run(api, self.session);
-            (api.transcribe_set_abort_callback)(self.session, None, ptr::null_mut());
-            status
-        };
-        if let Err(error) = check(status) {
-            self.abandon();
-            return Err(error);
+        let text = result.map_err(explain)?;
+        if audio.is_none() {
+            let tokens = active_tokens(self.stream.as_ref().expect("finished stream"));
+            self.heard = group(tokens);
+            return complete(text, self.idle().was_truncated());
         }
-        unsafe {
-            let mut out: StreamText = std::mem::zeroed();
-            (api.transcribe_stream_text_init)(&mut out);
-            check((api.transcribe_stream_get_text)(self.session, &mut out))?;
-            Ok(Streamed {
-                settled: read_utf8_lossy(out.committed_text, out.committed_text_bytes),
-                full: read_utf8_lossy(out.full_text, out.full_text_bytes),
-            })
-        }
+        Ok(text)
     }
+}
+
+// The decoder may finalize successfully even after hitting its output limit.
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
+pub(super) fn complete(text: Streamed, truncated: bool) -> Result<Streamed> {
+    if truncated {
+        return Err(TOO_LONG.into());
+    }
+    Ok(text)
+}
+
+fn active_tokens(active: &Active) -> impl Iterator<Item = (String, f32)> {
+    active
+        .borrow_stream()
+        .snapshot()
+        .tokens
+        .into_iter()
+        .map(|t| (t.text, t.p))
 }

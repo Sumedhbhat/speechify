@@ -22,6 +22,12 @@ use std::{
 };
 
 pub(crate) const ROOT: &str = "/workspaces/.cache-speechify/eval";
+fn detector_path() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../packages/core/resources")
+        .join(speechify_core::native::DETECTOR_FILE)
+}
+
 const CLOCK: Clock = Clock {
     now: 1_794_355_200,
     offset_min: 330,
@@ -100,10 +106,9 @@ impl Recognizer for Timed {
     }
 }
 fn open(model: &str) -> Result<(Timed, f64)> {
-    let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").map_err(|e| e.to_string())?;
     let path = catalog::path(&Path::new(ROOT).join("models"), &catalog::find(model)?);
     let start = Instant::now();
-    let engine = Engine::open(Path::new(&runtime), &path, "cpu")?;
+    let engine = Engine::open(&path, "cpu")?;
     let load_ms = ms(start);
     Ok((
         Timed {

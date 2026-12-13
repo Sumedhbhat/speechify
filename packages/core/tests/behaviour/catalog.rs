@@ -60,7 +60,8 @@ fn only_a_graphics_card_gets_the_cleanup_model() {
         serde_json::from_str::<Vec<Device>>(&json).unwrap()[0].class,
         DeviceClass::Gpu
     );
-    let codes: Vec<DeviceClass> = (0..5).map(DeviceClass::from_code).collect();
+    use transcribe_cpp::DeviceType::{Accel, Cpu, Gpu, Igpu, Unknown};
+    let codes = [Cpu, Gpu, Igpu, Accel, Unknown].map(DeviceClass::from);
     assert_eq!(
         codes,
         [

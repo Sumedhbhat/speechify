@@ -3,7 +3,7 @@ use crate::diagnostics;
 use speechify_application::services::Engines;
 use speechify_core::asr::{Recognizer, Remote, Shared};
 use speechify_core::llm::{Chat, Rewriter};
-use speechify_core::native::{Detector, Engine, DETECTOR_FILE};
+use speechify_core::native::{Detector, Engine};
 use speechify_core::settings::Settings;
 use speechify_core::{catalog, Result};
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ pub struct SpeechStatus {
 }
 
 pub struct Models {
-    pub runtime_dir: PathBuf,
+    pub detector_path: PathBuf,
     pub models_dir: PathBuf,
     pub status: Arc<Mutex<SpeechStatus>>,
     everyday: Option<(String, Shared<Diagnosed>)>,
@@ -29,9 +29,9 @@ pub struct Models {
 }
 
 impl Models {
-    pub fn new(runtime_dir: PathBuf, models_dir: PathBuf, status: Arc<Mutex<SpeechStatus>>) -> Models {
+    pub fn new(detector_path: PathBuf, models_dir: PathBuf, status: Arc<Mutex<SpeechStatus>>) -> Models {
         Models {
-            runtime_dir,
+            detector_path,
             models_dir,
             status,
             everyday: None,
@@ -50,12 +50,9 @@ impl Models {
             ));
         }
         let mut engine = diagnostics::trace_result("model.open", || {
-            Engine::open(&self.runtime_dir, &catalog::path(&self.models_dir, model), device)
+            Engine::open(&catalog::path(&self.models_dir, model), device)
         })?;
-        let detector = self.runtime_dir.join(DETECTOR_FILE);
-        if let Ok(found) =
-            diagnostics::trace_result("detector.open", || Detector::open(&self.runtime_dir, &detector, device))
-        {
+        if let Ok(found) = diagnostics::trace_result("detector.open", || Detector::open(&self.detector_path, device)) {
             engine = engine.with_detector(found);
         }
         let device = engine.device().to_string();

@@ -1,163 +1,119 @@
 use super::detector::Detector;
-use super::devices::trusted;
-use super::ffi::{Capabilities, DeviceInfo, LoadParams, SessionParams, Token, FEATURE_VOCABULARY};
-use super::runtime::{runtime, Runtime, MASK_ALL, MASK_CPU, RUNTIME};
-use super::status::check;
-use super::strings::{c_string, read_c_string_lossy};
-use super::words::group;
+use super::devices::{backend, prepare, trusted};
+use super::status::{explain, LANGUAGE};
+use super::stream::Active;
+use crate::asr::{prompt, Heard, Hint};
 use crate::Result;
-use std::ffi::{c_void, CStr};
 use std::path::Path;
-use std::ptr;
+use transcribe_cpp::{Backend, Capabilities, Feature, Model, ModelOptions, Pnc, RunOptions, Session, SessionOptions};
 
 pub struct Engine {
-    pub(super) runtime: &'static Runtime,
-    pub(super) model: *mut c_void,
-    pub(super) session: *mut c_void,
+    pub(super) model: Model,
+    pub(super) session: Option<Session>,
+    pub(super) stream: Option<Active>,
     pub(super) name: String,
-    pub(super) device: String,
-    pub(super) max_samples: usize,
-    pub(super) languages: Vec<String>,
+    device: String,
+    pub(super) capabilities: Capabilities,
     pub(super) detector: Option<Detector>,
-    pub(super) heard: Vec<crate::asr::Heard>,
-    pub(super) streams: bool,
-    pub(super) streaming: bool,
+    pub(super) heard: Vec<Heard>,
 }
 
-// SAFETY: an engine and its native handles are owned by one worker thread at a time.
-unsafe impl Send for Engine {}
-
 impl Engine {
-    pub fn open(runtime_dir: &Path, model: &Path, device: &str) -> Result<Engine> {
-        Self::open_if(runtime_dir, model, device, trusted)
+    pub fn open(model: &Path, device: &str) -> Result<Self> {
+        Self::open_if(model, device, trusted)
     }
 
     #[cfg_attr(feature = "fakes", visibility::make(pub))]
-    fn open_if(runtime_dir: &Path, model: &Path, device: &str, usable: fn(&str) -> bool) -> Result<Engine> {
-        let cpu_only = device == "cpu";
-        let runtime = runtime(&RUNTIME, runtime_dir, if cpu_only { MASK_CPU } else { MASK_ALL })?;
-        if !cpu_only && runtime.mask == MASK_CPU {
-            return Err("Restart Speechify to switch from CPU to the graphics card".into());
-        }
-        const TRANSCRIBE_BACKEND_CODES: &[(&str, i32)] = &[("cpu", 1), ("metal", 2), ("vulkan", 3), ("cuda", 5)];
-        let backend = TRANSCRIBE_BACKEND_CODES
-            .iter()
-            .find(|(name, _)| *name == device)
-            .map_or(0, |(_, code)| *code);
-        let engine = unsafe { Self::load(runtime, model, backend)? };
+    fn open_if(path: &Path, device: &str, usable: fn(&str) -> bool) -> Result<Self> {
+        prepare(device)?;
+        let engine = Self::load(path, backend(device))?;
         if usable(&engine.device) {
             return Ok(engine);
         }
         drop(engine);
-        unsafe { Self::load(runtime, model, 1) }
+        Self::load(path, Backend::Cpu)
     }
 
-    unsafe fn load(runtime: &'static Runtime, model_path: &Path, backend: i32) -> Result<Engine> {
-        let api = &runtime.api;
-        let mut params: LoadParams = std::mem::zeroed();
-        (api.transcribe_model_load_params_init)(&mut params);
-        params.backend = backend;
-        let path = c_string(&model_path.to_string_lossy());
-        let mut model = ptr::null_mut();
-        check((api.transcribe_model_load_file)(path.as_ptr(), &params, &mut model))?;
-        let name = model_path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let mut engine = Engine {
-            runtime,
-            model,
-            session: ptr::null_mut(),
-            name,
-            device: "cpu".into(),
-            max_samples: 0,
-            languages: vec![],
-            detector: None,
-            heard: vec![],
-            streams: false,
-            streaming: false,
+    fn load(path: &Path, backend: Backend) -> Result<Self> {
+        let options = ModelOptions {
+            backend,
+            ..Default::default()
         };
-
-        let mut session: SessionParams = std::mem::zeroed();
-        (api.transcribe_session_params_init)(&mut session);
-        session.n_threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8) as i32;
-        check((api.transcribe_session_init)(
-            engine.model,
-            &session,
-            &mut engine.session,
-        ))?;
-
-        let mut caps: Capabilities = std::mem::zeroed();
-        (api.transcribe_capabilities_init)(&mut caps);
-        check((api.transcribe_model_get_capabilities)(engine.model, &mut caps))?;
-        let limit_ms = if caps.max_audio_ms > 0 { caps.max_audio_ms } else { 600_000 };
-        engine.max_samples = limit_ms as usize * 16;
-        engine.streams = caps.supports_streaming;
-        let languages = if caps.languages.is_null() { 0 } else { caps.n_languages.max(0) as usize };
-        for i in 0..languages {
-            let code = CStr::from_ptr(*caps.languages.add(i));
-            engine.languages.push(code.to_string_lossy().into_owned());
-        }
-
-        let device = (api.transcribe_model_device)(engine.model);
-        let mut info: DeviceInfo = std::mem::zeroed();
-        (api.transcribe_device_info_init)(&mut info);
-        let _ = !device.is_null() && (api.transcribe_device_get_info)(device, &mut info) == 0;
-        let label = format!(
-            "{} {}",
-            read_c_string_lossy(info.kind),
-            read_c_string_lossy(info.description)
-        );
-        engine.device = Some(label.trim())
-            .filter(|label| !label.is_empty())
-            .unwrap_or("cpu")
-            .to_string();
-        Ok(engine)
+        let model = Model::load_with(path, &options).map_err(explain)?;
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+        let session = model
+            .session_with(&SessionOptions {
+                n_threads: threads as i32,
+                ..Default::default()
+            })
+            .map_err(explain)?;
+        let capabilities = model.capabilities().map_err(explain)?;
+        let info = model.device().map_err(explain)?;
+        Ok(Self {
+            model,
+            session: Some(session),
+            stream: None,
+            name: path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+            device: format!("{} {}", info.kind, info.description).trim().to_string(),
+            capabilities,
+            detector: None,
+            heard: Vec::new(),
+        })
     }
 
     pub fn supports_vocabulary(&self) -> bool {
-        unsafe { (self.runtime.api.transcribe_model_supports)(self.model, FEATURE_VOCABULARY) }
+        self.model.supports(Feature::Vocabulary)
     }
 
-    pub(super) unsafe fn words(&self) -> Vec<crate::asr::Heard> {
-        let api = &self.runtime.api;
-        let pieces = (0..(api.transcribe_n_tokens)(self.session).max(0)).map(|index| {
-            let mut token: Token = std::mem::zeroed();
-            (api.transcribe_token_init)(&mut token);
-            let _ = (api.transcribe_get_token)(self.session, index, &mut token);
-            (read_c_string_lossy(token.text), token.p)
-        });
-        group(pieces)
-    }
-
-    pub fn with_detector(mut self, detector: Detector) -> Engine {
+    pub fn with_detector(mut self, detector: Detector) -> Self {
         self.detector = Some(detector);
         self
-    }
-
-    pub(super) fn knows(&self, language: &str) -> bool {
-        language.is_empty() || self.languages.is_empty() || self.languages.iter().any(|known| known == language)
     }
 
     pub fn device(&self) -> &str {
         &self.device
     }
-}
 
-impl Drop for Engine {
-    fn drop(&mut self) {
-        unsafe {
-            if !self.session.is_null() {
-                (self.runtime.api.transcribe_session_free)(self.session);
-            }
-            (self.runtime.api.transcribe_model_free)(self.model);
-        }
+    pub(super) fn options(&self, hint: &Hint) -> Result<RunOptions> {
+        Self::run_options(
+            &self.capabilities.languages,
+            hint.language,
+            self.model.supports(Feature::Pnc),
+        )
     }
-}
 
-#[cfg(feature = "fakes")]
-impl Engine {
+    #[cfg_attr(feature = "fakes", visibility::make(pub))]
+    fn run_options(languages: &[String], language: &str, supports_pnc: bool) -> Result<RunOptions> {
+        let mut run = RunOptions::default();
+        if !language.is_empty() && !languages.is_empty() {
+            if !languages.iter().any(|known| known == language) {
+                return Err(LANGUAGE.into());
+            }
+            run.language = Some(language.to_owned());
+        }
+        if supports_pnc {
+            run.pnc = Pnc::On;
+        }
+        Ok(run)
+    }
+
+    pub(super) fn offline_options(&self, hint: &Hint) -> Result<RunOptions> {
+        let mut run = self.options(hint)?;
+        if self.model.supports(Feature::ContextPrompt) {
+            let context = prompt(&Hint {
+                vocabulary: &[],
+                ..*hint
+            });
+            run.prompt = (!context.is_empty()).then(|| context.replace('\0', " "));
+        }
+        if self.supports_vocabulary() {
+            run.vocabulary = hint.vocabulary.iter().map(|term| term.replace('\0', " ")).collect();
+        }
+        Ok(run)
+    }
+
+    #[cfg(feature = "fakes")]
     pub fn languages_mut(&mut self) -> &mut Vec<String> {
-        &mut self.languages
+        &mut self.capabilities.languages
     }
 }

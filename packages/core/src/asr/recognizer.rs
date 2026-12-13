@@ -1,5 +1,5 @@
 use crate::Result;
-use std::sync::atomic::AtomicBool;
+use transcribe_cpp::CancelToken;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Hint<'a> {
@@ -17,7 +17,7 @@ pub trait Recognizer {
     fn heard(&self) -> Vec<Heard> {
         Vec::new()
     }
-    fn transcribe_until(&mut self, audio: &[f32], hint: &Hint, _stop: &AtomicBool) -> Result<String> {
+    fn transcribe_until(&mut self, audio: &[f32], hint: &Hint, _stop: &CancelToken) -> Result<String> {
         self.transcribe(audio, hint)
     }
     fn share(&mut self) -> Option<Box<dyn Recognizer + Send>> {
@@ -29,13 +29,13 @@ pub trait Recognizer {
     fn streams(&self) -> bool {
         false
     }
-    fn stream_start(&mut self, _hint: &Hint, _stop: &AtomicBool) -> Result<()> {
+    fn stream_start(&mut self, _hint: &Hint, _stop: &CancelToken) -> Result<()> {
         Err(NOT_STREAMING.into())
     }
-    fn stream_feed(&mut self, _audio: &[f32], _stop: &AtomicBool) -> Result<Streamed> {
+    fn stream_feed(&mut self, _audio: &[f32], _stop: &CancelToken) -> Result<Streamed> {
         Err(NOT_STREAMING.into())
     }
-    fn stream_end(&mut self, _stop: &AtomicBool) -> Result<Streamed> {
+    fn stream_end(&mut self, _stop: &CancelToken) -> Result<Streamed> {
         Err(NOT_STREAMING.into())
     }
 }

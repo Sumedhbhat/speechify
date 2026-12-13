@@ -22,7 +22,7 @@ fn a_job_answers_when_done_and_is_told_to_stop_when_dropped() {
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let job = Job::start(move |stop| {
         wait.recv().unwrap();
-        seen.store(stop.load(Ordering::SeqCst), Ordering::SeqCst);
+        seen.store(stop.is_cancelled(), Ordering::SeqCst);
         Ok(())
     });
     assert_eq!(format!("{job:?}"), "Job");
