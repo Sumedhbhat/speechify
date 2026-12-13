@@ -14,7 +14,11 @@ impl Built<'_> {
         if context.spoken.is_empty() || context.discarded {
             return text;
         }
-        let step = trace::step("text", self.name).entered();
+        let step = trace::step("text", self.name);
+        if step.is_disabled() {
+            return self.step.apply(text, context);
+        }
+        let step = step.entered();
         let before = text.clone();
         let after = self.step.apply(text, context);
         trace::changed(&step, before != after, &before, &after);
