@@ -36,7 +36,7 @@ fn pieces_end_in_pauses_and_the_rest_waits_for_the_end() {
     assert!(live.advance(&recording[..4800 * MS], &mut asr, &HINT).unwrap());
     assert_eq!(live.consumed_samples(), 4400 * MS);
     assert_eq!(asr.heard.len(), 1);
-    let spans = live.take_spans();
+    let spans = live.trace().spans();
     let scans = spans.iter().filter(|span| span.stage == Stage::Scan).count();
     assert_eq!(scans, 2);
     assert_eq!(spans[0].detail.audio_ms, Some(4300));
@@ -277,13 +277,12 @@ fn a_streaming_model_is_given_the_audio_as_it_comes() {
     assert!(!heard.revised);
     assert_eq!((heard.speech_ms, heard.pieces), (3500, 1));
     assert_eq!((asr.started, asr.fed), (1, recording.len()));
-    let spans = live.take_spans();
+    let spans = live.trace().spans();
     let feeds: Vec<_> = spans.iter().filter(|span| span.stage == Stage::Feed).collect();
     assert_eq!(feeds.len(), 4);
     assert_eq!(feeds[3].detail.chunk, Some(3));
     assert_eq!(feeds[0].detail.audio_ms, Some(1000));
     assert_eq!(spans.last().unwrap().stage, Stage::Piece);
-    assert!(live.take_spans().is_empty());
     assert_eq!(asr.transcribe(&[], &HINT).unwrap(), "");
     assert_eq!(asr.name(), "talker");
 }
@@ -323,7 +322,7 @@ fn a_stream_that_changes_its_mind_or_breaks_is_taken_from_the_start() {
     assert!(live.advance(&recording[..1000 * MS], &mut asr, &HINT).unwrap());
     let heard = live.finish(&recording, &mut asr, &HINT).unwrap().unwrap();
     assert_eq!((heard.raw.as_str(), heard.revised), ("Done and more.", true));
-    let stages: Vec<Stage> = live.take_spans().iter().map(|span| span.stage).collect();
+    let stages: Vec<Stage> = live.trace().spans().iter().map(|span| span.stage).collect();
     assert_eq!(
         stages,
         [Stage::Feed, Stage::Feed, Stage::Piece, Stage::Detect, Stage::Piece]

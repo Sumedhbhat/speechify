@@ -26,7 +26,7 @@ pub fn teacher_audio_steps() -> &'static [&'static AudioStepFactory] {
 }
 
 pub fn isolate_speech(detector: &mut dyn Recognizer, samples: &[f32]) -> Result<Trimmed> {
-    audio::run_audio(teacher_audio_steps(), samples, detector, None)
+    audio::run_audio(teacher_audio_steps(), samples, detector)
 }
 
 inventory::collect!(TeacherStep);
@@ -52,5 +52,5 @@ pub fn compose(
         rewriter,
     };
     let circuit = (&mut RewriteCircuit::default(), 0);
-    compose_dictation(raw, &to, circuit, teacher_steps(), false).composed
+    compose_dictation(raw, &to, circuit, teacher_steps())
 }

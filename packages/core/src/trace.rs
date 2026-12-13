@@ -58,49 +58,6 @@ pub struct Span {
     pub detail: Detail,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Timed {
-    pub stage: Stage,
-    pub start: Instant,
-    pub took: Duration,
-    pub detail: Detail,
-}
-
-impl Timed {
-    pub fn since(stage: Stage, start: Instant) -> Timed {
-        Timed {
-            stage,
-            start,
-            took: start.elapsed(),
-            detail: Detail::default(),
-        }
-    }
-
-    pub fn with(mut self, detail: Detail) -> Timed {
-        self.detail = detail;
-        self
-    }
-
-    pub fn at(&self, released: Instant) -> Span {
-        let at_ms = match self.start.checked_duration_since(released) {
-            Some(after) => after.as_millis() as i64,
-            None => -(released.duration_since(self.start).as_millis() as i64),
-        };
-        Span {
-            stage: self.stage,
-            at_ms,
-            ms: self.took.as_millis().min(u32::MAX as u128) as u32,
-            detail: self.detail,
-        }
-    }
-}
-
-pub fn spans(timed: &[Timed], released: Instant) -> Vec<Span> {
-    let mut spans: Vec<Span> = timed.iter().map(|t| t.at(released)).collect();
-    spans.sort_by_key(|span| span.at_ms);
-    spans
-}
-
 impl Stage {
     fn named(name: &str) -> Option<Stage> {
         serde_json::from_value(serde_json::Value::from(name)).ok()

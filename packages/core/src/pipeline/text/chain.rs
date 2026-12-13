@@ -1,8 +1,7 @@
 use super::context::TextContext;
 use super::step::{Scope, TextStep, TextStepFactory};
-use crate::pipeline::record::StepRun;
 use crate::services::Services;
-use std::time::Instant;
+use crate::trace;
 
 struct Built<'a> {
     name: &'static str,
@@ -11,16 +10,14 @@ struct Built<'a> {
 }
 
 impl Built<'_> {
-    fn apply(&self, text: String, context: &mut TextContext, record: Option<&mut Vec<StepRun>>) -> String {
+    fn apply(&self, text: String, context: &mut TextContext) -> String {
         if context.spoken.is_empty() || context.discarded {
             return text;
         }
-        let before = record.is_some().then(|| (text.clone(), Instant::now()));
+        let step = trace::step("text", self.name).entered();
+        let before = text.clone();
         let after = self.step.apply(text, context);
-        if let (Some(record), Some((before, start))) = (record, before) {
-            let took = start.elapsed();
-            record.push(StepRun::new("text", self.name, start, took, before, after.clone()));
-        }
+        trace::changed(&step, before != after, &before, &after);
         after
     }
 }
@@ -42,27 +39,13 @@ impl<'a> TextChain<'a> {
         TextChain { steps }
     }
 
-    pub fn run(
-        &self,
-        scope: Scope,
-        text: String,
-        context: &mut TextContext,
-        record: Option<&mut Vec<StepRun>>,
-    ) -> String {
-        self.run_from(0, scope, text, context, record)
+    pub fn run(&self, scope: Scope, text: String, context: &mut TextContext) -> String {
+        self.run_from(0, scope, text, context)
     }
 
-    pub(crate) fn run_from(
-        &self,
-        first: usize,
-        scope: Scope,
-        text: String,
-        context: &mut TextContext,
-        mut record: Option<&mut Vec<StepRun>>,
-    ) -> String {
-        self.from(first, scope).fold(text, |text, (_, built)| {
-            built.apply(text, context, record.as_deref_mut())
-        })
+    pub(crate) fn run_from(&self, first: usize, scope: Scope, text: String, context: &mut TextContext) -> String {
+        self.from(first, scope)
+            .fold(text, |text, (_, built)| built.apply(text, context))
     }
 
     pub(crate) fn run_until_rewritten(
@@ -70,10 +53,9 @@ impl<'a> TextChain<'a> {
         scope: Scope,
         mut text: String,
         context: &mut TextContext,
-        mut record: Option<&mut Vec<StepRun>>,
     ) -> (String, Option<usize>) {
         for (index, built) in self.from(0, scope) {
-            text = built.apply(text, context, record.as_deref_mut());
+            text = built.apply(text, context);
             if context.rewritten {
                 return (text, Some(index + 1));
             }

@@ -1,4 +1,3 @@
-use super::record::StepRun;
 use super::text::steps::press_enter::PRESS_ENTER;
 use super::text::{clean_part, dictation_steps, Cleaned, Composed, Part, TextStepFactory, Where};
 use crate::context::{Category, Target};
@@ -6,7 +5,6 @@ use crate::llm::Rewriter;
 use crate::services::{LanguageModel, RewriteCircuit, Services, Vocabulary};
 use crate::settings::{Cleanup, Settings};
 use crate::store::Store;
-use crate::trace::Timed;
 use std::sync::Arc;
 
 pub struct Destination<'a> {
@@ -22,12 +20,6 @@ impl Destination<'_> {
         let rewrite = &self.settings.rewrite;
         rewrite.enabled && rewrite.level != Cleanup::None && self.rewriter.is_some()
     }
-}
-
-pub(crate) struct CleanedPart {
-    pub composed: Option<Composed>,
-    pub asked: Option<Timed>,
-    pub steps: Vec<StepRun>,
 }
 
 pub fn compose(
@@ -65,7 +57,7 @@ pub fn compose_guarded(
         store,
         rewriter,
     };
-    compose_dictation(raw, &to, circuit, dictation_steps(), false).composed
+    compose_dictation(raw, &to, circuit, dictation_steps())
 }
 
 pub(crate) fn spoken_words(raw: &str, to: &Destination, last: bool) -> usize {
@@ -92,8 +84,7 @@ pub(crate) fn compose_dictation(
     to: &Destination,
     (circuit, now_ms): (&mut RewriteCircuit, u64),
     factories: &[&'static TextStepFactory],
-    record_steps: bool,
-) -> CleanedPart {
+) -> Option<Composed> {
     let words = spoken_words(raw, to, true);
     let services = services(to, circuit.cooling(now_ms), words, 0);
     let at = Where {
@@ -101,7 +92,6 @@ pub(crate) fn compose_dictation(
         before: "",
         target: to.target,
         category: to.category,
-        record_steps,
     };
     compose_with(raw, &at, to, &services, (circuit, now_ms), factories)
 }
@@ -113,7 +103,7 @@ pub(crate) fn compose_with(
     services: &Services,
     circuit: (&mut RewriteCircuit, u64),
     factories: &[&'static TextStepFactory],
-) -> CleanedPart {
+) -> Option<Composed> {
     let cleaned = clean_part(raw, at, factories, services);
     conclude(cleaned, &services.vocabulary, to, circuit, at.part == Part::Dictation)
 }
@@ -124,7 +114,7 @@ pub(crate) fn conclude(
     to: &Destination,
     (circuit, now_ms): (&mut RewriteCircuit, u64),
     whole: bool,
-) -> CleanedPart {
+) -> Option<Composed> {
     if let Some(success) = cleaned.answered {
         circuit.record(now_ms, success);
     }
@@ -134,9 +124,5 @@ pub(crate) fn conclude(
     } else if let Some(block) = composed.as_mut() {
         block.fired = vocabulary.rules.origins_of(&cleaned.fired);
     }
-    CleanedPart {
-        composed,
-        asked: cleaned.asked,
-        steps: cleaned.steps,
-    }
+    composed
 }

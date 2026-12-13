@@ -1,7 +1,6 @@
 mod audio;
 mod live;
 mod recognize;
-mod record;
 mod teacher;
 mod text;
 
@@ -249,7 +248,6 @@ fn rewrite_failures_cool_down_then_probe_without_sleeping() {
     assert!(run(100).fallback.unwrap().contains("did not look"));
     let skipped = run(60_099);
     assert_eq!(skipped.text, "Tell Sumedh about the launch tomorrow.");
-    assert_eq!(skipped.rewrite_ms, 0);
     assert!(skipped.fallback.unwrap().contains("temporarily skipped"));
     assert!(run(60_100).fallback.unwrap().contains("timeout"));
     assert!(run(120_100).rewritten);

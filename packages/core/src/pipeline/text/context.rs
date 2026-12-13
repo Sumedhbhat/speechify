@@ -1,6 +1,5 @@
 use crate::context::{Category, Target};
 use crate::format::Edits;
-use crate::trace::Timed;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -20,10 +19,8 @@ pub struct TextContext {
     pub fired: Vec<usize>,
     pub press_enter: bool,
     pub rewritten: bool,
-    pub rewrite_ms: u32,
     pub fallback: Option<String>,
     pub discarded: bool,
-    pub asked: Option<Timed>,
     pub answered: Option<bool>,
 }
 
@@ -40,10 +37,8 @@ impl TextContext {
             fired: vec![],
             press_enter: false,
             rewritten: false,
-            rewrite_ms: 0,
             fallback: None,
             discarded: false,
-            asked: None,
             answered: None,
         }
     }

@@ -2,17 +2,15 @@ use super::blocks::join_blocks;
 use crate::context::Category;
 use crate::format;
 use crate::job::Job;
-use crate::pipeline::compose::{conclude, services, CleanedPart, Destination};
+use crate::pipeline::compose::{conclude, services, Destination};
 use crate::pipeline::recognize::Live;
-use crate::pipeline::record::{self, StepRun};
 use crate::pipeline::text::steps::press_enter::PRESS_ENTER;
 use crate::pipeline::text::{clean_part, clean_until_rewritten, dictation_steps, Cleaned, Composed, Part, Ran, Where};
 use crate::services::{RewriteCircuit, Services, SharedServices, Vocabulary};
 use crate::settings::Settings;
-use crate::trace::{self, Detail, Stage, StepSpan, Timed};
+use crate::trace::Trace;
 use crate::Result;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 pub const BLOCK_WORDS: usize = 40;
 
@@ -23,9 +21,6 @@ pub struct Draft {
     pub(crate) blocks: Vec<(String, Composed)>,
     pub(crate) used: usize,
     pub(crate) whole: bool,
-    pub released: Option<Instant>,
-    spans: Vec<Timed>,
-    steps: Vec<StepRun>,
 }
 
 #[derive(Debug)]
@@ -53,39 +48,12 @@ impl Draft {
         }
     }
 
-    pub fn trace(&mut self, fallback: Instant) -> Vec<trace::Span> {
-        let mut spans = std::mem::take(&mut self.spans);
-        spans.extend(self.live.take_spans());
-        trace::spans(&spans, self.released.unwrap_or(fallback))
+    pub fn trace(&self) -> &Trace {
+        self.live.trace()
     }
 
-    pub fn steps(&mut self, fallback: Instant) -> Vec<StepSpan> {
-        let mut steps = std::mem::take(&mut self.steps);
-        steps.extend(self.live.take_steps());
-        record::spans(&steps, self.released.unwrap_or(fallback))
-    }
-
-    pub fn mark(&mut self, timed: Timed) {
-        let chunk = self.spans.iter().filter(|span| span.stage == timed.stage).count() as u32;
-        self.spans.push(Timed {
-            detail: Detail {
-                chunk: Some(chunk),
-                ..timed.detail
-            },
-            ..timed
-        });
-    }
-
-    pub(crate) fn note(&mut self, asked: Option<Timed>, steps: Vec<StepRun>) {
-        if let Some(asked) = asked {
-            self.mark(asked);
-        }
-        self.steps.extend(steps);
-    }
-
-    fn keep(&mut self, raw: String, part: CleanedPart) {
-        self.note(part.asked, part.steps);
-        self.blocks.extend(part.composed.map(|block| (raw, block)));
+    fn keep(&mut self, raw: String, part: Option<Composed>) {
+        self.blocks.extend(part.map(|block| (raw, block)));
     }
 
     fn written(&self, literal: bool) -> String {
@@ -98,6 +66,7 @@ impl Draft {
     }
 
     pub fn clean(&mut self, to: &Destination, (circuit, now_ms): (&mut RewriteCircuit, u64)) -> bool {
+        let _trace = self.trace().enter();
         let mut landed = false;
         if let Some(cleaning) = &self.cleaning {
             let Some(answer) = cleaning.job.poll() else { return false };
@@ -136,7 +105,6 @@ impl Draft {
             before: &before,
             target: to.target,
             category: to.category,
-            record_steps: true,
         };
         let cleaned = clean_part(&pending, &at, dictation_steps(), &services);
         let part = conclude(cleaned, &services.vocabulary, to, (circuit, now_ms), false);
@@ -164,7 +132,6 @@ impl Draft {
                 before: &written,
                 target: &target,
                 category,
-                record_steps: true,
             };
             Ok(clean_until_rewritten(&text, &at, dictation_steps(), &owned.reach()))
         });
@@ -226,21 +193,11 @@ fn without_model(cleaning: &Waiting, to: &Destination, lost: String) -> Cleaned 
         before: &cleaning.before,
         target: to.target,
         category: cleaning.category,
-        record_steps: true,
     };
     let mut cleaned = clean_part(&cleaning.raw, &at, dictation_steps(), &services);
     if let Some(composed) = cleaned.composed.as_mut() {
         composed.fallback = Some(lost);
     }
     cleaned.answered = Some(false);
-    cleaned.asked = Some(Timed {
-        stage: Stage::Model,
-        start: Instant::now(),
-        took: Duration::ZERO,
-        detail: Detail {
-            words: trace::words(&cleaned.spoken),
-            ..Detail::default()
-        },
-    });
     cleaned
 }

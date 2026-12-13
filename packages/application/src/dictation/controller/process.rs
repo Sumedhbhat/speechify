@@ -5,8 +5,7 @@ use speechify_core::context::Target;
 use speechify_core::pipeline::{self, Draft, Outcome, Request};
 use speechify_core::settings::Settings;
 use speechify_core::store;
-use speechify_core::trace::{Stage, Timed};
-use std::time::Instant;
+use speechify_core::trace::Stage;
 
 impl<P: Platform, E: Engines> Controller<P, E> {
     pub(super) fn process(
@@ -18,7 +17,6 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         command: bool,
         selection: String,
     ) {
-        let released = *draft.released.get_or_insert_with(Instant::now);
         self.platform.show(Bar::Processing);
         let clock = self.platform.clock();
         let request = Request {
@@ -32,9 +30,10 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         let now_ms = self.platform.monotonic_ms();
         let mut active = settings.clone();
         active.rewrite.enabled &= !self.rewrite_circuit.cooling(now_ms) || command;
-        let loading = Instant::now();
-        let outcome = self.engines.everyday(&active).and_then(|(recognizer, rewriter)| {
-            draft.mark(Timed::since(Stage::Load, loading));
+        let loading = draft.trace().child(Stage::Load).entered();
+        let engines = self.engines.everyday(&active);
+        drop(loading);
+        let outcome = engines.and_then(|(recognizer, rewriter)| {
             pipeline::run_live(
                 &request,
                 &mut draft,
@@ -53,7 +52,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             Ok(Outcome::Text { .. }) => None,
         };
         if let Some((ending, error)) = ending {
-            self.note(settings, &mut draft, ending, error, audio.len());
+            self.note(settings, &draft, ending, error, audio.len());
         }
         match outcome {
             Ok(Outcome::Silent) => self.notice("No speech heard. Is your microphone muted?", true, false),
@@ -63,9 +62,10 @@ impl<P: Platform, E: Engines> Controller<P, E> {
                 mut record,
                 press_enter,
             }) => {
-                let pasting = Instant::now();
+                let pasting = draft.trace().child(Stage::Paste).entered();
                 let pasted = self.deliver(&paste, &target, press_enter);
-                record.trace.push(Timed::since(Stage::Paste, pasting).at(released));
+                drop(pasting);
+                record.trace = draft.trace().spans();
                 record.outcome = if pasted { store::Outcome::Pasted } else { store::Outcome::Copied };
                 let typed = !record.text.is_empty();
                 let saved = if typed { self.remember(settings, &mut record, &audio, clock) } else { Ok(false) };

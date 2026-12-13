@@ -2,9 +2,8 @@ use crate::llm::{cleanup_prompt, vet_cleanup_after, Brief};
 use crate::pipeline::text::{DictationStep, Scope, TextContext, TextStep, TextStepFactory};
 use crate::services::{LanguageModel, Services, Vocabulary};
 use crate::settings::{Cleanup, Settings};
-use crate::trace::{self, Detail, Stage, Timed};
+use crate::trace;
 use std::sync::Arc;
-use std::time::Instant;
 
 pub const STEP: TextStepFactory = TextStepFactory {
     name: "language_model",
@@ -43,20 +42,7 @@ impl ModelCleanup<'_> {
             before: &context.before,
         };
         let (system, user) = cleanup_prompt(&context.spoken, &brief);
-        let start = Instant::now();
-        let answer = model.rewrite_timed(&system, &user);
-        let took = start.elapsed();
-        context.rewrite_ms = took.as_millis() as u32;
-        context.asked = Some(Timed {
-            stage: Stage::Model,
-            start,
-            took,
-            detail: Detail {
-                words: trace::words(&context.spoken),
-                model: answer.as_ref().ok().map(|(_, time)| *time),
-                ..Detail::default()
-            },
-        });
+        let answer = trace::ask_model(&context.spoken, || model.rewrite_timed(&system, &user));
         let vetted = answer.map(|(text, _)| vet_cleanup_after(&context.spoken, &text, &context.before));
         context.answered = Some(matches!(vetted, Ok(Some(_))));
         vetted

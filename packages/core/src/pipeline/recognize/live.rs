@@ -5,10 +5,8 @@ use super::transcript::Transcript;
 use crate::asr::{Heard, Hint, Recognizer};
 use crate::audio::Trimmed;
 use crate::pipeline::audio::isolate_speech;
-use crate::pipeline::record::StepRun;
-use crate::trace::{Detail, Stage, Timed};
+use crate::trace::{self, Detail, Stage, Trace};
 use crate::Result;
-use std::time::{Duration, Instant};
 
 #[derive(Debug, Default)]
 pub struct Live {
@@ -24,8 +22,7 @@ pub struct Live {
     pub(super) last_recognition_ms: u64,
     pub(super) pending_recognition: Option<PendingRecognition>,
     pub(super) stream: Option<Stream>,
-    pub(super) spans: Vec<Timed>,
-    pub(super) steps: Vec<StepRun>,
+    pub(super) trace: Trace,
 }
 
 impl Live {
@@ -59,39 +56,18 @@ impl Live {
         &self.pieces
     }
 
-    pub fn take_spans(&mut self) -> Vec<Timed> {
-        std::mem::take(&mut self.spans)
-    }
-
-    pub fn take_steps(&mut self) -> Vec<StepRun> {
-        std::mem::take(&mut self.steps)
-    }
-
-    pub(super) fn mark(&mut self, stage: Stage, start: Instant, took: Duration, detail: Detail) {
-        let chunk = self.spans.iter().filter(|span| span.stage == stage).count() as u32;
-        self.spans.push(Timed {
-            stage,
-            start,
-            took,
-            detail: Detail {
-                chunk: Some(chunk),
-                ..detail
-            },
-        });
+    pub fn trace(&self) -> &Trace {
+        &self.trace
     }
 
     pub(super) fn isolate(&mut self, recognizer: &mut dyn Recognizer, audio: &[f32]) -> Result<Trimmed> {
-        let started = Instant::now();
-        let trimmed = isolate_speech(recognizer, audio, &mut self.steps)?;
-        let detail = Detail {
-            audio_ms: Some((audio.len() / MS) as u32),
-            ..Detail::default()
-        };
-        self.mark(Stage::Detect, started, started.elapsed(), detail);
-        Ok(trimmed)
+        let detecting = trace::stage(Stage::Detect).entered();
+        trace::detail(&detecting, audio_ms((audio.len() / MS) as u64));
+        isolate_speech(recognizer, audio)
     }
 
     pub fn advance(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer, hint: &Hint) -> Result<bool> {
+        let _trace = self.trace.enter();
         if self.stream.is_none() && self.consumed_samples == 0 && recognizer.streams() {
             self.stream = Some(Stream::default());
         }
@@ -113,19 +89,16 @@ impl Live {
             return Ok(false);
         }
         self.last_pause_check_samples = length;
-        let scanning = Instant::now();
+        let scanning = trace::stage(Stage::Scan).entered();
+        trace::detail(&scanning, audio_ms((pending.len() / MS) as u64));
         let found = self.find_cut(pending, recognizer);
-        let detail = Detail {
-            audio_ms: Some((pending.len() / MS) as u32),
-            ..Detail::default()
-        };
-        self.mark(Stage::Scan, scanning, scanning.elapsed(), detail);
+        drop(scanning);
         let Some(cut) = found? else { return Ok(false) };
         let trimmed = self.isolate(recognizer, &pending[..cut])?;
         let shared = if trimmed.samples.is_empty() { None } else { recognizer.share() };
         if let Some(shared) = shared {
-            let job = self.launch(shared, trimmed.samples, hint);
             let speech_ms = trimmed.speech_ms;
+            let job = self.launch(shared, trimmed.samples, speech_ms, hint);
             self.pending_recognition = Some(PendingRecognition { job, cut, speech_ms });
             return Ok(false);
         }
@@ -140,6 +113,7 @@ impl Live {
         recognizer: &mut dyn Recognizer,
         hint: &Hint,
     ) -> Result<Option<Transcript>> {
+        let _trace = self.trace.enter();
         if self.stream.as_ref().is_some_and(|stream| stream.started) {
             return self.end_stream(recording, recognizer, hint);
         }
@@ -157,5 +131,12 @@ impl Live {
             parts: std::mem::take(&mut self.pieces),
             revised: false,
         }))
+    }
+}
+
+pub(super) fn audio_ms(ms: u64) -> Detail {
+    Detail {
+        audio_ms: Some(ms as u32),
+        ..Detail::default()
     }
 }
