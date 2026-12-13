@@ -1,3 +1,4 @@
+use speechify_core::job::Job;
 use speechify_core::trace::*;
 use std::time::{Duration, Instant};
 
@@ -135,6 +136,20 @@ fn steps_keep_their_text_only_when_they_changed_it() {
         ("speech", false, "")
     );
     assert!(trace.spans().is_empty());
+}
+
+#[test]
+fn work_on_another_thread_belongs_to_the_dictation_that_started_it() {
+    let (job, trace) = traced(|| {
+        Job::start(|_| {
+            drop(stage(Stage::Piece));
+            Ok(())
+        })
+    });
+    let other = Trace::new();
+    job.wait().unwrap();
+    assert_eq!(trace.spans()[0].stage, Stage::Piece);
+    assert!(other.spans().is_empty());
 }
 
 #[test]

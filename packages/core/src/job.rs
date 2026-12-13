@@ -15,8 +15,9 @@ impl<T: Send + 'static> Job<T> {
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, result) = sync_channel(1);
         let flag = stop.clone();
+        let span = tracing::Span::current();
         std::thread::spawn(move || {
-            let _ = sender.send(work(&flag));
+            let _ = sender.send(span.in_scope(|| work(&flag)));
         });
         Job { result, stop }
     }
