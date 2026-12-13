@@ -154,23 +154,23 @@ impl Draft {
         self.cleaning.is_some()
     }
 
-    pub(in crate::pipeline) fn finish(
+    pub(in crate::pipeline) fn compose(
         &mut self,
         heard: &Transcript,
         to: &Destination,
         (circuit, now_ms): (&mut RewriteCircuit, u64),
     ) -> Option<Composed> {
-        if self.cleaning() {
-            self.settle(to, (&mut *circuit, now_ms));
+        if let Some(cleaning) = self.cleaning.take() {
+            self.settle(cleaning, to, (&mut *circuit, now_ms));
         }
         self.clean_up(heard, to, (circuit, now_ms))
     }
 
     #[tracing::instrument(
-    name = "cleanup",
-    skip_all,
-    fields(dictation.words, dictation.rewritten, dictation.rewrite_model, dictation.fixes)
-)]
+        name = "cleanup",
+        skip_all,
+        fields(dictation.words, dictation.rewritten, dictation.rewrite_model, dictation.fixes)
+    )]
     fn clean_up(
         &mut self,
         heard: &Transcript,
@@ -190,20 +190,18 @@ impl Draft {
         circuit: (&mut RewriteCircuit, u64),
     ) -> Option<Composed> {
         let blocks = std::mem::take(&mut self.blocks);
-        let rest = &heard.parts[self.used.min(heard.parts.len())..];
-        let factories = dictation_steps();
-        if self.used == 0 || self.whole || heard.revised || format::reaches_back(&rest.join(" ")) {
-            compose_dictation(&heard.raw, to, circuit, factories)
-        } else {
-            finish_blocks(blocks, rest, to, circuit, factories)
+        if self.used > 0 && !self.whole && !heard.revised {
+            let rest = heard.parts[self.used.min(heard.parts.len())..].join(" ");
+            if !format::reaches_back(&rest) {
+                return finish_blocks(blocks, &rest, to, circuit, dictation_steps());
+            }
         }
+        compose_dictation(&heard.raw, to, circuit, dictation_steps())
     }
 
     #[tracing::instrument(name = "settle", skip_all)]
-    fn settle(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
-        if let Some(Cleaning { job, block }) = self.cleaning.take() {
-            self.land(block, job.wait(), to, circuit);
-        }
+    fn settle(&mut self, cleaning: Cleaning, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
+        self.land(cleaning.block, cleaning.job.wait(), to, circuit);
     }
 
     fn land(&mut self, block: Waiting, answer: Result<Ran>, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {

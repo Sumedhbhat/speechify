@@ -130,7 +130,7 @@ The commands the interface calls are use cases too. `Library` in `packages/appli
 
 | Module | Role |
 | --- | --- |
-| `pipeline` | `run_live` in `run.rs` coordinates recognition and cleanup. `command.rs` rewrites a selection and `compose` formats ordinary dictation. Both paths use `Dictation::from_trace` and `finish` in `dictation.rs` to build the history entry, record timing and prepare the paste. |
+| `pipeline` | `run_live` in `run.rs` coordinates recognition and cleanup. `command.rs` rewrites a selection and `Draft::compose` chooses whole-text or block cleanup for ordinary dictation. Both paths use `Dictation::from_trace` and `into_outcome` in `dictation.rs` to build the history entry, record timing and prepare the paste. |
 | `pipeline/text` | The text stage: the `TextStep` trait, `TextContext`, the chain that folds the steps in priority order, and `steps/`, one file per step, each registering itself |
 | `pipeline/live` | `Draft`: cleans up long dictations in blocks while they are spoken, and joins the blocks at the end |
 | `pipeline/teacher` | The nightly review's own pipeline: the same step blocks, registered in lists of its own so the two can grow apart. `text_steps.rs` registers its text steps and `audio_steps.rs` its audio steps; `isolate_speech` runs those audio steps on a recording and `compose` the text steps on its words |

@@ -62,7 +62,7 @@ impl Dictation {
         Ok(record)
     }
 
-    pub(super) fn finish(self, press_enter: bool) -> Outcome {
+    pub(super) fn into_outcome(self, press_enter: bool) -> Outcome {
         let paste = if self.command { self.text.clone() } else { paste_form(&self.text, self.category) };
         Outcome::Text {
             paste,

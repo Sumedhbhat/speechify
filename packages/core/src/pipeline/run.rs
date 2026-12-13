@@ -72,11 +72,11 @@ pub fn run_live(
             store,
             rewriter,
         };
-        let Some(composed) = draft.finish(&heard, &to, circuit) else { return Ok(Outcome::Nothing) };
+        let Some(composed) = draft.compose(&heard, &to, circuit) else { return Ok(Outcome::Nothing) };
         composed
     };
     let record = Dictation::from_trace(draft.trace(), heard, composed.text)?;
-    Ok(record.finish(composed.press_enter))
+    Ok(record.into_outcome(composed.press_enter))
 }
 
 #[tracing::instrument(

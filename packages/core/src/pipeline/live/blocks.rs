@@ -21,7 +21,7 @@ pub(crate) fn join_blocks<'a>(blocks: impl Iterator<Item = (&'a str, &'a str)>, 
 
 pub(super) fn finish_blocks(
     blocks: Vec<(String, Composed)>,
-    rest: &[String],
+    rest: &str,
     to: &Destination,
     (circuit, now_ms): (&mut RewriteCircuit, u64),
     factories: &[&'static TextStepFactory],
@@ -31,9 +31,8 @@ pub(super) fn finish_blocks(
         blocks.iter().map(|(raw, block)| (raw.as_str(), block.text.as_str())),
         literal,
     );
-    let rest = rest.join(" ");
     let said = blocks.iter().map(|(raw, _)| raw.split_whitespace().count()).sum();
-    let words = spoken_words(&rest, to, true);
+    let words = spoken_words(rest, to, true);
     let services = services(to, circuit.cooling(now_ms), words, said);
     let at = Where {
         part: Part::Block { said, last: true },
@@ -41,12 +40,12 @@ pub(super) fn finish_blocks(
         target: to.target,
         category: to.category,
     };
-    let last = compose_with(&rest, &at, to, &services, (circuit, now_ms), factories);
+    let last = compose_with(rest, &at, to, &services, (circuit, now_ms), factories);
     let mut composed = last.clone().unwrap_or_default();
     let all: Vec<(&str, &Composed)> = blocks
         .iter()
         .map(|(raw, block)| (raw.as_str(), block))
-        .chain(last.as_ref().map(|block| (rest.as_str(), block)))
+        .chain(last.as_ref().map(|block| (rest, block)))
         .collect();
     let joined = join_blocks(all.iter().map(|(raw, block)| (*raw, block.text.as_str())), literal);
     let mut context = TextContext::new(Part::Dictation, "", to.target, to.category);
