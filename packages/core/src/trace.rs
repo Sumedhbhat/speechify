@@ -106,6 +106,17 @@ impl Trace {
         self.log.latest(of)
     }
 
+    pub fn metadata<T: serde::de::DeserializeOwned>(&self) -> crate::Result<T> {
+        let fields = self.log.read(|closed| {
+            closed
+                .iter()
+                .flat_map(|span| &span.fields.metadata)
+                .map(|(name, value)| (name.to_string(), value.clone()))
+                .collect()
+        });
+        serde_json::from_value(serde_json::Value::Object(fields)).map_err(crate::err)
+    }
+
     pub fn spans(&self) -> Vec<Span> {
         self.log.read(|closed| {
             let (ordered, released) = order(closed, self.began);

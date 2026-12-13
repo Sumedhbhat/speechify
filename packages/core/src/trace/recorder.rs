@@ -1,4 +1,5 @@
 use super::{Detail, ModelTime, Stage};
+use serde_json::Value;
 use std::fmt::Debug;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -11,6 +12,7 @@ use tracing_subscriber::registry::{LookupSpan, Registry};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Fields {
+    pub(super) metadata: Vec<(&'static str, Value)>,
     pub(super) detail: Detail,
     pub(super) answered: bool,
     pub(super) model: ModelTime,
@@ -21,9 +23,25 @@ pub(super) struct Fields {
     pub(super) after: String,
 }
 
+impl Fields {
+    fn metadata(&mut self, field: &Field, value: impl Into<Value>) {
+        if let Some(key) = field.name().strip_prefix("dictation.") {
+            self.metadata.push((key, value.into()));
+        }
+    }
+}
+
 impl Visit for Fields {
-    fn record_u64(&mut self, field: &Field, value: u64) {
-        let value = Some(u32::try_from(value).unwrap_or(u32::MAX));
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        self.metadata(field, value);
+    }
+
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.metadata(field, value);
+    }
+
+    fn record_u64(&mut self, field: &Field, number: u64) {
+        let value = Some(u32::try_from(number).unwrap_or(u32::MAX));
         match field.name() {
             "audio_ms" => self.detail.audio_ms = value,
             "words" => self.detail.words = value,
@@ -31,14 +49,16 @@ impl Visit for Fields {
             "model_prompt_ms" => self.model.prompt_ms = value,
             "model_answer_ms" => self.model.answer_ms = value,
             "model_prompt_tokens" => self.model.prompt_tokens = value,
-            _ => self.model.answer_tokens = value,
+            "model_answer_tokens" => self.model.answer_tokens = value,
+            _ => self.metadata(field, number),
         }
     }
 
     fn record_bool(&mut self, field: &Field, value: bool) {
         match field.name() {
             "changed" => self.changed = value,
-            _ => self.answered = value,
+            "model_answered" => self.answered = value,
+            _ => self.metadata(field, value),
         }
     }
 
@@ -48,7 +68,8 @@ impl Visit for Fields {
             "stage" => self.stage = text,
             "step" => self.step = text,
             "before" => self.before = text,
-            _ => self.after = text,
+            "after" => self.after = text,
+            _ => self.metadata(field, text),
         }
     }
 }

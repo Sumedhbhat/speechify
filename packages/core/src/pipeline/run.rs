@@ -2,7 +2,7 @@ use super::command::rewrite_selection;
 use super::compose::{compose_dictation, Destination};
 use super::live::{finish_blocks, Draft};
 use super::recognize::Transcript;
-use super::request::{paste_form, Outcome, Request};
+use super::request::{paste_form, request_record, Outcome, Request};
 use super::text::{dictation_steps, Composed};
 use crate::asr::{Hint, Recognizer};
 use crate::context::categorize;
@@ -67,19 +67,12 @@ pub fn run_live(
     }
     let category = categorize(&request.target, &store.rules());
     let mut record = Dictation {
-        created_at: request.clock.now,
-        offset_min: request.clock.offset_min,
-        app: request.target.app.clone(),
-        process: request.target.process.clone(),
-        title: request.target.title.clone(),
         category,
-        command: request.command,
-        duration_ms: (request.audio.len() as u64 * 1000 / audio::RATE as u64) as u32,
         speech_ms: heard.speech_ms as u32,
         raw: raw.clone(),
         heard: heard.heard,
         speech_model: recognizer.name().to_string(),
-        ..Dictation::default()
+        ..request_record(draft.trace())?
     };
     let mut press_enter = false;
     if request.command {
@@ -116,7 +109,19 @@ pub fn run_live(
     })
 }
 
-#[tracing::instrument(name = "speech", skip_all)]
+#[tracing::instrument(
+    name = "speech",
+    skip_all,
+    fields(
+        dictation.created_at = request.clock.now,
+        dictation.offset_min = request.clock.offset_min,
+        dictation.app = request.target.app.as_str(),
+        dictation.process = request.target.process.as_str(),
+        dictation.title = request.target.title.as_str(),
+        dictation.command = request.command,
+        dictation.duration_ms = request.audio.len() as u64 * 1000 / audio::RATE as u64,
+    )
+)]
 fn hear(
     request: &Request,
     draft: &mut Draft,
