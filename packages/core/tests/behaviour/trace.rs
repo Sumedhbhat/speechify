@@ -1,6 +1,10 @@
 use speechify_core::job::Job;
 use speechify_core::trace::*;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tracing::span::{Attributes, Id, Record};
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+use tracing_subscriber::registry::Registry;
 
 pub fn traced<T>(work: impl FnOnce() -> T) -> (T, Trace) {
     let trace = Trace::new();
@@ -154,8 +158,45 @@ fn work_on_another_thread_belongs_to_the_dictation_that_started_it() {
 
 #[test]
 fn spans_from_other_libraries_are_not_kept() {
+    let _also_listening = tracing::Dispatch::new(Registry::default());
     let (_, trace) = traced(|| drop(tracing::info_span!(target: "elsewhere", "model")));
     assert!(trace.spans().is_empty());
+}
+
+#[derive(Clone, Default)]
+struct Host(Arc<Mutex<Vec<String>>>);
+
+impl<S: tracing::Subscriber> Layer<S> for Host {
+    fn on_new_span(&self, attributes: &Attributes<'_>, _: &Id, _: Context<'_, S>) {
+        let mut seen = self.0.lock().unwrap();
+        seen.push(format!("{} {attributes:?}", attributes.metadata().target()));
+    }
+
+    fn on_record(&self, _: &Id, values: &Record<'_>, _: Context<'_, S>) {
+        self.0.lock().unwrap().push(format!("{values:?}"));
+    }
+}
+
+#[test]
+fn an_application_subscriber_neither_takes_the_trace_nor_sees_what_was_said() {
+    let host = Host::default();
+    let _installed = tracing::subscriber::set_default(Registry::default().with(host.clone()));
+    let (job, trace) = traced(|| {
+        changed(&step("text", "fillers"), true, "um the secret plan", "The secret plan.");
+        Job::start(|_| {
+            drop(stage(Stage::Piece));
+            Ok(())
+        })
+    });
+    job.wait().unwrap();
+    changed(&step("text", "fillers"), true, "um a preview", "A preview.");
+    drop(stage(Stage::Model));
+    tracing::info_span!(target: "elsewhere", "host").in_scope(|| {});
+    assert_eq!(trace.spans()[0].stage, Stage::Piece);
+    assert_eq!(trace.steps()[0].before, "um the secret plan");
+    let seen = host.0.lock().unwrap();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].starts_with("elsewhere"));
 }
 
 #[test]

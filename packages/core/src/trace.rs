@@ -77,10 +77,15 @@ impl Default for Trace {
     }
 }
 
+pub struct Entered {
+    _span: tracing::span::EnteredSpan,
+    _recording: tracing::dispatcher::DefaultGuard,
+}
+
 impl Trace {
     pub fn new() -> Trace {
-        recorder::install();
-        let root = tracing::info_span!(parent: None, "dictation");
+        let open = || tracing::info_span!(parent: None, "dictation");
+        let root = tracing::dispatcher::with_default(recorder::dispatch(), open);
         let log = Log::default();
         recorder::attach(&root, &log);
         Trace {
@@ -90,70 +95,76 @@ impl Trace {
         }
     }
 
-    pub fn enter(&self) -> tracing::span::EnteredSpan {
-        self.root.clone().entered()
+    pub fn enter(&self) -> Entered {
+        let recording = tracing::dispatcher::set_default(recorder::dispatch());
+        Entered {
+            _span: self.root.clone().entered(),
+            _recording: recording,
+        }
     }
 
     pub fn child(&self, of: Stage) -> tracing::Span {
-        self.root.in_scope(|| stage(of))
+        let _inside = self.enter();
+        stage(of)
     }
 
     pub fn latest(&self, of: Stage) -> Option<Duration> {
-        let closed = self.log.closed();
-        closed
-            .iter()
-            .rev()
-            .find(|span| Stage::named(span.name) == Some(of))
-            .map(|span| span.took)
+        self.log.latest(of)
     }
 
     pub fn spans(&self) -> Vec<Span> {
-        let (closed, released) = self.ordered();
-        let mut chunks: HashMap<Stage, u32> = HashMap::new();
-        let mut spans = Vec::new();
-        for span in &closed {
-            let Some(stage) = Stage::named(span.name) else { continue };
-            let chunk = chunks.entry(stage).or_default();
-            let fields = &span.fields;
-            spans.push(Span {
-                stage,
-                at_ms: offset_ms(span.start, released),
-                ms: span.took.as_millis().min(u32::MAX as u128) as u32,
-                detail: Detail {
-                    chunk: Some(*chunk),
-                    model: fields.answered.then_some(fields.model),
-                    ..fields.detail
-                },
-            });
-            *chunk += 1;
-        }
-        spans
+        self.log.read(|closed| {
+            let (ordered, released) = order(closed, self.began);
+            let mut chunks: HashMap<Stage, u32> = HashMap::new();
+            let mut spans = Vec::new();
+            for span in ordered {
+                let Some(stage) = span.stage else { continue };
+                let chunk = chunks.entry(stage).or_default();
+                let fields = &span.fields;
+                spans.push(Span {
+                    stage,
+                    at_ms: offset_ms(span.start, released),
+                    ms: span.took.as_millis().min(u32::MAX as u128) as u32,
+                    detail: Detail {
+                        chunk: Some(*chunk),
+                        model: fields.answered.then_some(fields.model),
+                        ..fields.detail
+                    },
+                });
+                *chunk += 1;
+            }
+            spans
+        })
     }
 
     pub fn steps(&self) -> Vec<StepSpan> {
-        let (closed, released) = self.ordered();
-        let steps = closed.into_iter().filter(|span| span.name == "step");
-        steps
-            .map(|span| StepSpan {
-                at_ms: offset_ms(span.start, released),
-                us: span.took.as_micros().min(u32::MAX as u128) as u32,
-                stage: span.fields.stage,
-                step: span.fields.step,
-                changed: span.fields.changed,
-                before: span.fields.before,
-                after: span.fields.after,
-            })
-            .collect()
+        self.log.read(|closed| {
+            let (ordered, released) = order(closed, self.began);
+            let steps = ordered.into_iter().filter(|span| span.name == "step");
+            steps
+                .map(|span| StepSpan {
+                    at_ms: offset_ms(span.start, released),
+                    us: span.took.as_micros().min(u32::MAX as u128) as u32,
+                    stage: span.fields.stage.clone(),
+                    step: span.fields.step.clone(),
+                    changed: span.fields.changed,
+                    before: span.fields.before.clone(),
+                    after: span.fields.after.clone(),
+                })
+                .collect()
+        })
     }
+}
 
-    fn ordered(&self) -> (Vec<Closed>, Instant) {
-        let mut closed = self.log.closed();
-        closed.sort_by_key(|span| span.start);
-        let processing = ["stop", "load", "speech"];
-        let released = closed.iter().find(|span| processing.contains(&span.name));
-        let released = released.map_or(self.began, |span| span.start);
-        (closed, released)
-    }
+fn order(closed: &[Closed], began: Instant) -> (Vec<&Closed>, Instant) {
+    let mut ordered: Vec<&Closed> = closed.iter().collect();
+    ordered.sort_by_key(|span| span.start);
+    let processing = [Stage::Stop, Stage::Load, Stage::Speech];
+    let released = ordered
+        .iter()
+        .find(|span| span.stage.is_some_and(|stage| processing.contains(&stage)));
+    let released = released.map_or(began, |span| span.start);
+    (ordered, released)
 }
 
 fn offset_ms(start: Instant, released: Instant) -> i64 {
@@ -164,6 +175,9 @@ fn offset_ms(start: Instant, released: Instant) -> i64 {
 }
 
 pub fn stage(of: Stage) -> tracing::Span {
+    if !recorder::active() {
+        return tracing::Span::none();
+    }
     macro_rules! open {
         ($name:literal) => {
             tracing::info_span!(
@@ -233,6 +247,9 @@ pub fn ask_model<T>(
 }
 
 pub fn step(of: &'static str, name: &'static str) -> tracing::Span {
+    if !recorder::active() {
+        return tracing::Span::none();
+    }
     tracing::info_span!("step", stage = %of, step = %name, changed = Empty, before = Empty, after = Empty)
 }
 

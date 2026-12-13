@@ -1,12 +1,11 @@
-use super::{Detail, ModelTime};
+use super::{Detail, ModelTime, Stage};
 use std::fmt::Debug;
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
-use tracing::subscriber::Interest;
-use tracing::{Metadata, Subscriber};
-use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+use tracing::{Dispatch, Metadata, Subscriber};
+use tracing_subscriber::layer::{Context, Layer, Layered, SubscriberExt};
 use tracing_subscriber::registry::{LookupSpan, Registry};
 
 #[derive(Debug, Clone, Default)]
@@ -55,6 +54,7 @@ impl Visit for Fields {
 
 #[derive(Debug, Clone)]
 pub(super) struct Closed {
+    pub(super) stage: Option<Stage>,
     pub(super) name: &'static str,
     pub(super) start: Instant,
     pub(super) took: Duration,
@@ -65,15 +65,24 @@ pub(super) struct Closed {
 pub(super) struct Log(Arc<Mutex<Vec<Closed>>>);
 
 impl Log {
-    pub(super) fn closed(&self) -> Vec<Closed> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    fn lock(&self) -> MutexGuard<'_, Vec<Closed>> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn read<T>(&self, read: impl FnOnce(&[Closed]) -> T) -> T {
+        read(&self.lock())
+    }
+
+    pub(super) fn latest(&self, of: Stage) -> Option<Duration> {
+        self.lock()
+            .iter()
+            .rev()
+            .find(|span| span.stage == Some(of))
+            .map(|span| span.took)
     }
 
     fn push(&self, closed: Closed) {
-        self.0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(closed);
+        self.lock().push(closed);
     }
 }
 
@@ -84,17 +93,17 @@ struct Opened {
 
 struct Recorder;
 
+type Recording = Layered<Recorder, Registry>;
+
+static DISPATCH: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(Registry::default().with(Recorder)));
+
 fn ours(metadata: &Metadata) -> bool {
     metadata.is_span() && metadata.target().starts_with("speechify")
 }
 
 impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Recorder {
-    fn register_callsite(&self, metadata: &'static Metadata<'static>) -> Interest {
-        if ours(metadata) {
-            Interest::always()
-        } else {
-            Interest::never()
-        }
+    fn enabled(&self, metadata: &Metadata<'_>, _: Context<'_, S>) -> bool {
+        ours(metadata)
     }
 
     fn on_new_span(&self, attributes: &Attributes<'_>, id: &Id, context: Context<'_, S>) {
@@ -121,6 +130,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Recorder {
             .find_map(|within| within.extensions().get::<Log>().cloned());
         if let Some(log) = log {
             log.push(Closed {
+                stage: Stage::named(span.name()),
                 name: span.name(),
                 start: opened.start,
                 took: opened.start.elapsed(),
@@ -130,20 +140,16 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Recorder {
     }
 }
 
-pub(super) fn install() {
-    static INSTALLED: Once = Once::new();
-    INSTALLED.call_once(|| {
-        let _ = tracing::subscriber::set_global_default(Registry::default().with(Recorder));
-    });
+pub(super) fn dispatch() -> &'static Dispatch {
+    &DISPATCH
+}
+
+pub(super) fn active() -> bool {
+    tracing::dispatcher::get_default(|current| current.is::<Recording>())
 }
 
 pub(super) fn attach(root: &tracing::Span, log: &Log) {
-    root.with_subscriber(|(id, dispatch)| {
-        if let Some(span) = dispatch
-            .downcast_ref::<Registry>()
-            .and_then(|registry| registry.span(id))
-        {
-            span.extensions_mut().insert(log.clone());
-        }
-    });
+    let registry = DISPATCH.downcast_ref::<Registry>().expect("the recorder's registry");
+    let span = root.id().and_then(|id| registry.span(&id)).expect("an open root span");
+    span.extensions_mut().insert(log.clone());
 }
