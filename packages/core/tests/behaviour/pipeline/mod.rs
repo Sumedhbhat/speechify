@@ -414,6 +414,7 @@ fn command_mode_rewrites_the_selection() {
     let (paste, record, _) = text(run(&req, &settings, &store, &mut asr, Some(&llm)));
     assert_eq!(paste, "Hello world");
     assert!(record.command && record.rewritten);
+    assert_eq!((record.words, record.rewrite_model.as_str()), (2, "scripted"));
     assert_eq!(record.raw, "fix the typos");
     let stages: Vec<Stage> = record.trace.iter().map(|span| span.stage).collect();
     for stage in [Stage::Speech, Stage::Model, Stage::Cleanup, Stage::Piece] {
@@ -480,5 +481,7 @@ fn a_dictation_is_kept_in_history_with_a_record_of_every_step() {
     assert_eq!(saved.app, req.target.app);
     assert_eq!(saved.process, req.target.process);
     assert_eq!(saved.title, req.target.title);
+    assert_eq!((saved.category, saved.words, saved.fixes), (Category::Work, 6, 2));
+    assert!(saved.speech_ms > 0 && !saved.rewritten && saved.rewrite_model.is_empty());
     assert!(!serde_json::to_string(&saved.trace).unwrap().contains("Private"));
 }

@@ -223,9 +223,14 @@ A step with `Scope::Part` runs on each block and on a dictation cleaned in one g
 
 ### Capturing dictation metadata
 
-Add a field such as `dictation.app = request.target.app.as_str()` to the existing function's `#[tracing::instrument(skip_all, fields(...))]` annotation. Keep the function inside the private dictation trace. Once its span closes, `Trace::metadata()` reads the field as `app`. If several spans supply the same key, the last one to close wins.
+The history row's measurements come from the dictation trace, not from values passed along by hand. To capture one, add a field such as `dictation.app = request.target.app.as_str()` to the existing function's `#[tracing::instrument(skip_all, fields(...))]` annotation. A value worked out inside the function is declared as a bare `dictation.words` and set with `tracing::Span::current().record(...)`. Keep the function inside the private dictation trace. Once its span closes, `Trace::metadata()` reads the field as `words`. If several spans supply the same key, the last one to close wins.
 
-`hear` captures the request clock, target, command flag and recording length this way. The pipeline reads them as `RequestMetadata` for the history row. The saved timing spans omit these fields, so the window title stays out of the timeline.
+| Function | Captures |
+| --- | --- |
+| `hear` (`speech`) | clock, target, category, command flag, recording length, speech model, speech time |
+| `clean_up` or `command` (`cleanup`) | words, whether the model rewrote it, the model, fixes |
+
+`recorded` turns them into the `Dictation` the pipeline returns, and adds the spoken and typed text. `asr_ms`, `rewrite_ms` and `total_ms` come from the stage timings of the same trace. The saved timing spans omit `dictation.*` fields, so the window title stays out of the timeline.
 
 ## Data model
 

@@ -32,13 +32,6 @@ pub struct Clock {
     pub offset_min: i32,
 }
 
-fn category_name(category: Category) -> String {
-    serde_json::to_value(category)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_default()
-}
-
 fn category_parse(name: &str) -> Category {
     serde_json::from_value(serde_json::Value::String(name.into())).unwrap_or_default()
 }
