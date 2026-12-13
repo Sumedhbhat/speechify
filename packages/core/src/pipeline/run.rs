@@ -58,13 +58,13 @@ pub fn run_live(
     (circuit, now_ms): (&mut RewriteCircuit, u64),
 ) -> Result<Outcome> {
     let _trace = draft.trace().enter();
+    let speech = trace::stage(Stage::Speech).entered();
     let vocabulary = store.vocabulary();
     let hint = Hint {
         language: &settings.speech.language,
         vocabulary: &vocabulary,
         previous: "",
     };
-    let speech = trace::stage(Stage::Speech).entered();
     let finished = draft.live.finish(request.audio, recognizer, &hint);
     drop(speech);
     let Some(heard) = finished? else { return Ok(Outcome::Silent) };
