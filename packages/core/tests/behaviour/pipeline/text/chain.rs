@@ -1,5 +1,6 @@
 use super::steps::{heard, services};
 use super::{A, B, DISCARD, KEEP, WHOLE};
+use crate::trace::traced;
 use speechify_core::context::Category;
 use speechify_core::pipeline::text::{Part, Scope, TextChain};
 use speechify_core::settings::Settings;
@@ -9,7 +10,7 @@ fn run(factories: &[&'static speechify_core::pipeline::text::TextStepFactory], s
     let store = Store::memory();
     let services = services(Settings::default(), &store);
     let mut context = heard(Part::Dictation, Category::Other, said);
-    TextChain::build(factories, &services).run(scope, said.into(), &mut context, None)
+    TextChain::build(factories, &services).run(scope, said.into(), &mut context)
 }
 
 #[test]
@@ -40,15 +41,15 @@ fn each_step_is_recorded_with_its_text_only_when_it_changed_something() {
     let store = Store::memory();
     let services = services(Settings::default(), &store);
     let mut context = heard(Part::Dictation, Category::Other, "x");
-    let mut record = vec![];
     let chain = TextChain::build(&[&A, &KEEP, &DISCARD, &B], &services);
-    chain.run(Scope::Part, "x".into(), &mut context, Some(&mut record));
+    let (_, trace) = traced(|| chain.run(Scope::Part, "x".into(), &mut context));
+    let record = trace.steps();
     let ran: Vec<_> = record
         .iter()
         .map(|run| {
             (
-                run.stage,
-                run.step,
+                run.stage.as_str(),
+                run.step.as_str(),
                 run.changed,
                 run.before.as_str(),
                 run.after.as_str(),
@@ -63,17 +64,15 @@ fn each_step_is_recorded_with_its_text_only_when_it_changed_something() {
             ("text", "discard", true, "x a", ""),
         ]
     );
-    assert!(record.windows(2).all(|pair| pair[0].start <= pair[1].start));
+    assert!(record.windows(2).all(|pair| pair[0].at_ms <= pair[1].at_ms));
 }
 
 #[test]
-fn nothing_is_recorded_when_records_are_not_wanted() {
+fn steps_of_another_scope_are_not_recorded() {
     let store = Store::memory();
     let services = services(Settings::default(), &store);
     let mut context = heard(Part::Dictation, Category::Other, "x");
     let chain = TextChain::build(&[&A], &services);
-    let mut record = vec![];
-    assert_eq!(chain.run(Scope::Part, "x".into(), &mut context, None), "x a");
-    chain.run(Scope::Whole, "x".into(), &mut context, Some(&mut record));
-    assert!(record.is_empty());
+    let (_, trace) = traced(|| chain.run(Scope::Whole, "x".into(), &mut context));
+    assert!(trace.steps().is_empty());
 }

@@ -4,12 +4,10 @@ use super::transcript::Transcript;
 use crate::asr::{is_phantom, strip_tags, Hint, Recognizer, Streamed};
 use crate::audio;
 use crate::job::Job;
-use crate::trace::{Detail, Stage};
 use crate::Result;
 use std::ops::Range;
-use std::time::{Duration, Instant};
 
-type StreamResult = (Streamed, u64, Instant, Duration);
+type StreamResult = (Streamed, u64);
 
 #[derive(Debug, Default)]
 pub(super) struct Stream {
@@ -75,18 +73,13 @@ impl Live {
     }
 
     fn record_stream_result(&mut self, length: usize, answer: Result<StreamResult>) -> Result<bool> {
-        let (streamed, speech_ms, start, took) = match answer {
+        let (streamed, speech_ms) = match answer {
             Ok(answer) => answer,
             Err(error) => {
                 self.stream.as_mut().expect("a stream").broken = true;
                 return Err(error);
             }
         };
-        let detail = Detail {
-            audio_ms: Some((length / MS) as u32),
-            ..Detail::default()
-        };
-        self.mark(Stage::Feed, start, took, detail);
         let stream = self.stream.as_mut().expect("a stream");
         self.consumed_samples += length;
         self.speech_ms += speech_ms;
@@ -121,25 +114,16 @@ impl Live {
         let ended = if stream.broken {
             Err(String::new())
         } else {
-            feed(recognizer, rest, &stop).and_then(|(_, speech_ms, start, took)| {
-                let detail = Detail {
-                    audio_ms: Some((rest.len() / MS) as u32),
-                    ..Detail::default()
-                };
-                self.mark(Stage::Feed, start, took, detail);
+            feed(recognizer, rest, &stop).and_then(|(_, speech_ms)| {
                 self.speech_ms += speech_ms;
-                let started = Instant::now();
-                let ended = recognizer.stream_end(&stop);
-                self.mark(Stage::Piece, started, started.elapsed(), Detail::default());
-                ended
+                end(recognizer, &stop)
             })
         };
         let Ok(ended) = ended else {
             let handed = !self.pieces.is_empty();
-            let (spans, steps) = (self.take_spans(), self.take_steps());
+            let trace = self.trace.clone();
             *self = Live::with_previous_recognition_time(self.last_recognition_ms);
-            self.spans = spans;
-            self.steps = steps;
+            self.trace = trace;
             let trimmed = self.isolate(recognizer, recording)?;
             self.recognize_trimmed_audio(trimmed, recognizer, hint)?;
             return Ok(self.detected_speech.then(|| Transcript {
@@ -189,8 +173,13 @@ impl Stream {
     }
 }
 
+#[tracing::instrument(name = "piece", skip_all)]
+fn end(recognizer: &mut dyn Recognizer, stop: &std::sync::atomic::AtomicBool) -> Result<Streamed> {
+    recognizer.stream_end(stop)
+}
+
+#[tracing::instrument(name = "feed", skip_all, fields(audio_ms = audio.len() / MS))]
 fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic::AtomicBool) -> Result<StreamResult> {
-    let started = Instant::now();
     let speech = match audio::normalize(audio) {
         None => 0,
         Some(loud) => match recognizer.detect(&loud, audio::DETECTION.threshold) {
@@ -199,7 +188,7 @@ fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic
         },
     };
     let streamed = recognizer.stream_feed(audio, stop)?;
-    Ok((streamed, (speech / MS) as u64, started, started.elapsed()))
+    Ok((streamed, (speech / MS) as u64))
 }
 
 fn sentences_end(text: &str, from: usize) -> Option<usize> {

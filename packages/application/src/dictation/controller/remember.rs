@@ -4,13 +4,12 @@ use speechify_core::pipeline::Draft;
 use speechify_core::settings::{Retention, Settings};
 use speechify_core::store::{self, Clock};
 use speechify_core::Result;
-use std::time::Instant;
 
 impl<P: Platform, E: Engines> Controller<P, E> {
     pub(super) fn note(
         &mut self,
         settings: &Settings,
-        draft: &mut Draft,
+        draft: &Draft,
         ending: store::Ending,
         error: String,
         samples: usize,
@@ -26,7 +25,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             ending,
             duration_ms: (samples as u64 * 1000 / speechify_core::audio::RATE as u64) as u32,
             error,
-            trace: draft.trace(Instant::now()),
+            trace: draft.trace().spans(),
             ..store::Attempt::default()
         });
     }

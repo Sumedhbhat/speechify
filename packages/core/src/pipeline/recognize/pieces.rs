@@ -6,9 +6,8 @@ use crate::job::Job;
 use crate::trace::{self, Detail, Stage};
 use crate::Result;
 use std::ops::Range;
-use std::time::{Duration, Instant};
 
-pub(super) type Answer = (String, Vec<Heard>, Instant, Duration);
+pub(super) type Answer = (String, Vec<Heard>);
 
 #[derive(Debug)]
 pub(super) struct PendingRecognition {
@@ -18,6 +17,7 @@ pub(super) struct PendingRecognition {
 }
 
 impl Live {
+    #[tracing::instrument(name = "scan", skip_all, fields(audio_ms = pending.len() / MS))]
     pub(super) fn find_cut(&mut self, pending: &[f32], recognizer: &mut dyn Recognizer) -> Result<Option<usize>> {
         let Some(loud) = audio::normalize(pending) else { return Ok(None) };
         let Some(found) = recognizer.detect(&loud, audio::DETECTION.threshold) else {
@@ -54,15 +54,12 @@ impl Live {
             return Ok(());
         }
         let previous = self.pieces.join(" ");
-        let started = Instant::now();
-        let raw = recognizer.transcribe(
-            &trimmed.samples,
-            &Hint {
-                previous: &previous,
-                ..*hint
-            },
-        )?;
-        self.record(&raw, recognizer.heard(), trimmed.speech_ms, started, started.elapsed());
+        let hint = Hint {
+            previous: &previous,
+            ..*hint
+        };
+        let raw = piece(trimmed.speech_ms, || recognizer.transcribe(&trimmed.samples, &hint))?;
+        self.record(&raw, recognizer.heard(), trimmed.speech_ms);
         Ok(())
     }
 
@@ -70,6 +67,7 @@ impl Live {
         &self,
         mut recognizer: Box<dyn Recognizer + Send>,
         samples: Vec<f32>,
+        speech_ms: u64,
         hint: &Hint,
     ) -> Job<Answer> {
         let language = hint.language.to_string();
@@ -81,28 +79,22 @@ impl Live {
                 vocabulary: &vocabulary,
                 previous: &previous,
             };
-            let started = Instant::now();
-            let raw = recognizer.transcribe_until(&samples, &hint, stop)?;
-            Ok((raw, recognizer.heard(), started, started.elapsed()))
+            let raw = piece(speech_ms, || recognizer.transcribe_until(&samples, &hint, stop))?;
+            Ok((raw, recognizer.heard()))
         })
     }
 
     pub(super) fn record_piece_result(&mut self, cut: usize, speech_ms: u64, answer: Result<Answer>) -> Result<()> {
-        let (raw, heard, start, took) = answer?;
-        self.record(&raw, heard, speech_ms, start, took);
+        let (raw, heard) = answer?;
+        self.record(&raw, heard, speech_ms);
         self.consumed_samples += cut;
         Ok(())
     }
 
-    pub(super) fn record(&mut self, raw: &str, heard: Vec<Heard>, speech_ms: u64, start: Instant, took: Duration) {
+    pub(super) fn record(&mut self, raw: &str, heard: Vec<Heard>, speech_ms: u64) {
         let raw = strip_tags(raw);
-        let detail = Detail {
-            audio_ms: Some(speech_ms as u32),
-            words: trace::words(&raw),
-            ..Detail::default()
-        };
-        self.mark(Stage::Piece, start, took, detail);
-        self.last_recognition_ms = took.as_millis() as u64;
+        let took = self.trace.latest(Stage::Piece).map(|took| took.as_millis() as u64);
+        self.last_recognition_ms = took.unwrap_or(self.last_recognition_ms);
         self.detected_speech = true;
         self.recognized_piece_count += 1;
         self.speech_ms += speech_ms;
@@ -111,4 +103,14 @@ impl Live {
             self.pieces.push(raw);
         }
     }
+}
+
+#[tracing::instrument(name = "piece", skip_all, fields(audio_ms = speech_ms, words))]
+fn piece(speech_ms: u64, transcribe: impl FnOnce() -> Result<String>) -> Result<String> {
+    let raw = transcribe()?;
+    trace::detail(Detail {
+        words: trace::words(&strip_tags(&raw)),
+        ..Detail::default()
+    });
+    Ok(raw)
 }

@@ -1,26 +1,18 @@
 use super::{Controller, Retry};
 use crate::services::{Bar, Engines, Platform};
+use speechify_core::pipeline::Draft;
 use speechify_core::settings::Settings;
 use speechify_core::store;
-use speechify_core::trace::{Stage, Timed};
-use std::time::Instant;
 
 impl<P: Platform, E: Engines> Controller<P, E> {
     pub(super) fn discard(&mut self, settings: &Settings, keep: bool) {
         self.deferred_feedback = None;
-        let released = Instant::now();
-        let audio = self.platform.stop_capture();
-        let mut draft = std::mem::take(&mut self.draft);
-        draft.released = Some(released);
-        draft.mark(Timed::since(Stage::Stop, released));
+        let (audio, draft) = {
+            let _trace = self.draft.trace().enter();
+            self.release()
+        };
         if keep {
-            self.note(
-                settings,
-                &mut draft,
-                store::Ending::Cancelled,
-                String::new(),
-                audio.len(),
-            );
+            self.note(settings, &draft, store::Ending::Cancelled, String::new(), audio.len());
         }
         self.unmute();
         self.retry_recording = keep.then(|| {
@@ -33,5 +25,10 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             }
         });
         self.platform.show(Bar::Idle);
+    }
+
+    #[tracing::instrument(name = "stop", skip_all)]
+    fn release(&mut self) -> (Vec<f32>, Draft) {
+        (self.platform.stop_capture(), std::mem::take(&mut self.draft))
     }
 }

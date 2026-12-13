@@ -1,4 +1,5 @@
 use super::{heard, raw_mode};
+use crate::trace::traced;
 use speechify_core::context::{Category, Target};
 use speechify_core::llm::Scripted;
 use speechify_core::pipeline::text::steps::language_model::STEP;
@@ -6,7 +7,7 @@ use speechify_core::pipeline::text::{Part, TextContext};
 use speechify_core::services::{LanguageModel, Services, Vocabulary};
 use speechify_core::settings::Settings;
 use speechify_core::store::{Clock, Store};
-use speechify_core::trace::Stage;
+use speechify_core::trace::{Span, Stage};
 use std::sync::Arc;
 
 const SAID: &str = "so the plan is to ship it on thursday morning";
@@ -17,12 +18,22 @@ const NOW: Clock = Clock {
 };
 
 fn ask(settings: Settings, llm: &Scripted, cooling: bool, context: &mut TextContext) -> String {
+    ask_traced(settings, llm, cooling, context).0
+}
+
+fn ask_traced(settings: Settings, llm: &Scripted, cooling: bool, context: &mut TextContext) -> (String, Vec<Span>) {
     let services = Services {
         settings: Arc::new(settings),
         vocabulary: Arc::new(Vocabulary::read(&Store::memory(), Category::Other, true)),
         language_model: Some(LanguageModel::new(llm, cooling)),
     };
-    (STEP.build)(&services).apply(context.spoken.clone(), context)
+    let (text, trace) = traced(|| (STEP.build)(&services).apply(context.spoken.clone(), context));
+    let asked = trace
+        .spans()
+        .into_iter()
+        .filter(|span| span.stage == Stage::Model)
+        .collect();
+    (text, asked)
 }
 
 fn dictation() -> TextContext {
@@ -33,12 +44,12 @@ fn dictation() -> TextContext {
 fn a_good_answer_replaces_the_text_and_is_timed() {
     let llm = Scripted::new(vec![Ok("The plan is to ship it on Thursday morning.".into())]);
     let mut context = dictation();
-    let text = ask(Settings::default(), &llm, false, &mut context);
+    let (text, asked) = ask_traced(Settings::default(), &llm, false, &mut context);
     assert_eq!(text, "The plan is to ship it on Thursday morning.");
     assert!(context.rewritten && context.fallback.is_none());
     assert_eq!(context.answered, Some(true));
-    let asked = context.asked.unwrap();
-    assert_eq!((asked.stage, asked.detail.words), (Stage::Model, Some(10)));
+    let [asked] = asked[..] else { panic!("one model call") };
+    assert_eq!(asked.detail.words, Some(10));
     assert!(asked.detail.model.is_some());
     assert!(llm.seen.borrow()[0].1.contains(SAID));
 }
@@ -47,26 +58,26 @@ fn a_good_answer_replaces_the_text_and_is_timed() {
 fn an_answer_that_is_not_a_cleanup_keeps_the_text_and_says_why() {
     let llm = Scripted::new(vec![Ok("Sure! Here is a poem about shipping on Thursday.".into())]);
     let mut context = dictation();
-    let text = ask(Settings::default(), &llm, false, &mut context);
+    let (text, asked) = ask_traced(Settings::default(), &llm, false, &mut context);
     assert_eq!(text, SAID);
     assert!(!context.rewritten);
     assert_eq!(context.answered, Some(false));
     assert!(context.fallback.unwrap().contains("did not look like a cleanup"));
-    assert!(context.asked.unwrap().detail.model.is_some());
+    assert!(asked[0].detail.model.is_some());
 }
 
 #[test]
 fn a_failed_model_keeps_the_text_and_reports_the_failure() {
     let llm = Scripted::new(vec![Err("Could not reach 127.0.0.1:11434. Is it running?".into())]);
     let mut context = dictation();
-    let text = ask(Settings::default(), &llm, false, &mut context);
+    let (text, asked) = ask_traced(Settings::default(), &llm, false, &mut context);
     assert_eq!(text, SAID);
     assert_eq!(context.answered, Some(false));
     assert_eq!(
         context.fallback.as_deref(),
         Some("Could not reach 127.0.0.1:11434. Is it running?")
     );
-    assert_eq!(context.asked.unwrap().detail.model, None);
+    assert_eq!(asked[0].detail.model, None);
 }
 
 #[test]
@@ -88,9 +99,10 @@ fn an_empty_answer_for_only_hesitations_discards_the_dictation() {
 fn a_cooling_model_is_not_asked() {
     let llm = Scripted::new(vec![]);
     let mut context = dictation();
-    assert_eq!(ask(Settings::default(), &llm, true, &mut context), SAID);
+    let (text, asked) = ask_traced(Settings::default(), &llm, true, &mut context);
+    assert_eq!(text, SAID);
     assert!(context.fallback.unwrap().contains("temporarily skipped"));
-    assert_eq!((context.asked, context.answered, context.rewrite_ms), (None, None, 0));
+    assert_eq!((asked.len(), context.answered), (0, None));
     assert!(llm.seen.borrow().is_empty());
 }
 
@@ -103,8 +115,9 @@ fn the_model_is_not_asked_when_cleanup_is_off_disabled_or_too_short() {
     demanding.rewrite.min_words = 11;
     for settings in [raw_mode(), disabled, demanding] {
         let mut context = dictation();
-        assert_eq!(ask(settings, &llm, false, &mut context), SAID);
-        assert_eq!((context.fallback, context.asked.is_none()), (None, true));
+        let (text, asked) = ask_traced(settings, &llm, false, &mut context);
+        assert_eq!(text, SAID);
+        assert_eq!((context.fallback, asked.is_empty()), (None, true));
     }
     let mut context = heard(Part::Dictation, Category::Other, "sounds good");
     assert_eq!(ask(Settings::default(), &llm, false, &mut context), "sounds good");
@@ -115,9 +128,9 @@ fn the_model_is_not_asked_when_cleanup_is_off_disabled_or_too_short() {
 fn without_a_model_the_step_changes_nothing() {
     let services = super::services(Settings::default(), &Store::memory());
     let mut context = dictation();
-    let text = (STEP.build)(&services).apply(SAID.into(), &mut context);
+    let (text, trace) = traced(|| (STEP.build)(&services).apply(SAID.into(), &mut context));
     assert_eq!(text, SAID);
-    assert_eq!((context.fallback, context.asked.is_none()), (None, true));
+    assert_eq!((context.fallback, trace.spans().is_empty()), (None, true));
 }
 
 #[test]

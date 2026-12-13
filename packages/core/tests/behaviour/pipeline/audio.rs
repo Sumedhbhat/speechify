@@ -1,3 +1,4 @@
+use crate::trace::traced;
 use speechify_core::asr::{Fixed, Recognizer};
 use speechify_core::audio::{tone, Trimmed};
 use speechify_core::pipeline::audio::steps::speech;
@@ -52,13 +53,16 @@ static HALVE: AudioStepFactory = AudioStepFactory {
 fn the_speech_step_cuts_the_silence_around_speech_and_records_the_change() {
     let audio = padded();
     let mut detector = Fixed::detecting(&[]);
-    let mut record = vec![];
-    let trimmed = run_audio(&[&speech::STEP], &audio, &mut detector, Some(&mut record)).unwrap();
+    let (trimmed, trace) = traced(|| run_audio(&[&speech::STEP], &audio, &mut detector));
+    let (trimmed, record) = (trimmed.unwrap(), trace.steps());
     assert!(trimmed.samples.len() < audio.len() && trimmed.samples.len() >= 16_000);
     assert_eq!(trimmed.speech_ms, 1000);
     assert_eq!(record.len(), 1);
     let run = &record[0];
-    assert_eq!((run.stage, run.step, run.changed), ("audio", "speech", true));
+    assert_eq!(
+        (run.stage.as_str(), run.step.as_str(), run.changed),
+        ("audio", "speech", true)
+    );
     assert_eq!(run.before, "48000 samples");
     assert_eq!(run.after, format!("{} samples", trimmed.samples.len()));
 }
@@ -67,8 +71,8 @@ fn the_speech_step_cuts_the_silence_around_speech_and_records_the_change() {
 fn audio_steps_run_in_turn_on_the_last_ones_output() {
     let audio = tone(1000, 0.3);
     let mut detector = Fixed::new(&[]);
-    let mut record = vec![];
-    let trimmed = run_audio(&[&HALVE, &HALVE], &audio, &mut detector, Some(&mut record)).unwrap();
+    let (trimmed, trace) = traced(|| run_audio(&[&HALVE, &HALVE], &audio, &mut detector));
+    let (trimmed, record) = (trimmed.unwrap(), trace.steps());
     assert_eq!(trimmed.samples.len(), 4000);
     let sizes: Vec<_> = record
         .iter()
@@ -83,12 +87,12 @@ fn audio_steps_run_in_turn_on_the_last_ones_output() {
 #[test]
 fn an_audio_step_that_changes_nothing_is_recorded_without_its_sizes() {
     let audio = tone(500, 0.3);
-    let mut record = vec![];
-    let trimmed = run_audio(&[&UNCHANGED], &audio, &mut Fixed::new(&[]), Some(&mut record)).unwrap();
+    let (trimmed, trace) = traced(|| run_audio(&[&UNCHANGED], &audio, &mut Fixed::new(&[])));
+    let (trimmed, record) = (trimmed.unwrap(), trace.steps());
     assert_eq!(trimmed.samples, audio);
     assert_eq!(
         (
-            record[0].step,
+            record[0].step.as_str(),
             record[0].changed,
             record[0].before.as_str(),
             record[0].after.as_str()
@@ -100,12 +104,12 @@ fn an_audio_step_that_changes_nothing_is_recorded_without_its_sizes() {
 #[test]
 fn without_audio_steps_the_recording_passes_through_whole() {
     let audio = tone(500, 0.3);
-    let mut record = vec![];
-    let trimmed = run_audio(&[], &audio, &mut Fixed::new(&[]), Some(&mut record)).unwrap();
+    let (trimmed, trace) = traced(|| run_audio(&[], &audio, &mut Fixed::new(&[])));
+    let trimmed = trimmed.unwrap();
     assert_eq!(trimmed.samples, audio);
     assert_eq!((trimmed.speech_ms, trimmed.span), (500, 0..8000));
-    assert!(record.is_empty());
-    let trimmed = run_audio(&[&HALVE], &audio, &mut Fixed::new(&[]), None).unwrap();
+    assert!(trace.steps().is_empty());
+    let trimmed = run_audio(&[&HALVE], &audio, &mut Fixed::new(&[])).unwrap();
     assert_eq!(trimmed.samples.len(), 4000);
 }
 
@@ -123,26 +127,24 @@ fn a_failing_detector_stops_the_audio_steps() {
             Some(Err("detector failed".into()))
         }
     }
-    let mut record = vec![];
-    let failed = run_audio(&[&speech::STEP, &HALVE], &padded(), &mut Broken, Some(&mut record));
+    let (failed, trace) = traced(|| run_audio(&[&speech::STEP, &HALVE], &padded(), &mut Broken));
     assert_eq!(failed.unwrap_err(), "detector failed");
-    assert!(record.is_empty());
+    let steps: Vec<_> = trace.steps().into_iter().map(|run| (run.step, run.changed)).collect();
+    assert_eq!(steps, [("speech".to_string(), false)]);
     assert_eq!(Broken.transcribe(&[], &Default::default()).unwrap(), "");
     assert_eq!(Broken.name(), "broken");
 }
 
 #[test]
-fn dictations_and_the_teacher_both_isolate_speech_and_only_dictations_keep_records() {
+fn dictations_and_the_teacher_both_isolate_speech_the_same_way() {
     assert_eq!(dictation_audio_steps().len(), 1);
     assert_eq!(dictation_audio_steps()[0].name, "speech");
     assert_eq!(teacher_audio_steps().len(), 1);
     assert_eq!(teacher_audio_steps()[0].name, "speech");
     let audio = padded();
-    let mut record = vec![];
-    let live = isolate_speech(&mut Fixed::detecting(&[]), &audio, &mut record).unwrap();
+    let live = isolate_speech(&mut Fixed::detecting(&[]), &audio).unwrap();
     let nightly = teacher::isolate_speech(&mut Fixed::detecting(&[]), &audio).unwrap();
     assert_eq!(live, nightly);
-    assert_eq!(record.len(), 1);
 }
 
 #[test]

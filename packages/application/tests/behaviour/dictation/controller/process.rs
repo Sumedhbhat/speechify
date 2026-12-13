@@ -74,7 +74,7 @@ fn a_failure_chimes_explains_and_offers_undo() {
     assert_eq!(attempt.ending, Ending::Failed);
     assert_eq!(attempt.error, "The speech model is still downloading");
     let stages: Vec<Stage> = attempt.trace.iter().map(|span| span.stage).collect();
-    assert_eq!(stages, [Stage::Stop]);
+    assert_eq!(stages, [Stage::Stop, Stage::Load]);
 }
 
 #[test]

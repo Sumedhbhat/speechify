@@ -1,5 +1,6 @@
 use super::steps::services;
 use super::{A, DISCARD};
+use crate::trace::traced;
 use speechify_core::context::{Category, Target};
 use speechify_core::pipeline::text::{clean_part, dictation_steps, Composed, Part, TextStepFactory, Where};
 use speechify_core::settings::Settings;
@@ -10,13 +11,12 @@ const NOW: Clock = Clock {
     offset_min: 330,
 };
 
-fn at(target: &Target, category: Category, record_steps: bool) -> Where<'_> {
+fn at(target: &Target, category: Category) -> Where<'_> {
     Where {
         part: Part::Dictation,
         before: "",
         target,
         category,
-        record_steps,
     }
 }
 
@@ -25,7 +25,7 @@ fn clean(raw: &str, settings: Settings, factories: &[&'static TextStepFactory]) 
     let target = Target::default();
     clean_part(
         raw,
-        &at(&target, Category::Other, false),
+        &at(&target, Category::Other),
         factories,
         &services(settings, &store),
     )
@@ -39,7 +39,7 @@ fn a_part_is_heard_trimmed_and_composed_with_its_fixes() {
     let target = Target::default();
     let cleaned = clean_part(
         "  um tell sumit the color is fine  ",
-        &at(&target, Category::Other, false),
+        &at(&target, Category::Other),
         dictation_steps(),
         &services(Settings::default(), &store),
     );
@@ -49,31 +49,33 @@ fn a_part_is_heard_trimmed_and_composed_with_its_fixes() {
     assert!(!composed.rewritten && !composed.press_enter && composed.fallback.is_none());
     assert_eq!(cleaned.spoken, "um tell sumit the color is fine");
     assert_eq!(cleaned.fired, [0]);
-    assert!(cleaned.steps.is_empty() && cleaned.asked.is_none() && cleaned.answered.is_none());
+    assert!(cleaned.answered.is_none());
 }
 
 #[test]
 fn a_part_records_every_step_that_ran_when_asked() {
     let store = Store::memory();
     let target = Target::default();
-    let cleaned = clean_part(
-        "um hello there friend",
-        &at(&target, Category::Other, true),
-        dictation_steps(),
-        &services(Settings::default(), &store),
-    );
-    let ran: Vec<&str> = cleaned.steps.iter().map(|run| run.step).collect();
+    let (_, trace) = traced(|| {
+        clean_part(
+            "um hello there friend",
+            &at(&target, Category::Other),
+            dictation_steps(),
+            &services(Settings::default(), &store),
+        )
+    });
+    let steps = trace.steps();
+    let ran: Vec<&str> = steps.iter().map(|run| run.step.as_str()).collect();
     let part: Vec<&str> = dictation_steps()
         .iter()
         .filter(|step| step.name != "joined_style")
         .map(|step| step.name)
         .collect();
     assert_eq!(ran, part);
-    let changed: Vec<&str> = cleaned
-        .steps
+    let changed: Vec<&str> = steps
         .iter()
         .filter(|run| run.changed)
-        .map(|run| run.step)
+        .map(|run| run.step.as_str())
         .collect();
     assert_eq!(changed, ["fillers", "style"]);
 }
@@ -97,7 +99,7 @@ fn a_literal_destination_keeps_the_words_as_heard() {
     let target = Target::default();
     let cleaned = clean_part(
         "git status um",
-        &at(&target, Category::Terminal, false),
+        &at(&target, Category::Terminal),
         dictation_steps(),
         &services(Settings::default(), &store),
     );
