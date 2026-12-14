@@ -1,7 +1,6 @@
 mod audio;
 mod live;
 mod recognize;
-mod teacher;
 mod text;
 
 use speechify_core::asr::Fixed;
@@ -456,13 +455,11 @@ fn a_dictation_is_kept_in_history_with_a_record_of_every_step() {
         .iter()
         .map(|step| (step.stage.as_str(), step.step.as_str()))
         .collect();
-    let text_steps: Vec<&str> = speechify_core::pipeline::text::dictation_steps()
-        .iter()
-        .filter(|step| step.name != "joined_style")
-        .map(|step| step.name)
-        .collect();
     assert_eq!(ran[0], ("audio", "speech"));
-    assert_eq!(ran[1..].iter().map(|(_, step)| *step).collect::<Vec<_>>(), text_steps);
+    assert_eq!(
+        ran[1..].iter().map(|(_, step)| *step).collect::<Vec<_>>(),
+        text::PART_STEPS
+    );
     assert!(record.steps[0].changed && record.steps[0].before == "64000 samples");
     let changed: Vec<&str> = record.steps[1..]
         .iter()

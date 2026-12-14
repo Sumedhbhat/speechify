@@ -1,8 +1,8 @@
-use super::text::steps::press_enter::PRESS_ENTER;
-use super::text::{clean_part, dictation_steps, Cleaned, Composed, Part, TextStepFactory, Where};
+use super::text::{Cleaned, Composed, Part, TextContext, ENTER_COMMAND};
 use crate::context::{Category, Target};
 use crate::llm::Rewriter;
-use crate::services::{LanguageModel, RewriteCircuit, Services, Vocabulary};
+use crate::pipeline::DICTATION_CLEANER;
+use crate::services::{RewriteCircuit, Services, Vocabulary};
 use crate::settings::{Cleanup, Settings};
 use crate::store::Store;
 use std::sync::Arc;
@@ -57,13 +57,13 @@ pub fn compose_guarded(
         store,
         rewriter,
     };
-    compose_dictation(raw, &to, circuit, dictation_steps())
+    compose_dictation(raw, &to, circuit)
 }
 
-pub(crate) fn spoken_words(raw: &str, to: &Destination, last: bool) -> usize {
+pub(crate) fn spoken_words(raw: &str, to: &Destination) -> usize {
     let heard = raw.trim();
-    if last && to.settings.press_enter {
-        PRESS_ENTER.replace(heard, "").split_whitespace().count()
+    if to.settings.press_enter {
+        ENTER_COMMAND.replace(heard, "").split_whitespace().count()
     } else {
         heard.split_whitespace().count()
     }
@@ -75,7 +75,8 @@ pub(crate) fn services<'a>(to: &Destination<'a>, cooling: bool, words: usize, sa
     Services {
         settings: Arc::new(to.settings.clone()),
         vocabulary: Arc::new(Vocabulary::read(to.store, to.category, for_model)),
-        language_model: to.rewriter.map(|rewriter| LanguageModel::new(rewriter, cooling)),
+        rewriter: to.rewriter,
+        cooling,
     }
 }
 
@@ -83,29 +84,12 @@ pub(crate) fn compose_dictation(
     raw: &str,
     to: &Destination,
     (circuit, now_ms): (&mut RewriteCircuit, u64),
-    factories: &[&'static TextStepFactory],
 ) -> Option<Composed> {
-    let words = spoken_words(raw, to, true);
+    let words = spoken_words(raw, to);
     let services = services(to, circuit.cooling(now_ms), words, 0);
-    let at = Where {
-        part: Part::Dictation,
-        before: "",
-        target: to.target,
-        category: to.category,
-    };
-    compose_with(raw, &at, to, &services, (circuit, now_ms), factories)
-}
-
-pub(crate) fn compose_with(
-    raw: &str,
-    at: &Where,
-    to: &Destination,
-    services: &Services,
-    circuit: (&mut RewriteCircuit, u64),
-    factories: &[&'static TextStepFactory],
-) -> Option<Composed> {
-    let cleaned = clean_part(raw, at, factories, services);
-    conclude(cleaned, &services.vocabulary, to, circuit, at.part == Part::Dictation)
+    let context = TextContext::new(Part::Dictation, "", to.target, to.category);
+    let cleaned = DICTATION_CLEANER.clean(raw, context, &services);
+    conclude(cleaned, &services.vocabulary, to, (circuit, now_ms), true)
 }
 
 pub(crate) fn conclude(

@@ -1,5 +1,5 @@
 use super::run;
-use speechify_core::pipeline::text::steps::numbers::STEP;
+use speechify_core::pipeline::text::CleanStep;
 use speechify_core::settings::{NumberSystem, Settings};
 
 fn counting(numbers: NumberSystem) -> Settings {
@@ -11,11 +11,15 @@ fn counting(numbers: NumberSystem) -> Settings {
 
 #[test]
 fn spoken_numbers_become_digits_in_the_chosen_system() {
-    let (text, context) = run(&STEP, counting(NumberSystem::Indian), "two lakh fifty thousand people");
+    let (text, context) = run(
+        CleanStep::Numbers,
+        counting(NumberSystem::Indian),
+        "two lakh fifty thousand people",
+    );
     assert_eq!(text, "2,50,000 people");
     assert_eq!((context.edits.numbers, context.edits.total()), (1, 1));
     let (text, _) = run(
-        &STEP,
+        CleanStep::Numbers,
         counting(NumberSystem::International),
         "two hundred fifty thousand people",
     );
@@ -25,7 +29,7 @@ fn spoken_numbers_become_digits_in_the_chosen_system() {
 #[test]
 fn small_ordinary_numbers_stay_words() {
     let said = "one of the two options";
-    let (text, context) = run(&STEP, Settings::default(), said);
+    let (text, context) = run(CleanStep::Numbers, Settings::default(), said);
     assert_eq!(text, said);
     assert_eq!(context.edits.total(), 0);
 }
