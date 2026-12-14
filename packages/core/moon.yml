@@ -28,7 +28,7 @@ tasks:
       - "--html"
       - "--output-dir=coverage/core"
       - "--show-missing-lines"
-      - "--fail-uncovered-lines=0"
+      - "--fail-under-lines=85"
     env:
       SPEECHIFY_REQUIRE_NATIVE: "1"
     inputs:

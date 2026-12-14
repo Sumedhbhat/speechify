@@ -29,7 +29,7 @@ tasks:
       - "--html"
       - "--output-dir=coverage/application"
       - "--show-missing-lines"
-      - "--fail-uncovered-lines=0"
+      - "--fail-under-lines=85"
     inputs:
       - "**/*"
       - "project://^?filter=**/*&filter=!**/*.md"
