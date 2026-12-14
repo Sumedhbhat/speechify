@@ -577,3 +577,23 @@ fn overlong_corrections_do_not_create_unacceptable_suggestions() {
         assert_eq!(store.dictation(id).unwrap().edited.as_deref(), Some(edited.as_str()));
     }
 }
+
+#[test]
+fn nightly_review_uses_the_same_speech_and_cleanup_steps_as_dictation() {
+    let store = Store::memory();
+    let settings = Settings::default();
+    store.add_word("sumit", "Sumedh", "manual", NOW).unwrap();
+    let raw = "um tell sumit the color is fine";
+    let id = recorded(&store, raw, "Tell Sumedh the colour is fine.", "a.wav");
+    let mut teacher = Fixed::detecting(&[raw]);
+    let (_, trace) =
+        crate::trace::traced(|| review(&store, &settings, &mut teacher, None, &loader, NOW, &|| true).unwrap());
+    let steps = trace.steps();
+    assert_eq!(steps[0].step, "speech");
+    assert_eq!(steps.last().unwrap().step, "style");
+    assert_eq!(
+        store.dictation(id).unwrap().teacher_text.as_deref(),
+        Some("Tell Sumedh the colour is fine.")
+    );
+    assert_eq!(store.dictionary().unwrap()[0].hits, 1);
+}

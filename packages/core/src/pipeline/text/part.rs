@@ -6,7 +6,6 @@ use crate::services::Services;
 #[derive(Debug)]
 pub struct Cleaned {
     pub composed: Option<Composed>,
-    pub spoken: String,
     pub answered: Option<bool>,
     pub fired: Vec<usize>,
 }
@@ -63,7 +62,6 @@ fn finish(mut text: String, mut context: TextContext, services: &Services) -> Cl
     };
     Cleaned {
         composed: kept.then_some(composed),
-        spoken: context.spoken,
         answered: context.answered,
         fired: context.fired,
     }

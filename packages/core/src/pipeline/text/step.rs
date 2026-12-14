@@ -5,26 +5,15 @@ use crate::trace;
 
 type Transform = fn(String, &mut TextContext, &Services) -> String;
 
-pub struct Step {
-    pub name: &'static str,
-    formatting: bool,
-    transform: Transform,
+pub enum Step {
+    Always(&'static str, Transform),
+    Formatting(&'static str, Transform),
 }
 
 impl Step {
-    pub(super) const fn new(name: &'static str, transform: Transform) -> Self {
-        Self {
-            name,
-            transform,
-            formatting: false,
-        }
-    }
-
-    pub(super) const fn formatting(name: &'static str, transform: Transform) -> Self {
-        Self {
-            name,
-            transform,
-            formatting: true,
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Always(name, _) | Self::Formatting(name, _) => name,
         }
     }
 
@@ -38,15 +27,16 @@ impl Step {
     #[tracing::instrument(
         name = "step",
         skip_all,
-        fields(stage = %"text", step = %self.name, changed, before, after)
+        fields(stage = %"text", step = %self.name(), changed, before, after)
     )]
     fn run(&self, text: String, context: &mut TextContext, services: &Services) -> String {
         let raw = !context.rewritten && services.settings.rewrite.level == Cleanup::None;
-        if self.formatting && (context.literal() || raw) {
-            return text;
-        }
+        let transform = match self {
+            Self::Formatting(..) if context.literal() || raw => return text,
+            Self::Formatting(_, transform) | Self::Always(_, transform) => transform,
+        };
         let before = trace::recording().then(|| text.clone());
-        let after = (self.transform)(text, context, services);
+        let after = transform(text, context, services);
         if let Some(before) = before {
             trace::changed(before != after, &before, &after);
         }

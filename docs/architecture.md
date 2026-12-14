@@ -130,13 +130,11 @@ The commands the interface calls are use cases too. `Library` in `packages/appli
 
 | Module | Role |
 | --- | --- |
-| `pipeline` | One dictation from audio to text. `run_live` is the entry point; `compose` turns words into typed text through the text stage |
-| `pipeline/text` | The text stage: the `TextStep` trait, `TextContext`, the chain that folds the steps in priority order, and `steps/`, one file per step, each registering itself |
-| `pipeline/live` | `Draft`: cleans up long dictations in blocks while they are spoken, and joins the blocks at the end |
-| `pipeline/teacher` | The nightly review's own pipeline: the same step blocks, registered in lists of its own so the two can grow apart. `text_steps.rs` registers its text steps and `audio_steps.rs` its audio steps; `isolate_speech` runs those audio steps on a recording and `compose` the text steps on its words |
-| `pipeline/record` | `StepRun`: a step record, saved with the dictation as `steps` (see below) |
-| `services` | What steps are built from: `Settings`, the `Vocabulary` snapshot (dictionary, snippets, terms, examples), the `LanguageModel`, and the `RewriteCircuit` |
-| `pipeline/audio` | The audio stage: the `AudioStep` trait and `steps/`, one file per step, each registering itself. Its one step, `speech`, raises quiet audio, runs the voice detector and cuts to where someone spoke |
+| `pipeline` | `Pipeline::listen` and `Pipeline::finish` use the current settings, store, recogniser and optional rewriter. `run` handles a complete recording and `compose` handles text alone. |
+| `pipeline/audio.rs` | `isolate_speech` raises quiet audio, runs the voice detector, trims silence and records the speech step. |
+| `pipeline/text` | `steps.rs` lists the rules before and after the language model. `part.rs` runs them for a full dictation or one block. |
+| `pipeline/live` | `Draft` holds recognition and cleanup progress across ticks and joins completed blocks at the end. |
+| `services` | Cleanup settings, the vocabulary snapshot, the optional rewriter and its failure cooldown. |
 | `pipeline/recognize` | The recognition stage, one recogniser and no steps: `Live` recognises a recording piece by piece, at pauses, while it is still being made, running each piece through the audio stage first (`pieces.rs`), or feeds a streaming model the untrimmed audio as it comes (`stream.rs`) |
 | `format/*` | The deterministic formatter, one file per pass |
 | `llm/` | `rewriter.rs` (the `Rewriter` trait), `chat.rs` (the Ollama/OpenAI-compatible client), `prompts.rs`, `vetting.rs` (checking answers), `fakes.rs` |
@@ -185,41 +183,45 @@ The app starts a second instance only to talk to the first one: `speechify --tog
 1. The keyboard thread sees the push-to-talk chord held. The OS layer reports modifiers with their side, so a shortcut can be Right Shift alone while plain Shift matches either side. `Tracker` emits `Down(PushToTalk)`. Extra keys are accepted only when they extend the shortcut into another one (Ctrl+Meta into Ctrl+Meta+Space). Ctrl+Meta+Left is somebody else's shortcut. A shortcut made only of modifiers is also how people type capitals, so it goes down only after 150 ms held alone (`SETTLE_MS`), or as Down and Up together when let go cleanly sooner, so double-tap still works. A foreign key within those 150 ms means typing: nothing starts, and the press is spent until its keys are let go. Once settled it is dictation, and later keys are ignored as for any shortcut. The chime, mute and Listening bar come as soon as it settles; a tap let go sooner stays quiet unless its second press locks hands-free. Keys held when the tracker is built or when Settings stops pausing shortcuts (while it records one) are spent too.
 2. The worker feeds the event to `Controller::handle`, which passes it to `Session::handle` and gets back effects: `Start` and `Mode`. It runs each through its handler.
 3. `Controller::start` asks the `Platform` for the focused window (`Target`: app, process, title) before anything else can take focus, opens the microphone, optionally mutes output, plays the start chime and calls `Engines::warm`, which nudges Ollama so its model is loaded by the time you stop.
-4. The bar shows "listening". Capture sends a loudness value about 20 times a second for the waveform. On every `Tick` while recording, `Controller::listen` asks for the audio recorded since the last call (`Microphone::recorded`) and hands it to `pipeline::recognize::Live`. Dictation's default model, Parakeet Unified, streams: every 480 ms of new audio goes to it untrimmed, as it comes, and each sentence it settles on becomes a piece (see "Streaming models" below). Only a recogniser that does not stream is cut at pauses: when the voice detector finds a pause of 400 ms or more after at least 3 s of new audio, everything up to the middle of the pause is trimmed and recognised there and then (see "Recognising while recording" below).
+4. The bar shows "listening". Capture sends a loudness value about 20 times a second for the waveform. On every `Tick` while recording, `Controller::listen` asks for the audio recorded since the last call (`Microphone::recorded`) and passes it to `Pipeline::listen`. This advances `recognize::Live` and starts or collects block cleanup when appropriate. Dictation's default model, Parakeet Unified, streams: every 480 ms of new audio goes to it untrimmed, as it comes, and each sentence it settles on becomes a piece (see "Streaming models" below). Only a recogniser that does not stream is cut at pauses: when the voice detector finds a pause of 400 ms or more after at least 3 s of new audio, everything up to the middle of the pause is trimmed and recognised there and then (see "Recognising while recording" below).
 5. Key-up of the chord after at least 500 ms gives `Stop`. Under 500 ms it is a tap: the session waits 500 ms for a second press, which locks hands-free, and discards the recording otherwise.
 6. `Controller::process` shows "processing". For Command Mode it first reads the selection by copying it.
-7. `pipeline::run_live` finishes recognition. On the streaming path it feeds the audio since the last feed, untrimmed, and finalises the stream. On the pause-based path it recognises what is left since the last pause (for a short dictation, all of it): it trims silence, builds the glossary from the dictionary, and calls the recogniser; trimming also applies when a broken stream is recognised again as a whole recording. Pieces that come out empty or as phantom phrases are dropped. It sorts the target into a `Category`.
-8. `pipeline::compose` makes the text through the text stage (see below). Command Mode instead sends the selection and the instruction to the rewriter.
+7. `Pipeline::finish` finishes recognition. On the streaming path it feeds the audio since the last feed, untrimmed, and finalises the stream. On the pause-based path it recognises what is left since the last pause (for a short dictation, all of it): it trims silence, builds the glossary from the dictionary, and calls the recogniser; trimming also applies when a broken stream is recognised again as a whole recording. Pieces that come out empty or as phantom phrases are dropped. It sorts the target into a `Category`.
+8. The pipeline cleans the transcript in one pass or finishes the remaining blocks (see below). Command Mode instead sends the selection and the instruction to the rewriter.
 9. `Controller::deliver` checks `FocusedApp::focus`. If the focus is clearly not a text field, the bar shows a copy card. Otherwise it calls `Paster::paste` with the paste keys for the category and OS. A failed paste also shows the card.
 10. `paste` puts the text on the clipboard (excluded from clipboard history where the OS supports it), waits for modifier keys to be released, sends the paste keys, and restores your previous text clipboard after a delay if nothing else was copied in the meantime.
 11. If "press enter" was said, Enter is sent.
 12. `Controller::remember` first prunes history (and its recordings) by the retention setting. Unless history is off, it then saves the recording as a WAV if recordings are kept, and writes the dictation row. The bar shows a check and the word count.
 
-`compose` runs the text stage. Every step is a `TextStep`: text in, text out, with the dictation's `TextContext` beside it (the destination's category, its part: `Part::Dictation` for a dictation cleaned in one go or `Part::Block` for one block, the words as spoken, and the counters below). Steps register themselves with `inventory::submit!`, and `TextChain` builds them from the `Services` and folds the text through them in priority order:
+The three stages exchange ordinary values. Speech isolation produces `Trimmed` audio for a pause-based recogniser. A streaming recogniser takes the incoming audio directly. Both paths produce a `Transcript`, and cleanup produces `Composed` text. Nightly review uses the same `isolate_speech` and `compose` functions with its own models and settings.
+
+`pipeline/text/steps.rs` defines the order. Each step receives the previous step’s text, the shared settings and vocabulary, and a mutable `TextContext` with the spoken words, destination, block position and edit counts.
 
 ```
-priority  step            what it does                                   skipped when
-  10      press_enter     strips a final "press enter", remembers it      not the last block; setting off
-  20      restart         repairs restarts; updates the spoken words      raw mode; code or terminal
-  30      collapse        collapses runs of spaces within each line       raw mode; code or terminal
-  40      fillers         removes um, uh, you know                        raw mode; code or terminal
-  50      backtrack       applies spoken corrections ("no, I mean")       raw mode; code or terminal
-  60      spoken          spoken punctuation and line breaks              raw mode; code or terminal
-  70      numbers         number words to digits                          raw mode; code or terminal
-  80      lists           numbered and bulleted lists                     raw mode; code or terminal
-  90      language_model  asks the model to clean up the spoken words;   model off, unreachable, cooling,
-                          on success its answer replaces the text         or fewer than min_words
- 100      regroup         regroups digits (lakh or million style)         raw mode; code or terminal
- 110      spelling        British or American spelling                    raw mode; code or terminal
- 120      replacements    dictionary corrections and snippets             never
- 130      tidy            spacing, capitals, punctuation                  raw mode; code or terminal
- 140      style           the destination's style (formal for a block)    raw mode; code or terminal
- 200      joined_style    the style once more over joined blocks (Whole)  code or terminal
+step            what it does                                   skipped when
+press_enter     strips a final "press enter", remembers it      not the last block; setting off
+restart         repairs restarts; updates the spoken words      raw mode; code or terminal
+collapse        collapses runs of spaces within each line       raw mode; code or terminal
+fillers         removes um, uh, you know                        raw mode; code or terminal
+backtrack       applies spoken corrections ("no, I mean")       raw mode; code or terminal
+spoken          spoken punctuation and line breaks              raw mode; code or terminal
+numbers         number words to digits                          raw mode; code or terminal
+lists           numbered and bulleted lists                     raw mode; code or terminal
+language_model  asks the model to clean up the spoken words;   model off, unreachable, cooling,
+                on success its answer replaces the text         or fewer than min_words
+regroup         regroups digits (lakh or million style)         raw mode; code or terminal
+spelling        British or American spelling                    raw mode; code or terminal
+replacements    dictionary corrections and snippets             never
+tidy            spacing, capitals, punctuation                  raw mode; code or terminal
+style           the destination's style (formal for a block)    raw mode; code or terminal
+joined_style    the style once more over joined blocks          code or terminal
 ```
 
 The model gets the spoken words (after `press_enter` and `restart`), not the rule-based text, so when it succeeds the rule steps' output is replaced and only the steps after it run on its answer. When it is off, fails or answers off the rails, the rule-based text goes on and the reason is kept as the fallback. Raw mode skips a step only when the model did not rewrite the text, which matters for a live block whose cleanup was switched to None while the model ran. The brief carries the style, category, locale, the focused app and title, the vocabulary and up to three worked examples.
 
-A step with `Scope::Part` runs on each block and on a dictation cleaned in one go; a step with `Scope::Whole` runs once on the joined blocks. The chain stops when the spoken words are empty or the model's vetted answer was empty. Each step adds to `TextContext::edits` (the "fixes made" figure) and the replacements it fired (counted as dictionary and snippet use). The chain records each step's start, duration and text before and after, and whether the step changed the text (`changed`); a step that changed nothing keeps its timing but stores empty text. The audio chain records its steps the same way, with stage `audio` and the sample counts before and after in place of text, and `changed` comparing the samples themselves (normalising changes them without changing their count): `Live` collects them each time it runs a piece through the audio stage, and `Draft::steps` merges them with the text stage's. The dictation saves them as `steps`, beside the stage timings in `trace`. Lists of dictations (history, insights, the review) do not load them; `Store::steps` loads one dictation's.
+`BEFORE_MODEL` and `AFTER_MODEL` run on each block or on the entire dictation when cleaned in one pass. `joined_style` runs once after joining blocks. Cleanup stops if the spoken words are empty or the model returns a vetted empty answer. The edit counts and fired replacements track fixes, dictionary hits and snippet use.
+
+The trace records each step’s name, start time, duration and whether it changed the text. Only changed steps keep before and after values. The audio step compares the samples themselves and saves their counts, so normalisation can register a change even when the length stays the same. The dictation saves the steps alongside its stage timings. History lists omit the steps. `Store::steps` loads them for a single dictation.
 
 ### Capturing dictation metadata
 
@@ -327,8 +329,8 @@ The bar is its own window (`packages/ui/bar.html`), transparent, always on top, 
 ## Adding a formatter rule
 
 1. The rule's logic goes in `packages/core/src/format/`, in the pass that owns the behaviour or a new file declared in `format/mod.rs`. A pass takes text and `&mut Edits` and returns text. Increment the matching counter in `Edits` for each change, and add a field there if it is a new kind of change. `Edits::total` is the "fixes made" figure.
-2. A step runs it: copy a file in `packages/core/src/pipeline/text/steps/` (for example `fillers.rs`), declare it in `steps/mod.rs`, and fill in its `STEP`: a name, a priority and a scope. The file ends with `inventory::submit! { DictationStep(STEP) }`. The priority places it in the chain (see the table above): before 90 means it only shapes the rule-based text, after 90 means it also applies to the language model's answer. The step decides for itself when to do nothing, by reading its settings and the `TextContext`.
-3. If the nightly review should use it too, add `TeacherStep(<step>::STEP)` to `packages/core/src/pipeline/teacher/text_steps.rs`. The teacher runs part-scope steps only, since it never cleans up in blocks.
+2. Add a named step in `packages/core/src/pipeline/text/steps.rs`. Use `Step::Formatting` for rules that skip literal destinations and raw input. Use `Step::Always` for rules with their own conditions, such as dictionary replacements.
+3. Place it in `BEFORE_MODEL` if it shapes the rule-based fallback or `AFTER_MODEL` if it should also process a successful rewrite. Both lists apply to nightly review.
 4. Write the tests first, as input and output pairs, in the pass's file under `packages/core/tests/behaviour/format/` (a new pass gets a new test file there and a `mod` line in `packages/core/tests/behaviour/format/mod.rs`). Include cases the rule must leave alone. The corrections and list passes show how: a table of ordinary sentences that must come out unchanged.
 5. If the language model could do the same job, add a sentence to `cleanup_prompt` in `llm/prompts.rs`.
 6. Run `cargo test -p speechify-core` and `npx moon run core:coverage` with the test fixtures loaded (see [Testing](../README.md#testing)). The change also runs the performance gate on the pull request, so check the scenarios in its comment.

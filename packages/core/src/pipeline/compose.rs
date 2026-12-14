@@ -60,9 +60,9 @@ pub fn compose_guarded(
     compose_dictation(raw, &to, circuit)
 }
 
-pub(crate) fn spoken_words(raw: &str, to: &Destination, last: bool) -> usize {
+pub(crate) fn spoken_words(raw: &str, to: &Destination) -> usize {
     let heard = raw.trim();
-    if last && to.settings.press_enter {
+    if to.settings.press_enter {
         ENTER_COMMAND.replace(heard, "").split_whitespace().count()
     } else {
         heard.split_whitespace().count()
@@ -85,7 +85,7 @@ pub(crate) fn compose_dictation(
     to: &Destination,
     (circuit, now_ms): (&mut RewriteCircuit, u64),
 ) -> Option<Composed> {
-    let words = spoken_words(raw, to, true);
+    let words = spoken_words(raw, to);
     let services = services(to, circuit.cooling(now_ms), words, 0);
     let context = TextContext::new(Part::Dictation, "", to.target, to.category);
     let cleaned = clean_part(raw, context, &services);

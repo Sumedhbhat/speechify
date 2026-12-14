@@ -78,7 +78,7 @@ fn formatting() -> Vec<(&'static Step, &'static str)> {
 fn every_formatting_step_changes_ordinary_dictation() {
     for (step, said) in formatting() {
         let (text, _) = run(step, Settings::default(), said);
-        assert_ne!(text, said, "{}", step.name);
+        assert_ne!(text, said, "{}", step.name());
     }
 }
 
@@ -87,9 +87,9 @@ fn formatting_steps_type_literal_destinations_as_heard() {
     for (step, said) in formatting() {
         for category in [Category::Code, Category::Terminal] {
             let (text, context) = run_in(step, Settings::default(), Part::Dictation, category, said);
-            assert_eq!(text, said, "{} in {category:?}", step.name);
-            assert_eq!(context.edits.total(), 0, "{}", step.name);
-            assert_eq!(context.spoken, said, "{}", step.name);
+            assert_eq!(text, said, "{} in {category:?}", step.name());
+            assert_eq!(context.edits.total(), 0, "{}", step.name());
+            assert_eq!(context.spoken, said, "{}", step.name());
         }
     }
 }
@@ -98,12 +98,12 @@ fn formatting_steps_type_literal_destinations_as_heard() {
 fn formatting_steps_step_aside_in_raw_mode_unless_the_model_already_rewrote() {
     for (step, said) in formatting() {
         let (text, context) = run(step, raw_mode(), said);
-        assert_eq!(text, said, "{}", step.name);
-        assert_eq!(context.edits.total(), 0, "{}", step.name);
+        assert_eq!(text, said, "{}", step.name());
+        assert_eq!(context.edits.total(), 0, "{}", step.name());
         let mut rewritten = heard(Part::Dictation, Category::Other, said);
         rewritten.rewritten = true;
         let text = apply(step, &services(raw_mode(), &Store::memory()), &mut rewritten);
-        assert_ne!(text, said, "{}", step.name);
+        assert_ne!(text, said, "{}", step.name());
     }
 }
 
@@ -112,6 +112,6 @@ fn formatting_steps_run_on_blocks_as_well_as_whole_dictations() {
     for (step, said) in formatting() {
         let block = Part::Block { said: 40, last: false };
         let (text, _) = run_in(step, Settings::default(), block, Category::Other, said);
-        assert_ne!(text, said, "{}", step.name);
+        assert_ne!(text, said, "{}", step.name());
     }
 }

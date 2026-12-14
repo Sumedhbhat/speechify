@@ -125,21 +125,21 @@ impl<'a> Pipeline<'a> {
     }
 
     #[tracing::instrument(
-    name = "speech",
-    skip_all,
-    fields(
-        dictation.created_at = request.clock.now,
-        dictation.offset_min = request.clock.offset_min,
-        dictation.app = request.target.app.as_str(),
-        dictation.process = request.target.process.as_str(),
-        dictation.title = request.target.title.as_str(),
-        dictation.command = request.command,
-        dictation.duration_ms = request.audio.len() as u64 * 1000 / audio::RATE as u64,
-        dictation.speech_model = self.recognizer.name(),
-        dictation.category = category.name().as_str(),
-        dictation.speech_ms,
-    )
-)]
+        name = "speech",
+        skip_all,
+        fields(
+            dictation.created_at = request.clock.now,
+            dictation.offset_min = request.clock.offset_min,
+            dictation.app = request.target.app.as_str(),
+            dictation.process = request.target.process.as_str(),
+            dictation.title = request.target.title.as_str(),
+            dictation.command = request.command,
+            dictation.duration_ms = request.audio.len() as u64 * 1000 / audio::RATE as u64,
+            dictation.speech_model = self.recognizer.name(),
+            dictation.category = category.name().as_str(),
+            dictation.speech_ms,
+        )
+    )]
     fn hear(
         &mut self,
         request: &Request,

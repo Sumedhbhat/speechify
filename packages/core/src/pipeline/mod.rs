@@ -1,11 +1,13 @@
-pub mod audio;
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
+pub(crate) mod audio;
 mod command;
 mod compose;
 mod live;
 pub mod recognize;
 mod request;
 mod run;
-pub mod text;
+#[cfg_attr(feature = "fakes", visibility::make(pub))]
+pub(crate) mod text;
 
 pub use compose::{compose, compose_guarded, Destination};
 pub use live::{Draft, BLOCK_WORDS};

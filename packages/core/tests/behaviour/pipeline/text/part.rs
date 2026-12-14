@@ -32,7 +32,6 @@ fn a_part_is_heard_trimmed_and_composed_with_its_fixes() {
     assert_eq!(composed.text, "Tell Sumedh the colour is fine.");
     assert_eq!(composed.fixes, 3);
     assert!(!composed.rewritten && !composed.press_enter && composed.fallback.is_none());
-    assert_eq!(cleaned.spoken, "um tell sumit the color is fine");
     assert_eq!(cleaned.fired, [0]);
     assert!(cleaned.answered.is_none());
 }
