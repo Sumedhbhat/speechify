@@ -1,5 +1,6 @@
-use super::{Composed, Part, Scope, TextChain, TextContext, TextStepFactory};
-use crate::context::{Category, Target};
+use super::steps::{AFTER_MODEL, BEFORE_MODEL, LANGUAGE_MODEL};
+use super::{Composed, TextContext};
+use crate::context::Category;
 use crate::services::Services;
 
 #[derive(Debug)]
@@ -10,74 +11,48 @@ pub struct Cleaned {
     pub fired: Vec<usize>,
 }
 
-pub struct Where<'t> {
-    pub part: Part,
-    pub before: &'t str,
-    pub target: &'t Target,
-    pub category: Category,
-}
-
 #[derive(Debug)]
 pub(crate) enum Ran {
     Finished(Cleaned),
-    Rewritten(Rewritten),
+    Rewritten { text: String, context: TextContext },
 }
 
-#[derive(Debug)]
-pub(crate) struct Rewritten {
-    text: String,
-    context: TextContext,
-    next: usize,
+pub fn clean_part(raw: &str, context: TextContext, services: &Services) -> Cleaned {
+    let category = context.category;
+    clean_until_rewritten(raw, context, services).finish(category, services)
 }
 
-impl Rewritten {
-    pub(crate) fn finish(
-        self,
-        category: Category,
-        factories: &[&'static TextStepFactory],
-        services: &Services,
-    ) -> Cleaned {
-        let Rewritten {
-            text,
-            mut context,
-            next,
-        } = self;
-        context.category = category;
-        let chain = TextChain::build(factories, services);
-        let text = chain.run_from(next, Scope::Part, text, &mut context);
-        cleaned(text, context)
+pub(crate) fn clean_until_rewritten(raw: &str, mut context: TextContext, services: &Services) -> Ran {
+    let mut text = raw.trim().to_string();
+    context.hear(&text);
+    for step in BEFORE_MODEL {
+        text = step.apply(text, &mut context, services);
+    }
+    text = LANGUAGE_MODEL.apply(text, &mut context, services);
+    if context.rewritten {
+        Ran::Rewritten { text, context }
+    } else {
+        Ran::Finished(finish(text, context, services))
     }
 }
 
-pub fn clean_part(raw: &str, at: &Where, factories: &[&'static TextStepFactory], services: &Services) -> Cleaned {
-    let chain = TextChain::build(factories, services);
-    let (heard, mut context) = hear(raw, at);
-    let text = chain.run(Scope::Part, heard, &mut context);
-    cleaned(text, context)
-}
-
-pub(crate) fn clean_until_rewritten(
-    raw: &str,
-    at: &Where,
-    factories: &[&'static TextStepFactory],
-    services: &Services,
-) -> Ran {
-    let chain = TextChain::build(factories, services);
-    let (heard, mut context) = hear(raw, at);
-    match chain.run_until_rewritten(Scope::Part, heard, &mut context) {
-        (text, None) => Ran::Finished(cleaned(text, context)),
-        (text, Some(next)) => Ran::Rewritten(Rewritten { text, context, next }),
+impl Ran {
+    pub(crate) fn finish(self, category: Category, services: &Services) -> Cleaned {
+        match self {
+            Self::Finished(cleaned) => cleaned,
+            Self::Rewritten { text, mut context } => {
+                context.category = category;
+                finish(text, context, services)
+            }
+        }
     }
 }
 
-fn hear(raw: &str, at: &Where) -> (String, TextContext) {
-    let mut context = TextContext::new(at.part, at.before, at.target, at.category);
-    let heard = raw.trim().to_string();
-    context.hear(&heard);
-    (heard, context)
-}
-
-fn cleaned(text: String, context: TextContext) -> Cleaned {
+fn finish(mut text: String, mut context: TextContext, services: &Services) -> Cleaned {
+    for step in AFTER_MODEL {
+        text = step.apply(text, &mut context, services);
+    }
+    let kept = !context.discarded && (!text.is_empty() || context.press_enter);
     let composed = Composed {
         text,
         rewritten: context.rewritten,
@@ -86,7 +61,6 @@ fn cleaned(text: String, context: TextContext) -> Cleaned {
         fallback: context.fallback,
         fired: vec![],
     };
-    let kept = !context.discarded && (!composed.text.is_empty() || composed.press_enter);
     Cleaned {
         composed: kept.then_some(composed),
         spoken: context.spoken,

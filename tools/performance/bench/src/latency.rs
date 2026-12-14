@@ -8,7 +8,7 @@ use speechify_core::{
     llm::{Chat, Rewriter},
     native::{Detector, Engine, DETECTOR_FILE},
     pipeline::recognize::{Cuts, Live},
-    pipeline::{self, Destination, Draft, Outcome, Request},
+    pipeline::{self, Destination, Draft, Outcome, Pipeline, Request},
     services::RewriteCircuit,
     store::Store,
     Result,
@@ -175,13 +175,9 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
             }
             let left_ms = (samples.len() - live.consumed_samples()) as f64 / 16.0;
             let finish_started = Instant::now();
-            let outcome = pipeline::run_live(
+            let outcome = Pipeline::new(&settings_for_run, &store, &mut engine, None).finish(
                 &request(&samples),
                 &mut pipeline::Draft::new(live),
-                &settings_for_run,
-                &store,
-                &mut engine,
-                None,
                 (&mut RewriteCircuit::default(), 0),
             )?;
             let wait_ms = if mode == "pieces" {
@@ -265,13 +261,9 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
                 }
             }
         }
-        let outcome = pipeline::run_live(
+        let outcome = Pipeline::new(&settings_for_run, &store, &mut engine, Some(&inline)).finish(
             &request(&samples),
             &mut draft,
-            &settings_for_run,
-            &store,
-            &mut engine,
-            Some(&inline),
             (&mut RewriteCircuit::default(), 0),
         )?;
         let Outcome::Text { record, .. } = outcome else { continue };

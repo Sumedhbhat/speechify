@@ -1,12 +1,11 @@
 use super::blocks::join_blocks;
-use crate::context::Category;
 use crate::format;
 use crate::job::Job;
 use crate::pipeline::compose::{conclude, services, Destination};
 use crate::pipeline::recognize::Live;
-use crate::pipeline::text::steps::press_enter::PRESS_ENTER;
-use crate::pipeline::text::{clean_part, clean_until_rewritten, dictation_steps, Cleaned, Composed, Part, Ran, Where};
-use crate::services::{RewriteCircuit, Services, SharedServices, Vocabulary};
+use crate::pipeline::text::steps::ENTER_COMMAND;
+use crate::pipeline::text::{clean_part, clean_until_rewritten, Composed, Part, Ran, TextContext};
+use crate::services::{RewriteCircuit, Services, Vocabulary};
 use crate::settings::Settings;
 use crate::trace::Trace;
 use crate::Result;
@@ -33,11 +32,9 @@ struct Cleaning {
 struct Waiting {
     raw: String,
     upto: usize,
-    said: usize,
-    before: String,
+    context: TextContext,
     vocabulary: Arc<Vocabulary>,
     settings: Arc<Settings>,
-    category: Category,
 }
 
 impl Draft {
@@ -79,7 +76,7 @@ impl Draft {
         let words = pending.split_whitespace().count();
         let said = self.live.pieces()[..self.used].join(" ").split_whitespace().count();
         let finished = pending.trim_end().ends_with(['.', '?', '!']);
-        let command = to.settings.press_enter && PRESS_ENTER.is_match(&pending);
+        let command = to.settings.press_enter && ENTER_COMMAND.is_match(&pending);
         if self.used > 0 && format::reaches_back(&pending) {
             self.whole = true;
         }
@@ -96,57 +93,34 @@ impl Draft {
         let before = self.written(to.category.literal());
         let upto = self.live.pieces().len();
         let services = services(to, false, words, said);
-        if let Some(owned) = services.shared() {
-            self.start(pending, upto, said, before, to, owned);
+        let part = Part::Block { said, last: false };
+        let context = TextContext::new(part, &before, to.target, to.category);
+        if let Some(model) = to.rewriter.and_then(|rewriter| rewriter.share()) {
+            let block = Waiting {
+                raw: pending,
+                upto,
+                context: context.clone(),
+                vocabulary: Arc::clone(&services.vocabulary),
+                settings: Arc::clone(&services.settings),
+            };
+            let text = block.raw.clone();
+            let job = Job::start(move |_| {
+                let services = Services {
+                    settings: services.settings,
+                    vocabulary: services.vocabulary,
+                    rewriter: Some(model.as_ref()),
+                    cooling: false,
+                };
+                Ok(clean_until_rewritten(&text, context, &services))
+            });
+            self.cleaning = Some(Cleaning { job, block });
             return landed;
         }
-        let at = Where {
-            part: Part::Block { said, last: false },
-            before: &before,
-            target: to.target,
-            category: to.category,
-        };
-        let cleaned = clean_part(&pending, &at, dictation_steps(), &services);
+        let cleaned = clean_part(&pending, context, &services);
         let part = conclude(cleaned, &services.vocabulary, to, (circuit, now_ms), false);
         self.used = upto;
         self.keep(pending, part);
         true
-    }
-
-    fn start(
-        &mut self,
-        raw: String,
-        upto: usize,
-        said: usize,
-        before: String,
-        to: &Destination,
-        owned: SharedServices,
-    ) {
-        let vocabulary = Arc::clone(&owned.vocabulary);
-        let settings = Arc::clone(&owned.settings);
-        let (target, category) = (to.target.clone(), to.category);
-        let (text, written) = (raw.clone(), before.clone());
-        let job = Job::start(move |_| {
-            let at = Where {
-                part: Part::Block { said, last: false },
-                before: &written,
-                target: &target,
-                category,
-            };
-            Ok(clean_until_rewritten(&text, &at, dictation_steps(), &owned.reach()))
-        });
-        self.cleaning = Some(Cleaning {
-            job,
-            block: Waiting {
-                raw,
-                upto,
-                said,
-                before,
-                vocabulary,
-                settings,
-                category,
-            },
-        });
     }
 
     pub fn cleaning(&self) -> bool {
@@ -161,44 +135,25 @@ impl Draft {
     }
 
     fn land(&mut self, block: Waiting, answer: Result<Ran>, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
-        let cleaned = match answer {
-            Ok(Ran::Finished(cleaned)) => cleaned,
-            Ok(Ran::Rewritten(rewritten)) => rewritten.finish(to.category, dictation_steps(), &landing(&block, to)),
-            Err(lost) => without_model(&block, to, lost),
+        let services = Services {
+            settings: if answer.is_ok() { Arc::new(to.settings.clone()) } else { block.settings },
+            vocabulary: block.vocabulary,
+            rewriter: None,
+            cooling: false,
         };
-        let part = conclude(cleaned, &block.vocabulary, to, circuit, false);
+        let cleaned = match answer {
+            Ok(ran) => ran.finish(to.category, &services),
+            Err(lost) => {
+                let mut cleaned = clean_part(&block.raw, block.context, &services);
+                if let Some(composed) = cleaned.composed.as_mut() {
+                    composed.fallback = Some(lost);
+                }
+                cleaned.answered = Some(false);
+                cleaned
+            }
+        };
+        let part = conclude(cleaned, &services.vocabulary, to, circuit, false);
         self.used = block.upto;
         self.keep(block.raw, part);
     }
-}
-
-fn landing(cleaning: &Waiting, to: &Destination) -> Services<'static> {
-    Services {
-        settings: Arc::new(to.settings.clone()),
-        vocabulary: Arc::clone(&cleaning.vocabulary),
-        language_model: None,
-    }
-}
-
-fn without_model(cleaning: &Waiting, to: &Destination, lost: String) -> Cleaned {
-    let services = Services {
-        settings: Arc::clone(&cleaning.settings),
-        vocabulary: Arc::clone(&cleaning.vocabulary),
-        language_model: None,
-    };
-    let at = Where {
-        part: Part::Block {
-            said: cleaning.said,
-            last: false,
-        },
-        before: &cleaning.before,
-        target: to.target,
-        category: cleaning.category,
-    };
-    let mut cleaned = clean_part(&cleaning.raw, &at, dictation_steps(), &services);
-    if let Some(composed) = cleaned.composed.as_mut() {
-        composed.fallback = Some(lost);
-    }
-    cleaned.answered = Some(false);
-    cleaned
 }

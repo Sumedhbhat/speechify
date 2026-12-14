@@ -3,9 +3,9 @@ use super::compose::{compose_dictation, Destination};
 use super::live::{finish_blocks, Draft};
 use super::recognize::Transcript;
 use super::request::{paste_form, record_cleanup, recorded, Outcome, Request};
-use super::text::{dictation_steps, Composed};
+use super::Composed;
 use crate::asr::{Hint, Recognizer};
-use crate::context::{categorize, Category};
+use crate::context::{categorize, Category, Target};
 use crate::llm::Rewriter;
 use crate::services::RewriteCircuit;
 use crate::settings::Settings;
@@ -20,88 +20,111 @@ pub fn run(
     recognizer: &mut dyn Recognizer,
     rewriter: Option<&dyn Rewriter>,
 ) -> Result<Outcome> {
-    run_guarded(
+    Pipeline::new(settings, store, recognizer, rewriter).finish(
         request,
-        settings,
-        store,
-        recognizer,
-        rewriter,
+        &mut Draft::default(),
         (&mut RewriteCircuit::default(), 0),
     )
 }
 
-pub fn run_guarded(
-    request: &Request,
-    settings: &Settings,
-    store: &Store,
-    recognizer: &mut dyn Recognizer,
-    rewriter: Option<&dyn Rewriter>,
-    circuit: (&mut RewriteCircuit, u64),
-) -> Result<Outcome> {
-    run_live(
-        request,
-        &mut Draft::default(),
-        settings,
-        store,
-        recognizer,
-        rewriter,
-        circuit,
-    )
+pub struct Pipeline<'a> {
+    settings: &'a Settings,
+    store: &'a Store,
+    recognizer: &'a mut dyn Recognizer,
+    rewriter: Option<&'a dyn Rewriter>,
 }
 
-pub fn run_live(
-    request: &Request,
-    draft: &mut Draft,
-    settings: &Settings,
-    store: &Store,
-    recognizer: &mut dyn Recognizer,
-    rewriter: Option<&dyn Rewriter>,
-    (circuit, now_ms): (&mut RewriteCircuit, u64),
-) -> Result<Outcome> {
-    let _trace = draft.trace().enter();
-    let (vocabulary, category, finished) = hear(request, draft, settings, store, recognizer);
-    let Some(heard) = finished? else { return Ok(Outcome::Silent) };
-    if heard.raw.is_empty() {
-        return Ok(Outcome::Nothing);
-    }
-    let (text, press_enter) = if request.command {
-        (
-            rewrite_selection(request.selection, &heard.raw, &vocabulary, rewriter)?,
-            false,
-        )
-    } else {
-        let to = Destination {
-            target: &request.target,
-            category,
+impl<'a> Pipeline<'a> {
+    pub fn new(
+        settings: &'a Settings,
+        store: &'a Store,
+        recognizer: &'a mut dyn Recognizer,
+        rewriter: Option<&'a dyn Rewriter>,
+    ) -> Self {
+        Self {
             settings,
             store,
+            recognizer,
             rewriter,
-        };
-        if draft.cleaning() {
-            draft.settle(&to, (&mut *circuit, now_ms));
         }
-        let parts = (heard.raw.as_str(), heard.parts.as_slice(), heard.revised);
-        let Some(composed) = clean_up(draft, parts, &to, (circuit, now_ms)) else {
-            return Ok(Outcome::Nothing);
-        };
-        (composed.text, composed.press_enter)
-    };
-    let mut record = Dictation {
-        raw: heard.raw,
-        heard: heard.heard,
-        text,
-        ..recorded(draft.trace())?
-    };
-    time(&mut record, draft.trace());
-    let paste = if request.command { record.text.clone() } else { paste_form(&record.text, category) };
-    Ok(Outcome::Text {
-        paste,
-        record: Box::new(record),
-        press_enter,
-    })
-}
+    }
 
-#[tracing::instrument(
+    fn destination<'t>(&self, target: &'t Target) -> Destination<'t>
+    where
+        'a: 't,
+    {
+        Destination {
+            target,
+            category: categorize(target, &self.store.rules()),
+            settings: self.settings,
+            store: self.store,
+            rewriter: self.rewriter,
+        }
+    }
+
+    pub fn listen(
+        &mut self,
+        draft: &mut Draft,
+        pending: &[f32],
+        target: &Target,
+        command: bool,
+        circuit: (&mut RewriteCircuit, u64),
+    ) {
+        let vocabulary = self.store.vocabulary();
+        let hint = Hint {
+            language: &self.settings.speech.language,
+            vocabulary: &vocabulary,
+            previous: "",
+        };
+        let advanced = matches!(draft.live.advance(pending, self.recognizer, &hint), Ok(true));
+        if !command && (advanced || draft.cleaning()) {
+            draft.clean(&self.destination(target), circuit);
+        }
+    }
+
+    pub fn finish(
+        &mut self,
+        request: &Request,
+        draft: &mut Draft,
+        (circuit, now_ms): (&mut RewriteCircuit, u64),
+    ) -> Result<Outcome> {
+        let _trace = draft.trace().enter();
+        let to = self.destination(&request.target);
+        let (vocabulary, heard) = self.hear(request, draft, to.category)?;
+        let Some(heard) = heard else { return Ok(Outcome::Silent) };
+        if heard.raw.is_empty() {
+            return Ok(Outcome::Nothing);
+        }
+        let (text, press_enter) = if request.command {
+            (
+                rewrite_selection(request.selection, &heard.raw, &vocabulary, self.rewriter)?,
+                false,
+            )
+        } else {
+            if draft.cleaning() {
+                draft.settle(&to, (circuit, now_ms));
+            }
+            let Some(composed) = clean_up(draft, &heard, &to, (circuit, now_ms)) else {
+                return Ok(Outcome::Nothing);
+            };
+            (composed.text, composed.press_enter)
+        };
+        let mut record = Dictation {
+            raw: heard.raw,
+            heard: heard.heard,
+            text,
+            ..recorded(draft.trace())?
+        };
+        time(&mut record, draft.trace());
+        let paste = if request.command { record.text.clone() } else { paste_form(&record.text, to.category) };
+        Ok(Outcome::Text {
+            paste,
+            record: Box::new(record),
+            press_enter,
+        })
+    }
+
+    #[tracing::instrument(
     name = "speech",
     skip_all,
     fields(
@@ -112,32 +135,29 @@ pub fn run_live(
         dictation.title = request.target.title.as_str(),
         dictation.command = request.command,
         dictation.duration_ms = request.audio.len() as u64 * 1000 / audio::RATE as u64,
-        dictation.speech_model = recognizer.name(),
-        dictation.category,
+        dictation.speech_model = self.recognizer.name(),
+        dictation.category = category.name().as_str(),
         dictation.speech_ms,
     )
 )]
-fn hear(
-    request: &Request,
-    draft: &mut Draft,
-    settings: &Settings,
-    store: &Store,
-    recognizer: &mut dyn Recognizer,
-) -> (Vec<String>, Category, Result<Option<Transcript>>) {
-    let span = tracing::Span::current();
-    let category = categorize(&request.target, &store.rules());
-    span.record("dictation.category", category.name().as_str());
-    let vocabulary = store.vocabulary();
-    let hint = Hint {
-        language: &settings.speech.language,
-        vocabulary: &vocabulary,
-        previous: "",
-    };
-    let finished = draft.live.finish(request.audio, recognizer, &hint);
-    if let Ok(Some(transcript)) = &finished {
-        span.record("dictation.speech_ms", transcript.speech_ms);
+    fn hear(
+        &mut self,
+        request: &Request,
+        draft: &mut Draft,
+        category: Category,
+    ) -> Result<(Vec<String>, Option<Transcript>)> {
+        let vocabulary = self.store.vocabulary();
+        let hint = Hint {
+            language: &self.settings.speech.language,
+            vocabulary: &vocabulary,
+            previous: "",
+        };
+        let heard = draft.live.finish(request.audio, self.recognizer, &hint)?;
+        if let Some(transcript) = &heard {
+            tracing::Span::current().record("dictation.speech_ms", transcript.speech_ms);
+        }
+        Ok((vocabulary, heard))
     }
-    (vocabulary, category, finished)
 }
 
 #[tracing::instrument(
@@ -147,18 +167,16 @@ fn hear(
 )]
 fn clean_up(
     draft: &mut Draft,
-    (raw, parts, revised): (&str, &[String], bool),
+    heard: &Transcript,
     to: &Destination,
-    (circuit, now_ms): (&mut RewriteCircuit, u64),
+    circuit: (&mut RewriteCircuit, u64),
 ) -> Option<Composed> {
     let blocks = std::mem::take(&mut draft.blocks);
-    let (used, whole) = (draft.used, draft.whole);
-    let rest = &parts[used.min(parts.len())..];
-    let factories = dictation_steps();
-    let composed = if used == 0 || whole || revised || format::reaches_back(&rest.join(" ")) {
-        compose_dictation(raw, to, (circuit, now_ms), factories)
+    let rest = &heard.parts[draft.used.min(heard.parts.len())..];
+    let composed = if draft.used == 0 || draft.whole || heard.revised || format::reaches_back(&rest.join(" ")) {
+        compose_dictation(&heard.raw, to, circuit)
     } else {
-        finish_blocks(blocks, rest, to, (circuit, now_ms), factories)
+        finish_blocks(blocks, rest, to, circuit)
     }?;
     record_cleanup(&composed.text, composed.rewritten, to.rewriter);
     tracing::Span::current().record("dictation.fixes", composed.fixes);

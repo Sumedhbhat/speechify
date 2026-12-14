@@ -16,17 +16,18 @@ mod tidy;
 
 use speechify_core::context::{Category, Target};
 use speechify_core::pipeline::text::steps;
-use speechify_core::pipeline::text::{Part, TextContext, TextStepFactory};
+use speechify_core::pipeline::text::{Part, Step, TextContext};
 use speechify_core::services::{Services, Vocabulary};
 use speechify_core::settings::{Cleanup, Settings};
 use speechify_core::store::Store;
 use std::sync::Arc;
 
-pub fn services(settings: Settings, store: &Store) -> Services<'static> {
+pub fn services<'a>(settings: Settings, store: &Store) -> Services<'a> {
     Services {
         settings: Arc::new(settings),
         vocabulary: Arc::new(Vocabulary::read(store, Category::Other, true)),
-        language_model: None,
+        rewriter: None,
+        cooling: false,
     }
 }
 
@@ -36,24 +37,18 @@ pub fn heard(part: Part, category: Category, said: &str) -> TextContext {
     context
 }
 
-pub fn apply(step: &TextStepFactory, services: &Services, context: &mut TextContext) -> String {
+pub fn apply(step: &Step, services: &Services, context: &mut TextContext) -> String {
     let said = context.spoken.clone();
-    (step.build)(services).apply(said, context)
+    step.apply(said, context, services)
 }
 
-pub fn run_in(
-    step: &TextStepFactory,
-    settings: Settings,
-    part: Part,
-    category: Category,
-    said: &str,
-) -> (String, TextContext) {
+pub fn run_in(step: &Step, settings: Settings, part: Part, category: Category, said: &str) -> (String, TextContext) {
     let mut context = heard(part, category, said);
     let text = apply(step, &services(settings, &Store::memory()), &mut context);
     (text, context)
 }
 
-pub fn run(step: &TextStepFactory, settings: Settings, said: &str) -> (String, TextContext) {
+pub fn run(step: &Step, settings: Settings, said: &str) -> (String, TextContext) {
     run_in(step, settings, Part::Dictation, Category::Other, said)
 }
 
@@ -63,19 +58,19 @@ pub fn raw_mode() -> Settings {
     settings
 }
 
-fn formatting() -> Vec<(&'static TextStepFactory, &'static str)> {
+fn formatting() -> Vec<(&'static Step, &'static str)> {
     vec![
-        (&steps::restart::STEP, "Run the tests, run the unit tests."),
-        (&steps::collapse::STEP, "two  spaces"),
-        (&steps::fillers::STEP, "um we should go"),
-        (&steps::backtrack::STEP, "Meet on Monday. No wait, Tuesday."),
-        (&steps::spoken::STEP, "milk new line eggs"),
-        (&steps::numbers::STEP, "I need twenty five copies"),
-        (&steps::lists::STEP, "one buy milk two call mom three pay bills"),
-        (&steps::regroup::STEP, "It cost 250,000."),
-        (&steps::spelling::STEP, "the color is fine"),
-        (&steps::tidy::STEP, "hello , world"),
-        (&steps::style::STEP, "See you at the office"),
+        (&steps::RESTART, "Run the tests, run the unit tests."),
+        (&steps::COLLAPSE, "two  spaces"),
+        (&steps::FILLERS, "um we should go"),
+        (&steps::BACKTRACK, "Meet on Monday. No wait, Tuesday."),
+        (&steps::SPOKEN, "milk new line eggs"),
+        (&steps::NUMBERS, "I need twenty five copies"),
+        (&steps::LISTS, "one buy milk two call mom three pay bills"),
+        (&steps::REGROUP, "It cost 250,000."),
+        (&steps::SPELLING, "the color is fine"),
+        (&steps::TIDY, "hello , world"),
+        (&steps::STYLE, "See you at the office"),
     ]
 }
 

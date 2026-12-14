@@ -1,37 +1,55 @@
-use super::context::TextContext;
+use super::TextContext;
 use crate::services::Services;
-use std::sync::OnceLock;
+use crate::settings::Cleanup;
+use crate::trace;
 
-pub trait TextStep {
-    fn apply(&self, text: String, context: &mut TextContext) -> String;
-}
+type Transform = fn(String, &mut TextContext, &Services) -> String;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    Part,
-    Whole,
-}
-
-pub type Build = for<'a> fn(&Services<'a>) -> Box<dyn TextStep + 'a>;
-
-pub struct TextStepFactory {
+pub struct Step {
     pub name: &'static str,
-    pub priority: u16,
-    pub scope: Scope,
-    pub build: Build,
+    formatting: bool,
+    transform: Transform,
 }
 
-pub struct DictationStep(pub TextStepFactory);
+impl Step {
+    pub(super) const fn new(name: &'static str, transform: Transform) -> Self {
+        Self {
+            name,
+            transform,
+            formatting: false,
+        }
+    }
 
-inventory::collect!(DictationStep);
+    pub(super) const fn formatting(name: &'static str, transform: Transform) -> Self {
+        Self {
+            name,
+            transform,
+            formatting: true,
+        }
+    }
 
-pub fn dictation_steps() -> &'static [&'static TextStepFactory] {
-    static STEPS: OnceLock<Vec<&'static TextStepFactory>> = OnceLock::new();
-    STEPS.get_or_init(|| sorted(inventory::iter::<DictationStep>.into_iter().map(|step| &step.0)))
-}
+    pub fn apply(&self, text: String, context: &mut TextContext, services: &Services) -> String {
+        if context.spoken.is_empty() || context.discarded {
+            return text;
+        }
+        self.run(text, context, services)
+    }
 
-pub fn sorted(factories: impl Iterator<Item = &'static TextStepFactory>) -> Vec<&'static TextStepFactory> {
-    let mut factories: Vec<_> = factories.collect();
-    factories.sort_by_key(|factory| (factory.priority, factory.name));
-    factories
+    #[tracing::instrument(
+        name = "step",
+        skip_all,
+        fields(stage = %"text", step = %self.name, changed, before, after)
+    )]
+    fn run(&self, text: String, context: &mut TextContext, services: &Services) -> String {
+        let raw = !context.rewritten && services.settings.rewrite.level == Cleanup::None;
+        if self.formatting && (context.literal() || raw) {
+            return text;
+        }
+        let before = trace::recording().then(|| text.clone());
+        let after = (self.transform)(text, context, services);
+        if let Some(before) = before {
+            trace::changed(before != after, &before, &after);
+        }
+        after
+    }
 }

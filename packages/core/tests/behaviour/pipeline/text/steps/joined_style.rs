@@ -1,16 +1,15 @@
 use super::run_in;
 use speechify_core::context::Category;
-use speechify_core::pipeline::text::steps::joined_style::STEP;
-use speechify_core::pipeline::text::{Part, Scope};
+use speechify_core::pipeline::text::steps::JOINED_STYLE;
+use speechify_core::pipeline::text::Part;
 use speechify_core::settings::Settings;
 
 fn join(category: Category, joined: &str) -> String {
-    run_in(&STEP, Settings::default(), Part::Dictation, category, joined).0
+    run_in(&JOINED_STYLE, Settings::default(), Part::Dictation, category, joined).0
 }
 
 #[test]
 fn joined_blocks_take_the_categorys_style_once() {
-    assert_eq!(STEP.scope, Scope::Whole);
     assert_eq!(
         join(Category::Personal, "First part. Then the rest."),
         "First part. Then the rest"

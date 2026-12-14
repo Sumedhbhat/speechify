@@ -1,10 +1,9 @@
 use speechify_core::context::{Category, Target};
-use speechify_core::llm::{Rewriter, Scripted, Sharing};
+use speechify_core::llm::Scripted;
 use speechify_core::pipeline::compose_guarded;
-use speechify_core::services::{LanguageModel, RewriteCircuit, Services, Vocabulary};
+use speechify_core::services::{RewriteCircuit, Vocabulary};
 use speechify_core::settings::Settings;
 use speechify_core::store::{Clock, Store};
-use std::sync::Arc;
 
 const NOW: Clock = Clock {
     now: 1_800_000_000,
@@ -52,64 +51,6 @@ fn the_vocabulary_for_the_model_adds_terms_and_examples_with_the_categorys_first
     assert_eq!(first, ["uh ping me", "dear sir"]);
     let email = Vocabulary::read(&store, Category::Email, true);
     assert_eq!(email.examples[0], ("dear sir".to_string(), "Dear Sir,".to_string()));
-}
-
-#[test]
-fn a_borrowed_model_answers_through_the_rewriter_it_borrows() {
-    let llm = Scripted::new(vec![Ok("Hi.".into())]);
-    let model = LanguageModel::new(&llm, false);
-    assert!(!model.cooling());
-    assert_eq!(model.rewrite_timed("system", "user").unwrap().0, "Hi.");
-    assert_eq!(llm.seen.borrow()[0], ("system".to_string(), "user".to_string()));
-    assert!(LanguageModel::new(&llm, true).cooling());
-}
-
-#[test]
-fn a_model_that_cannot_be_shared_keeps_its_services_on_this_thread() {
-    let llm = Scripted::new(vec![]);
-    assert!(llm.share().is_none());
-    let model = LanguageModel::new(&llm, false);
-    assert!(model.shared().is_none());
-    let services = Services {
-        settings: Arc::new(Settings::default()),
-        vocabulary: Arc::new(Vocabulary::read(&Store::memory(), Category::Other, false)),
-        language_model: Some(model),
-    };
-    assert!(services.shared().is_none());
-}
-
-#[test]
-fn a_shared_model_reaches_the_same_rewriter_as_the_one_it_was_shared_from() {
-    let llm = Sharing::new(vec![Ok("One.".into()), Ok("Two.".into())]);
-    let shared = LanguageModel::new(&llm, true).shared().unwrap();
-    let reached = shared.reach();
-    assert!(reached.cooling());
-    let again = reached.shared().unwrap().reach();
-    assert_eq!(reached.rewrite_timed("s", "1").unwrap().0, "One.");
-    assert_eq!(again.rewrite_timed("s", "2").unwrap().0, "Two.");
-    let seen: Vec<String> = llm.seen().into_iter().map(|(_, user)| user).collect();
-    assert_eq!(seen, ["1", "2"]);
-}
-
-#[test]
-fn shared_services_carry_the_same_settings_vocabulary_and_model() {
-    let llm = Sharing::new(vec![Ok("Yes.".into())]);
-    let services = Services {
-        settings: Arc::new(Settings::default()),
-        vocabulary: Arc::new(Vocabulary::read(&stocked(), Category::Other, false)),
-        language_model: Some(LanguageModel::new(&llm, false)),
-    };
-    let owned = services.shared().unwrap();
-    let reached = owned.reach();
-    assert!(Arc::ptr_eq(&reached.settings, &services.settings));
-    assert!(Arc::ptr_eq(&reached.vocabulary, &services.vocabulary));
-    let model = reached.language_model.unwrap();
-    assert_eq!(model.rewrite_timed("s", "u").unwrap().0, "Yes.");
-    let without = Services {
-        language_model: None,
-        ..services
-    };
-    assert!(without.shared().unwrap().reach().language_model.is_none());
 }
 
 #[test]

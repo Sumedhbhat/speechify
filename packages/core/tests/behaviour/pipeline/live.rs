@@ -42,13 +42,9 @@ fn a_long_dictation_is_cleaned_up_in_blocks_while_it_is_spoken() {
     assert_eq!(llm.seen.borrow().len(), 1);
     assert!(!llm.seen.borrow()[0].1.contains("EARLIER"));
     assert!(!draft.clean(&to, (&mut circuit, 0)));
-    let outcome = run_live(
+    let outcome = Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "WhatsApp"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     );
     let (paste, record, enter) = text(outcome);
@@ -165,13 +161,9 @@ fn a_shared_model_cleans_up_a_block_on_its_own_thread() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert!(!draft.cleaning());
-    let (paste, record, _) = text(run_live(
+    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     assert_eq!(paste, "The plan is simple. That is all for this week. ");
@@ -201,13 +193,9 @@ fn finishing_waits_for_a_block_still_with_the_model() {
     let mut circuit = RewriteCircuit::default();
     assert!(!draft.clean(&to, (&mut circuit, 0)));
     assert!(draft.cleaning());
-    let (paste, record, _) = text(run_live(
+    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     assert_eq!(paste, "The plan is simple. That is all for this week. ");
@@ -239,13 +227,9 @@ fn a_dictionary_change_while_the_model_thinks_counts_the_right_entry() {
     assert!(!draft.clean(&to, (&mut circuit, 0)));
     store.add_word("zzz", "aardvark", "manual", NOW).unwrap();
     drop(thinking);
-    let (paste, _, _) = text(run_live(
+    let (paste, _, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio[..5000 * 16], "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     assert!(paste.contains("code review"), "{paste}");
@@ -276,13 +260,9 @@ fn a_block_the_model_rewrote_is_finished_with_the_settings_current_when_it_lands
         let thinking = llm.0.lock().unwrap();
         assert!(!draft.clean(&to, (&mut circuit, 0)));
         drop(thinking);
-        let (paste, record, _) = text(run_live(
+        let (paste, record, _) = text(Pipeline::new(&landing, &store, &mut asr, Some(&llm)).finish(
             &request(&audio[..5000 * 16], app),
             &mut draft,
-            &landing,
-            &store,
-            &mut asr,
-            Some(&llm),
             (&mut circuit, 0),
         ));
         let mut text_steps: Vec<_> = record
@@ -368,13 +348,9 @@ fn a_block_whose_cleanup_was_lost_is_finished_by_the_rules_and_counts_as_a_failu
     assert!(!draft.clean(&to, (&mut circuit, 0)));
     assert!(draft.cleaning());
     assert_eq!(Panics.model(), "lost");
-    let (paste, record, _) = text(run_live(
+    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&Lost)).finish(
         &request(&audio, "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&Lost),
         (&mut circuit, 0),
     ));
     assert!(paste.starts_with("So the plan for the launch is simple"), "{paste}");
@@ -412,13 +388,9 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     let mut asr = Fixed::detecting(&[&ending]);
     let mut draft = drafted(&mut asr, &audio);
     assert!(!draft.clean(&to, (&mut circuit, 0)));
-    let (paste, _, enter) = text(run_live(
+    let (paste, _, enter) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio[..5000 * 16], "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     assert!(enter && !paste.to_lowercase().contains("press enter"), "{paste}");
@@ -434,13 +406,9 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     let mut asr = Fixed::detecting(&[FIRST, "scratch that we ship on friday"]);
     let mut draft = drafted(&mut asr, &audio);
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let (paste, _, _) = text(run_live(
+    let (paste, _, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     assert_eq!(paste, "The plan is to ship on Friday. ");
@@ -463,13 +431,9 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     let now = &longer[draft.live.consumed_samples()..];
     assert!(draft.live.advance(now, &mut asr, &hint).unwrap());
     assert!(!draft.clean(&to, (&mut circuit, 0)));
-    let (paste, _, _) = text(run_live(
+    let (paste, _, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&longer, "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     assert_eq!(paste, "The plan for the launch is simple. ");
@@ -510,13 +474,9 @@ fn blocks_a_streaming_model_heard_differently_in_the_end_are_cleaned_up_again() 
         .unwrap());
     let mut draft = Draft::new(live);
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let (paste, record, _) = text(run_live(
+    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     assert_eq!(paste, "The plan for the lunch is simple, and that is all. ");
@@ -563,13 +523,9 @@ fn blocks_count_the_whole_dictation_for_the_model_and_the_dictionary() {
     assert!(draft.clean(&to, (&mut circuit, 0)));
     assert_eq!(llm.seen.borrow().len(), 1);
     assert_eq!(store.dictionary().unwrap()[0].hits, 0);
-    let (paste, record, _) = text(run_live(
+    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     assert_eq!(llm.seen.borrow().len(), 2);
@@ -597,13 +553,9 @@ fn joined(app: &str, category: Category, (block, answer): (&str, &str), (rest, l
         rewriter: Some(&llm),
     };
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let (paste, _, _) = text(run_live(
+    let (paste, _, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, app),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     paste
@@ -679,13 +631,9 @@ fn blocks_skip_what_came_to_nothing() {
         rewriter: Some(&llm),
     };
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let (paste, record, _) = text(run_live(
+    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "Windows Terminal"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     ));
     assert_eq!(paste, "git status");
@@ -699,13 +647,9 @@ fn blocks_skip_what_came_to_nothing() {
         ..to
     };
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let outcome = run_live(
+    let outcome = Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
-        &settings,
-        &store,
-        &mut asr,
-        Some(&llm),
         (&mut circuit, 0),
     );
     assert_eq!(outcome.unwrap(), Outcome::Nothing);

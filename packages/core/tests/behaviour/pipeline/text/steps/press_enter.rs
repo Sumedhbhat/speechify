@@ -1,6 +1,6 @@
 use super::{raw_mode, run, run_in};
 use speechify_core::context::Category;
-use speechify_core::pipeline::text::steps::press_enter::STEP;
+use speechify_core::pipeline::text::steps::PRESS_ENTER;
 use speechify_core::pipeline::text::Part;
 use speechify_core::settings::Settings;
 
@@ -13,7 +13,7 @@ fn on() -> Settings {
 
 #[test]
 fn a_trailing_press_enter_is_taken_off_and_asked_for() {
-    let (text, context) = run(&STEP, on(), "search for flights, press enter.");
+    let (text, context) = run(&PRESS_ENTER, on(), "search for flights, press enter.");
     assert_eq!(text, "search for flights");
     assert!(context.press_enter);
     assert_eq!((context.spoken.as_str(), context.words), ("search for flights", 3));
@@ -21,7 +21,7 @@ fn a_trailing_press_enter_is_taken_off_and_asked_for() {
 
 #[test]
 fn press_enter_alone_leaves_nothing_to_type() {
-    let (text, context) = run(&STEP, on(), "Press Enter");
+    let (text, context) = run(&PRESS_ENTER, on(), "Press Enter");
     assert_eq!((text.as_str(), context.press_enter), ("", true));
     assert_eq!((context.spoken.as_str(), context.words), ("", 0));
 }
@@ -33,7 +33,7 @@ fn press_enter_is_kept_as_words_when_the_setting_is_off_or_it_is_not_at_the_end(
         (on(), "press enter to continue"),
         (on(), "I will express enter as a word"),
     ] {
-        let (text, context) = run(&STEP, settings, said);
+        let (text, context) = run(&PRESS_ENTER, settings, said);
         assert_eq!(text, said);
         assert!(!context.press_enter);
         assert_eq!(context.spoken, said);
@@ -44,10 +44,10 @@ fn press_enter_is_kept_as_words_when_the_setting_is_off_or_it_is_not_at_the_end(
 fn only_the_last_block_of_a_dictation_can_press_enter() {
     let said = "and that is all, press enter";
     let early = Part::Block { said: 40, last: false };
-    let (text, context) = run_in(&STEP, on(), early, Category::Other, said);
+    let (text, context) = run_in(&PRESS_ENTER, on(), early, Category::Other, said);
     assert_eq!((text.as_str(), context.press_enter), (said, false));
     let last = Part::Block { said: 40, last: true };
-    let (text, context) = run_in(&STEP, on(), last, Category::Other, said);
+    let (text, context) = run_in(&PRESS_ENTER, on(), last, Category::Other, said);
     assert_eq!((text.as_str(), context.press_enter), ("and that is all", true));
 }
 
@@ -56,7 +56,7 @@ fn press_enter_works_in_terminals_and_raw_mode() {
     let mut settings = raw_mode();
     settings.press_enter = true;
     let (text, context) = run_in(
-        &STEP,
+        &PRESS_ENTER,
         settings,
         Part::Dictation,
         Category::Terminal,
