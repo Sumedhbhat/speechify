@@ -35,6 +35,38 @@ fn paste() {}
 #[tracing::instrument(target = "speechify", name = "speech", skip_all)]
 fn speech() {}
 
+#[tracing::instrument(
+    target = "speechify",
+    name = "speech",
+    skip_all,
+    fields(dictation.language = %language, dictation.channels = 2_u64, unrelated = "private")
+)]
+fn recognize(language: &str) {}
+
+#[test]
+fn function_fields_belong_to_their_dictation_without_adding_stages() {
+    let trace = Trace::new();
+    let _inside = trace.enter();
+    recognize("en");
+    let (_, other) = traced(|| recognize("es"));
+    assert_eq!(
+        trace.metadata::<serde_json::Value>().unwrap(),
+        serde_json::json!({"language": "en", "channels": 2})
+    );
+    assert_eq!(other.metadata::<serde_json::Value>().unwrap()["language"], "es");
+    let spans = trace.spans();
+    assert_eq!(spans.len(), 1);
+    assert_eq!(spans[0].stage, Stage::Speech);
+    assert_eq!(
+        spans[0].detail,
+        Detail {
+            chunk: Some(0),
+            ..Detail::default()
+        }
+    );
+    assert!(trace.steps().is_empty());
+}
+
 #[tracing::instrument(target = "speechify", name = "feed", skip_all)]
 fn feed(work: impl FnOnce()) {
     work()

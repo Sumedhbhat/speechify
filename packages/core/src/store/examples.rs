@@ -1,4 +1,4 @@
-use super::{category_name, Clock, Store};
+use super::{Clock, Store};
 use crate::context::Category;
 use crate::{err, Result};
 use rusqlite::params;
@@ -9,7 +9,7 @@ impl Store {
         self.conn
             .execute(
                 "INSERT INTO examples (category, raw, gold, created_at) VALUES (?1, ?2, ?3, ?4)",
-                params![category_name(category), raw, gold, clock.now],
+                params![category.name(), raw, gold, clock.now],
             )
             .map_err(err)?;
         self.conn
@@ -35,7 +35,7 @@ impl Store {
         let query = "SELECT raw, gold FROM examples ORDER BY category = ?1 DESC, id DESC LIMIT ?2";
         let read = || -> rusqlite::Result<Vec<(String, String)>> {
             let mut statement = self.conn.prepare(query)?;
-            let rows = statement.query_map(params![category_name(category), limit as i64], |row| {
+            let rows = statement.query_map(params![category.name(), limit as i64], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })?;
             rows.collect()

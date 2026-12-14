@@ -210,6 +210,13 @@ impl Category {
         matches!(self, Category::Code | Category::Terminal)
     }
 
+    pub fn name(self) -> String {
+        serde_json::to_value(self)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default()
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Category::Personal => "Personal messages",

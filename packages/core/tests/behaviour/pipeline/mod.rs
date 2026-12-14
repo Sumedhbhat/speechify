@@ -414,6 +414,7 @@ fn command_mode_rewrites_the_selection() {
     let (paste, record, _) = text(run(&req, &settings, &store, &mut asr, Some(&llm)));
     assert_eq!(paste, "Hello world");
     assert!(record.command && record.rewritten);
+    assert_eq!((record.words, record.rewrite_model.as_str()), (2, "scripted"));
     assert_eq!(record.raw, "fix the typos");
     let stages: Vec<Stage> = record.trace.iter().map(|span| span.stage).collect();
     for stage in [Stage::Speech, Stage::Model, Stage::Cleanup, Stage::Piece] {
@@ -441,7 +442,14 @@ fn a_dictation_is_kept_in_history_with_a_record_of_every_step() {
     settings.rewrite.enabled = false;
     let audio = [vec![0.0; 16_000], tone(2000, 0.3), vec![0.0; 16_000]].concat();
     let mut asr = Fixed::detecting(&["um tell them the color is fine"]);
-    let (paste, record, _) = text(run(&request(&audio, "Slack"), &settings, &store, &mut asr, None));
+    let mut req = request(&audio, "Slack");
+    req.clock = Clock {
+        now: 4_500_000_000,
+        offset_min: -210,
+    };
+    req.target.process = "slack.exe".into();
+    req.target.title = "Private \"notes\" — 📝".into();
+    let (paste, record, _) = text(run(&req, &settings, &store, &mut asr, None));
     assert_eq!(paste, "Tell them the colour is fine. ");
     let ran: Vec<(&str, &str)> = record
         .steps
@@ -464,5 +472,16 @@ fn a_dictation_is_kept_in_history_with_a_record_of_every_step() {
     assert_eq!(changed, ["fillers", "spelling", "style"]);
     let id = store.add_dictation(&record).unwrap();
     assert_eq!(store.steps(id).unwrap(), record.steps);
-    assert!(store.history("", 10, 0).unwrap()[0].steps.is_empty());
+    let saved = store.history("", 10, 0).unwrap().remove(0);
+    assert!(saved.steps.is_empty());
+    assert_eq!(
+        (saved.created_at, saved.offset_min),
+        (req.clock.now, req.clock.offset_min)
+    );
+    assert_eq!(saved.app, req.target.app);
+    assert_eq!(saved.process, req.target.process);
+    assert_eq!(saved.title, req.target.title);
+    assert_eq!((saved.category, saved.words, saved.fixes), (Category::Work, 6, 2));
+    assert!(saved.speech_ms > 0 && !saved.rewritten && saved.rewrite_model.is_empty());
+    assert!(!serde_json::to_string(&saved.trace).unwrap().contains("Private"));
 }

@@ -1,24 +1,27 @@
+use super::request::record_cleanup;
 use crate::llm::{command_prompt, vet_command, Rewriter};
-use crate::store::Dictation;
 use crate::trace;
 use crate::Result;
 
 pub(crate) fn rewrite_selection(
     selection: &str,
-    record: &mut Dictation,
+    raw: &str,
     vocabulary: &[String],
     rewriter: Option<&dyn Rewriter>,
-) -> Result<()> {
+) -> Result<String> {
     let rewriter = rewriter.ok_or("Command Mode needs the language model. Turn it on in Settings.")?;
-    let answer = command(selection, &record.raw, vocabulary, rewriter)?;
-    record.text = vet_command(&answer).ok_or("The language model returned nothing for that command")?;
-    record.rewritten = true;
-    Ok(())
+    command(selection, raw, vocabulary, rewriter)
 }
 
-#[tracing::instrument(name = "cleanup", skip_all)]
+#[tracing::instrument(
+    name = "cleanup",
+    skip_all,
+    fields(dictation.words, dictation.rewritten, dictation.rewrite_model)
+)]
 fn command(selection: &str, raw: &str, vocabulary: &[String], rewriter: &dyn Rewriter) -> Result<String> {
     let (system, user) = command_prompt(selection, raw, vocabulary);
     let (answer, _) = trace::ask_model(raw, || rewriter.rewrite_timed(&system, &user))?;
-    Ok(answer)
+    let text = vet_command(&answer).ok_or("The language model returned nothing for that command")?;
+    record_cleanup(&text, true, Some(rewriter));
+    Ok(text)
 }

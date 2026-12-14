@@ -1,4 +1,4 @@
-use super::{category_name, category_parse, Store};
+use super::{category_parse, Store};
 use crate::context::Category;
 use crate::{err, Result};
 use rusqlite::{params, Row};
@@ -114,7 +114,7 @@ impl Store {
             .execute(
                 "INSERT INTO dictations (created_at, offset_min, app, process, title, category, command, duration_ms, speech_ms, raw, text, words, rewritten, speech_model, rewrite_model, asr_ms, rewrite_ms, total_ms, outcome, fixes, audio, heard, trace, steps)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
-                params![dictation.created_at, dictation.offset_min, dictation.app, dictation.process, dictation.title, category_name(dictation.category), dictation.command, dictation.duration_ms, dictation.speech_ms, dictation.raw, dictation.text, dictation.words, dictation.rewritten, dictation.speech_model, dictation.rewrite_model, dictation.asr_ms, dictation.rewrite_ms, dictation.total_ms, dictation.outcome.name(), dictation.fixes, dictation.audio, serde_json::to_string(&dictation.heard).map_err(err)?, serde_json::to_string(&dictation.trace).map_err(err)?, serde_json::to_string(&dictation.steps).map_err(err)?],
+                params![dictation.created_at, dictation.offset_min, dictation.app, dictation.process, dictation.title, dictation.category.name(), dictation.command, dictation.duration_ms, dictation.speech_ms, dictation.raw, dictation.text, dictation.words, dictation.rewritten, dictation.speech_model, dictation.rewrite_model, dictation.asr_ms, dictation.rewrite_ms, dictation.total_ms, dictation.outcome.name(), dictation.fixes, dictation.audio, serde_json::to_string(&dictation.heard).map_err(err)?, serde_json::to_string(&dictation.trace).map_err(err)?, serde_json::to_string(&dictation.steps).map_err(err)?],
             )
             .map_err(err)?;
         Ok(self.conn.last_insert_rowid())

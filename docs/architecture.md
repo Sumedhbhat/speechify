@@ -149,7 +149,7 @@ The commands the interface calls are use cases too. `Library` in `packages/appli
 | `context` | Sorting apps into categories, paste keys, clipboard restore delay |
 | `settings` | Every setting and its default |
 | `audio`, `http` | Sample conversion, trimming, WAV, chimes; a small blocking HTTP client |
-| `trace` | Stage timings (`Stage`, `Timed`, `Span`) saved with a dictation as `trace`, and `StepSpan`, a saved step record |
+| `trace` | One private `Trace` per dictation, with request metadata, stage timings (`Span`) and step records (`StepSpan`) |
 | `job` | `Job`: work on a thread of its own that can be polled, waited for, or dropped to cancel it |
 | `testing` | Helpers for tests in this crate and `application` (a sample dictation, temporary folders, a scripted HTTP server, test audio); built only with the `fakes` feature |
 
@@ -220,6 +220,17 @@ priority  step            what it does                                   skipped
 The model gets the spoken words (after `press_enter` and `restart`), not the rule-based text, so when it succeeds the rule steps' output is replaced and only the steps after it run on its answer. When it is off, fails or answers off the rails, the rule-based text goes on and the reason is kept as the fallback. Raw mode skips a step only when the model did not rewrite the text, which matters for a live block whose cleanup was switched to None while the model ran. The brief carries the style, category, locale, the focused app and title, the vocabulary and up to three worked examples.
 
 A step with `Scope::Part` runs on each block and on a dictation cleaned in one go; a step with `Scope::Whole` runs once on the joined blocks. The chain stops when the spoken words are empty or the model's vetted answer was empty. Each step adds to `TextContext::edits` (the "fixes made" figure) and the replacements it fired (counted as dictionary and snippet use). The chain records each step's start, duration and text before and after, and whether the step changed the text (`changed`); a step that changed nothing keeps its timing but stores empty text. The audio chain records its steps the same way, with stage `audio` and the sample counts before and after in place of text, and `changed` comparing the samples themselves (normalising changes them without changing their count): `Live` collects them each time it runs a piece through the audio stage, and `Draft::steps` merges them with the text stage's. The dictation saves them as `steps`, beside the stage timings in `trace`. Lists of dictations (history, insights, the review) do not load them; `Store::steps` loads one dictation's.
+
+### Capturing dictation metadata
+
+The history row's measurements come from the dictation trace, not from values passed along by hand. To capture one, add a field such as `dictation.app = request.target.app.as_str()` to the existing function's `#[tracing::instrument(skip_all, fields(...))]` annotation. A value worked out inside the function is declared as a bare `dictation.words` and set with `tracing::Span::current().record(...)`. Keep the function inside the private dictation trace. Once its span closes, `Trace::metadata()` reads the field as `words`. If several spans supply the same key, the last one to close wins.
+
+| Function | Captures |
+| --- | --- |
+| `hear` (`speech`) | clock, target, category, command flag, recording length, speech model, speech time |
+| `clean_up` or `command` (`cleanup`) | words, whether the model rewrote it, the model, fixes |
+
+`recorded` turns them into the `Dictation` the pipeline returns, and adds the spoken and typed text. `asr_ms`, `rewrite_ms` and `total_ms` come from the stage timings of the same trace. The saved timing spans omit `dictation.*` fields, so the window title stays out of the timeline.
 
 ## Data model
 
