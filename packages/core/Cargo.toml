@@ -1,5 +1,6 @@
 [package]
 name = "speechify-core"
+links = "speechify_core"
 description = "Platform-independent dictation logic: formatting, sessions, storage, insights and learning"
 version.workspace = true
 edition.workspace = true
@@ -15,11 +16,16 @@ regex.workspace = true
 ureq = { workspace = true, features = ["json"] }
 sha2.workspace = true
 inventory.workspace = true
-libloading.workspace = true
+ouroboros.workspace = true
+transcribe-cpp.workspace = true
+# The bindings reject a different patch version at first model load.
+transcribe-cpp-sys.workspace = true
 visibility = { workspace = true, optional = true }
 
 [dev-dependencies]
 speechify-core = { path = ".", features = ["fakes"] }
 
 [features]
+cpu-variants = ["transcribe-cpp/dynamic-backends"]
+vulkan = ["transcribe-cpp/vulkan"]
 fakes = ["dep:visibility"]

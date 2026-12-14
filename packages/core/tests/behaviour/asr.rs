@@ -1,7 +1,6 @@
 use speechify_core::asr::*;
 use speechify_core::testing::{Reply, Server};
 use speechify_core::Result;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,6 +10,7 @@ pub(crate) struct Talker {
     pub whole: String,
     pub detects: bool,
     pub started: usize,
+    pub stop: Option<CancelToken>,
     pub fed: usize,
     pub gate: Option<Arc<Mutex<()>>>,
 }
@@ -23,6 +23,7 @@ impl Talker {
             whole: String::new(),
             detects: true,
             started: 0,
+            stop: None,
             fed: 0,
             gate: None,
         }
@@ -42,12 +43,13 @@ impl Recognizer for Talker {
     fn streams(&self) -> bool {
         true
     }
-    fn stream_start(&mut self, hint: &Hint, _: &AtomicBool) -> Result<()> {
+    fn stream_start(&mut self, hint: &Hint, stop: &CancelToken) -> Result<()> {
         assert_eq!(hint.language, "en");
         self.started += 1;
+        self.stop = Some(stop.clone());
         Ok(())
     }
-    fn stream_feed(&mut self, audio: &[f32], _: &AtomicBool) -> Result<Streamed> {
+    fn stream_feed(&mut self, audio: &[f32]) -> Result<Streamed> {
         let _open = self.gate.as_ref().map(|gate| gate.lock().unwrap());
         self.fed += audio.len();
         let next = if self.settles.len() > 1 { self.settles.remove(0) } else { self.settles[0].clone() };
@@ -56,7 +58,7 @@ impl Recognizer for Talker {
             settled,
         })
     }
-    fn stream_end(&mut self, _: &AtomicBool) -> Result<Streamed> {
+    fn stream_end(&mut self) -> Result<Streamed> {
         self.ending.clone().map(|full| Streamed {
             settled: full.clone(),
             full,
@@ -67,16 +69,13 @@ impl Recognizer for Talker {
 #[test]
 fn an_ordinary_recogniser_cannot_stream() {
     let mut fixed = Fixed::new(&[]);
-    let stop = AtomicBool::new(false);
     assert!(!fixed.streams() && !Shared::new(Fixed::new(&[])).streams());
     assert_eq!(
-        fixed
-            .stream_start(&Hint::default(), &AtomicBool::new(false))
-            .unwrap_err(),
+        fixed.stream_start(&Hint::default(), &CancelToken::new()).unwrap_err(),
         NOT_STREAMING
     );
-    assert_eq!(fixed.stream_feed(&[0.0], &stop).unwrap_err(), NOT_STREAMING);
-    assert_eq!(fixed.stream_end(&stop).unwrap_err(), NOT_STREAMING);
+    assert_eq!(fixed.stream_feed(&[0.0]).unwrap_err(), NOT_STREAMING);
+    assert_eq!(fixed.stream_end().unwrap_err(), NOT_STREAMING);
 }
 
 #[test]

@@ -4,7 +4,7 @@ use speechify_core::{
     asr::{isolate, Hint, Recognizer},
     audio, catalog,
     diff::word_error_rate,
-    native::{Detection, Detector, Engine, DETECTOR_FILE},
+    native::{Detection, Detector, Engine},
     Result,
 };
 use std::{collections::HashSet, fs, io::Write, path::Path, time::Instant};
@@ -71,8 +71,6 @@ fn split(family: &str) -> &'static str {
 }
 
 pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()> {
-    let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").map_err(|e| e.to_string())?;
-    let runtime = Path::new(&runtime);
     let clips: Vec<Clip> =
         serde_json::from_slice(&fs::read(manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     fs::create_dir_all(output).map_err(|e| e.to_string())?;
@@ -98,10 +96,10 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
                 .map(str::to_string)
         })
         .collect();
-    let mut detector = DetectOnly(Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?);
+    let mut detector = DetectOnly(Detector::open(&crate::detector_path(), "cpu")?);
     let mut engine = if asr {
         let path = catalog::path(&Path::new(crate::ROOT).join("models"), &catalog::find(model)?);
-        Some(Engine::open(runtime, &path, "cpu")?)
+        Some(Engine::open(&path, "cpu")?)
     } else {
         None
     };
@@ -181,13 +179,11 @@ pub fn run(manifest: &Path, output: &Path, model: &str, asr: bool) -> Result<()>
 }
 
 pub fn examples(manifest: &Path, output: &Path, model: &str, ids: &[String]) -> Result<()> {
-    let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").map_err(|e| e.to_string())?;
-    let runtime = Path::new(&runtime);
     let clips: Vec<Clip> =
         serde_json::from_slice(&fs::read(manifest).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let mut detector = DetectOnly(Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?);
+    let mut detector = DetectOnly(Detector::open(&crate::detector_path(), "cpu")?);
     let path = catalog::path(&Path::new(crate::ROOT).join("models"), &catalog::find(model)?);
-    let mut engine = Engine::open(runtime, &path, "cpu")?;
+    let mut engine = Engine::open(&path, "cpu")?;
     let hint = Hint {
         language: "en",
         vocabulary: &[],

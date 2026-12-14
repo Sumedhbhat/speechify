@@ -1,7 +1,7 @@
 use super::cuts::{BEHIND_MS, FEED_MS, MS};
 use super::live::Live;
 use super::transcript::Transcript;
-use crate::asr::{is_phantom, strip_tags, Hint, Recognizer, Streamed};
+use crate::asr::{is_phantom, strip_tags, CancelToken, Hint, Recognizer, Streamed};
 use crate::audio;
 use crate::job::Job;
 use crate::Result;
@@ -11,6 +11,7 @@ type StreamResult = (Streamed, u64);
 
 #[derive(Debug, Default)]
 pub(super) struct Stream {
+    stop: CancelToken,
     pub(super) started: bool,
     answered: bool,
     pub(super) broken: bool,
@@ -27,7 +28,7 @@ impl Live {
         hint: &Hint,
     ) -> Result<bool> {
         let stream = self.stream.as_mut().expect("a stream");
-        if let Some((job, length)) = &stream.feeding {
+        if let Some((job, length)) = &mut stream.feeding {
             let Some(answer) = job.poll() else {
                 stream.keep_up(pending.len());
                 return Ok(false);
@@ -50,7 +51,7 @@ impl Live {
             Some(mut shared) => {
                 let samples = pending.to_vec();
                 let language = hint.language.to_string();
-                let job = Job::start(move |stop| {
+                let job = Job::start_with(stream.stop.clone(), move |stop| {
                     if begin {
                         let hint = Hint {
                             language: &language,
@@ -58,15 +59,15 @@ impl Live {
                         };
                         shared.stream_start(&hint, stop)?;
                     }
-                    feed(shared.as_mut(), &samples, stop)
+                    feed(shared.as_mut(), &samples)
                 });
                 self.stream.as_mut().expect("a stream").feeding = Some((job, length));
                 Ok(false)
             }
             None => {
-                let stop = std::sync::atomic::AtomicBool::new(false);
-                let answer = if begin { recognizer.stream_start(hint, &stop) } else { Ok(()) }
-                    .and_then(|()| feed(recognizer, pending, &stop));
+                let stop = &stream.stop;
+                let answer = if begin { recognizer.stream_start(hint, stop) } else { Ok(()) }
+                    .and_then(|()| feed(recognizer, pending));
                 self.record_stream_result(length, answer)
             }
         }
@@ -98,9 +99,8 @@ impl Live {
         recognizer: &mut dyn Recognizer,
         hint: &Hint,
     ) -> Result<Option<Transcript>> {
-        let stop = std::sync::atomic::AtomicBool::new(false);
         let mut stream = self.stream.take().expect("a stream");
-        let finished = stream.feeding.as_ref().and_then(|(job, _)| job.poll());
+        let finished = stream.feeding.as_mut().and_then(|(job, _)| job.poll());
         if finished.is_none() {
             stream.keep_up(recording.len().saturating_sub(self.consumed_samples));
         }
@@ -114,9 +114,9 @@ impl Live {
         let ended = if stream.broken {
             Err(String::new())
         } else {
-            feed(recognizer, rest, &stop).and_then(|(_, speech_ms)| {
+            feed(recognizer, rest).and_then(|(_, speech_ms)| {
                 self.speech_ms += speech_ms;
-                end(recognizer, &stop)
+                end(recognizer)
             })
         };
         let Ok(ended) = ended else {
@@ -174,12 +174,12 @@ impl Stream {
 }
 
 #[tracing::instrument(name = "piece", skip_all)]
-fn end(recognizer: &mut dyn Recognizer, stop: &std::sync::atomic::AtomicBool) -> Result<Streamed> {
-    recognizer.stream_end(stop)
+fn end(recognizer: &mut dyn Recognizer) -> Result<Streamed> {
+    recognizer.stream_end()
 }
 
 #[tracing::instrument(name = "feed", skip_all, fields(audio_ms = audio.len() / MS))]
-fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic::AtomicBool) -> Result<StreamResult> {
+fn feed(recognizer: &mut dyn Recognizer, audio: &[f32]) -> Result<StreamResult> {
     let speech = match audio::normalize(audio) {
         None => 0,
         Some(loud) => match recognizer.detect(&loud, audio::DETECTION.threshold) {
@@ -187,7 +187,7 @@ fn feed(recognizer: &mut dyn Recognizer, audio: &[f32], stop: &std::sync::atomic
             None => audio.len(),
         },
     };
-    let streamed = recognizer.stream_feed(audio, stop)?;
+    let streamed = recognizer.stream_feed(audio)?;
     Ok((streamed, (speech / MS) as u64))
 }
 

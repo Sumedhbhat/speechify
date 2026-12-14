@@ -9,7 +9,7 @@ fn a_job_answers_when_done_and_is_told_to_stop_when_dropped() {
     let gate = Arc::new(Mutex::new(()));
     let held = gate.lock().unwrap();
     let inside = gate.clone();
-    let job = Job::start(move |_| {
+    let mut job = Job::start(move |_| {
         let _open = inside.lock().unwrap();
         Ok(7)
     });
@@ -22,7 +22,7 @@ fn a_job_answers_when_done_and_is_told_to_stop_when_dropped() {
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let job = Job::start(move |stop| {
         wait.recv().unwrap();
-        seen.store(stop.load(Ordering::SeqCst), Ordering::SeqCst);
+        seen.store(stop.is_cancelled(), Ordering::SeqCst);
         Ok(())
     });
     assert_eq!(format!("{job:?}"), "Job");
@@ -37,7 +37,7 @@ fn a_job_answers_when_done_and_is_told_to_stop_when_dropped() {
 
 #[test]
 fn work_that_panics_is_reported_as_an_error() {
-    let job = Job::<()>::start(|_| panic!("boom"));
+    let mut job = Job::<()>::start(|_| panic!("boom"));
     let deadline = Instant::now() + Duration::from_secs(5);
     let answer = loop {
         if let Some(answer) = job.poll() {

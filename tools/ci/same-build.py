@@ -40,10 +40,17 @@ def signed(path):
     return result.returncode == 0
 
 
+def libraries(binary):
+    return {p.name: p for p in Path(binary).parent.iterdir() if p.name.endswith(".dll") or ".so" in p.suffixes}
+
+
 def same(first, second):
     try:
         data = [Path(path).read_bytes() for path in (first, second)]
         if program(data[0]) != program(data[1]):
+            return False
+        left, right = libraries(first), libraries(second)
+        if left.keys() != right.keys() or any(path.read_bytes() != right[name].read_bytes() for name, path in left.items()):
             return False
     except (OSError, struct.error):
         return False

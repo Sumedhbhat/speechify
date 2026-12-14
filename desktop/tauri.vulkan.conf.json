@@ -1,0 +1,6 @@
+{
+  "build": { "features": ["vulkan"] },
+  "bundle": {
+    "resources": { "../.build/speech/vulkan/": "." }
+  }
+}

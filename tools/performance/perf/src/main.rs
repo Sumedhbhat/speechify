@@ -90,10 +90,6 @@ fn percentile(values: &[f64], at: f64) -> f64 {
     sorted[rank - 1]
 }
 
-fn env_path(name: &str) -> Result<PathBuf> {
-    env::var_os(name).map(PathBuf::from).ok_or(format!("{name} is not set"))
-}
-
 fn settings() -> Settings {
     let mut s = Settings::default();
     s.speech.language = "en".into();
@@ -118,12 +114,12 @@ fn destination(category: &str) -> (Target, Category) {
     )
 }
 
-fn transcription(runtime: &Path, model: &Path) -> Result<Value> {
+fn transcription(detector_path: &Path, model: &Path) -> Result<Value> {
     let pcm = audio::decode_wav(include_bytes!("../../../../packages/core/tests/fixtures/jfk.wav"))?;
     let start = Instant::now();
-    let engine = Engine::open(runtime, model, "cpu")?;
+    let engine = Engine::open(model, "cpu")?;
     let load_ms = ms(start);
-    let detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?;
+    let detector = Detector::open(detector_path, "cpu")?;
     let mut engine = engine.with_detector(detector);
     let settings = settings();
     let store = Store::memory();
@@ -374,7 +370,7 @@ fn run() -> Result<()> {
     let scenarios: Vec<Scenario> =
         serde_json::from_slice(&fs::read(cases).map_err(|e| e.to_string())?).map_err(|e| format!("{cases}: {e}"))?;
     validate(&scenarios)?;
-    let runtime = env_path("SPEECHIFY_NATIVE_DIR")?;
+    let detector = Path::new("packages/core/resources").join(DETECTOR_FILE);
     let speech = catalog::find(&DEFAULTS.speech_model)?;
     let models_dir = env::var_os("PERF_MODELS_DIR").map_or_else(|| PathBuf::from(".build/models"), PathBuf::from);
     let speech_path = if catalog::installed(&models_dir, &speech) {
@@ -383,7 +379,7 @@ fn run() -> Result<()> {
         eprintln!("downloading {}", speech.id);
         catalog::download(&models_dir, &speech, &mut |_, _| true)?
     };
-    let heard = transcription(&runtime, &speech_path)?;
+    let heard = transcription(&detector, &speech_path)?;
     eprintln!("transcription {:.0} ms", heard["time_ms"]);
     let (rules_ms, rule_rows) = rules(&scenarios);
     let llm = match (env::var("PERF_LLM_URL"), env::var("PERF_LLM_MODEL")) {

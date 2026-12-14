@@ -5,7 +5,6 @@ use speechify_application::library::Library;
 use speechify_application::models::Downloads;
 use speechify_application::shortcuts::Tracker;
 use speechify_os::keys::Keyboard;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -44,7 +43,6 @@ pub struct Shared {
     stopped: (Mutex<bool>, Condvar),
     queued_inputs: AtomicUsize,
     pub downloads: Downloads,
-    pub runtime_dir: PathBuf,
     pub keyboard_available: AtomicBool,
 }
 
@@ -90,7 +88,6 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
         stopped: (Mutex::new(false), Condvar::new()),
         queued_inputs: AtomicUsize::new(0),
         downloads: Downloads::default(),
-        runtime_dir: crate::wiring::runtime_dir(&app),
         keyboard_available: AtomicBool::new(keyboard_available),
     });
     let _ = shared.rebind();
