@@ -2,8 +2,7 @@ use super::{heard, raw_mode};
 use crate::trace::traced;
 use speechify_core::context::{Category, Target};
 use speechify_core::llm::Scripted;
-use speechify_core::pipeline::text::steps::LANGUAGE_MODEL;
-use speechify_core::pipeline::text::{Part, TextContext};
+use speechify_core::pipeline::text::{CleanStep, Part, TextContext};
 use speechify_core::services::{Services, Vocabulary};
 use speechify_core::settings::Settings;
 use speechify_core::store::{Clock, Store};
@@ -28,7 +27,7 @@ fn ask_traced(settings: Settings, llm: &Scripted, cooling: bool, context: &mut T
         rewriter: Some(llm),
         cooling,
     };
-    let (text, trace) = traced(|| LANGUAGE_MODEL.apply(context.spoken.clone(), context, &services));
+    let (text, trace) = traced(|| CleanStep::LanguageModel.apply(context.spoken.clone(), context, &services));
     let asked = trace
         .spans()
         .into_iter()
@@ -129,7 +128,7 @@ fn the_model_is_not_asked_when_cleanup_is_off_disabled_or_too_short() {
 fn without_a_model_the_step_changes_nothing() {
     let services = super::services(Settings::default(), &Store::memory());
     let mut context = dictation();
-    let (text, trace) = traced(|| LANGUAGE_MODEL.apply(SAID.into(), &mut context, &services));
+    let (text, trace) = traced(|| CleanStep::LanguageModel.apply(SAID.into(), &mut context, &services));
     assert_eq!(text, SAID);
     assert_eq!((context.fallback, trace.spans().is_empty()), (None, true));
 }
@@ -163,7 +162,7 @@ fn the_model_is_told_the_destination_vocabulary_examples_and_what_came_before() 
     let part = Part::Block { said: 40, last: true };
     let mut context = TextContext::new(part, "We met today.", &target, Category::Work);
     context.hear("tell sumit the plan for the launch today");
-    LANGUAGE_MODEL.apply(context.spoken.clone(), &mut context, &services);
+    CleanStep::LanguageModel.apply(context.spoken.clone(), &mut context, &services);
     let (system, user) = llm.seen.borrow()[0].clone();
     assert!(system.contains("Destination: Work messages") && system.contains("Sumedh"));
     assert!(system.contains("RAW: uh ping me\nRESULT: Ping me."));

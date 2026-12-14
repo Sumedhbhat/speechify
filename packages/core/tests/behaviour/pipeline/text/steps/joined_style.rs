@@ -1,11 +1,17 @@
 use super::run_in;
 use speechify_core::context::Category;
-use speechify_core::pipeline::text::steps::JOINED_STYLE;
-use speechify_core::pipeline::text::Part;
+use speechify_core::pipeline::text::{CleanStep, Part};
 use speechify_core::settings::Settings;
 
 fn join(category: Category, joined: &str) -> String {
-    run_in(&JOINED_STYLE, Settings::default(), Part::Dictation, category, joined).0
+    run_in(
+        CleanStep::JoinedStyle,
+        Settings::default(),
+        Part::Dictation,
+        category,
+        joined,
+    )
+    .0
 }
 
 #[test]

@@ -1,7 +1,7 @@
-use super::text::steps::ENTER_COMMAND;
-use super::text::{clean_part, Cleaned, Composed, Part, TextContext};
+use super::text::{Cleaned, Composed, Part, TextContext, ENTER_COMMAND};
 use crate::context::{Category, Target};
 use crate::llm::Rewriter;
+use crate::pipeline::DICTATION_CLEANER;
 use crate::services::{RewriteCircuit, Services, Vocabulary};
 use crate::settings::{Cleanup, Settings};
 use crate::store::Store;
@@ -88,7 +88,7 @@ pub(crate) fn compose_dictation(
     let words = spoken_words(raw, to);
     let services = services(to, circuit.cooling(now_ms), words, 0);
     let context = TextContext::new(Part::Dictation, "", to.target, to.category);
-    let cleaned = clean_part(raw, context, &services);
+    let cleaned = DICTATION_CLEANER.clean(raw, context, &services);
     conclude(cleaned, &services.vocabulary, to, (circuit, now_ms), true)
 }
 

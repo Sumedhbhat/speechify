@@ -1,6 +1,6 @@
 use super::Controller;
 use crate::services::{Engines, Platform};
-use speechify_core::pipeline::Pipeline;
+use speechify_core::pipeline::DictationPipeline;
 use speechify_core::settings::Settings;
 
 impl<P: Platform, E: Engines> Controller<P, E> {
@@ -12,7 +12,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         self.sync_rewrite_settings(settings);
         let Ok((recognizer, rewriter)) = self.engines.everyday(settings) else { return };
         let now_ms = self.platform.monotonic_ms();
-        Pipeline::new(settings, &self.store, recognizer, rewriter).listen(
+        DictationPipeline::new(settings, &self.store, recognizer, rewriter).listen(
             &mut self.draft,
             &pending,
             &self.target,

@@ -15,8 +15,8 @@ mod style;
 mod tidy;
 
 use speechify_core::context::{Category, Target};
-use speechify_core::pipeline::text::steps;
-use speechify_core::pipeline::text::{Part, Step, TextContext};
+use speechify_core::pipeline::text::CleanStep::*;
+use speechify_core::pipeline::text::{CleanStep, Part, TextContext};
 use speechify_core::services::{Services, Vocabulary};
 use speechify_core::settings::{Cleanup, Settings};
 use speechify_core::store::Store;
@@ -37,18 +37,24 @@ pub fn heard(part: Part, category: Category, said: &str) -> TextContext {
     context
 }
 
-pub fn apply(step: &Step, services: &Services, context: &mut TextContext) -> String {
+pub fn apply(step: CleanStep, services: &Services, context: &mut TextContext) -> String {
     let said = context.spoken.clone();
     step.apply(said, context, services)
 }
 
-pub fn run_in(step: &Step, settings: Settings, part: Part, category: Category, said: &str) -> (String, TextContext) {
+pub fn run_in(
+    step: CleanStep,
+    settings: Settings,
+    part: Part,
+    category: Category,
+    said: &str,
+) -> (String, TextContext) {
     let mut context = heard(part, category, said);
     let text = apply(step, &services(settings, &Store::memory()), &mut context);
     (text, context)
 }
 
-pub fn run(step: &Step, settings: Settings, said: &str) -> (String, TextContext) {
+pub fn run(step: CleanStep, settings: Settings, said: &str) -> (String, TextContext) {
     run_in(step, settings, Part::Dictation, Category::Other, said)
 }
 
@@ -58,19 +64,19 @@ pub fn raw_mode() -> Settings {
     settings
 }
 
-fn formatting() -> Vec<(&'static Step, &'static str)> {
+fn formatting() -> Vec<(CleanStep, &'static str)> {
     vec![
-        (&steps::RESTART, "Run the tests, run the unit tests."),
-        (&steps::COLLAPSE, "two  spaces"),
-        (&steps::FILLERS, "um we should go"),
-        (&steps::BACKTRACK, "Meet on Monday. No wait, Tuesday."),
-        (&steps::SPOKEN, "milk new line eggs"),
-        (&steps::NUMBERS, "I need twenty five copies"),
-        (&steps::LISTS, "one buy milk two call mom three pay bills"),
-        (&steps::REGROUP, "It cost 250,000."),
-        (&steps::SPELLING, "the color is fine"),
-        (&steps::TIDY, "hello , world"),
-        (&steps::STYLE, "See you at the office"),
+        (Restart, "Run the tests, run the unit tests."),
+        (Collapse, "two  spaces"),
+        (Fillers, "um we should go"),
+        (Backtrack, "Meet on Monday. No wait, Tuesday."),
+        (Spoken, "milk new line eggs"),
+        (Numbers, "I need twenty five copies"),
+        (Lists, "one buy milk two call mom three pay bills"),
+        (Regroup, "It cost 250,000."),
+        (Spelling, "the color is fine"),
+        (Tidy, "hello , world"),
+        (Style, "See you at the office"),
     ]
 }
 

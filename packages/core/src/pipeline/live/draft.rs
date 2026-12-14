@@ -3,8 +3,8 @@ use crate::format;
 use crate::job::Job;
 use crate::pipeline::compose::{conclude, services, Destination};
 use crate::pipeline::recognize::Live;
-use crate::pipeline::text::steps::ENTER_COMMAND;
-use crate::pipeline::text::{clean_part, clean_until_rewritten, Composed, Part, Ran, TextContext};
+use crate::pipeline::text::{CleanupResult, Composed, Part, TextContext, ENTER_COMMAND};
+use crate::pipeline::DICTATION_CLEANER;
 use crate::services::{RewriteCircuit, Services, Vocabulary};
 use crate::settings::Settings;
 use crate::trace::Trace;
@@ -24,7 +24,7 @@ pub struct Draft {
 
 #[derive(Debug)]
 struct Cleaning {
-    job: Job<Ran>,
+    job: Job<CleanupResult>,
     block: Waiting,
 }
 
@@ -111,12 +111,12 @@ impl Draft {
                     rewriter: Some(model.as_ref()),
                     cooling: false,
                 };
-                Ok(clean_until_rewritten(&text, context, &services))
+                Ok(DICTATION_CLEANER.start(&text, context, &services))
             });
             self.cleaning = Some(Cleaning { job, block });
             return landed;
         }
-        let cleaned = clean_part(&pending, context, &services);
+        let cleaned = DICTATION_CLEANER.clean(&pending, context, &services);
         let part = conclude(cleaned, &services.vocabulary, to, (circuit, now_ms), false);
         self.used = upto;
         self.keep(pending, part);
@@ -134,7 +134,13 @@ impl Draft {
         }
     }
 
-    fn land(&mut self, block: Waiting, answer: Result<Ran>, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
+    fn land(
+        &mut self,
+        block: Waiting,
+        answer: Result<CleanupResult>,
+        to: &Destination,
+        circuit: (&mut RewriteCircuit, u64),
+    ) {
         let services = Services {
             settings: if answer.is_ok() { Arc::new(to.settings.clone()) } else { block.settings },
             vocabulary: block.vocabulary,
@@ -142,9 +148,9 @@ impl Draft {
             cooling: false,
         };
         let cleaned = match answer {
-            Ok(ran) => ran.finish(to.category, &services),
+            Ok(ran) => DICTATION_CLEANER.finish(ran, to.category, &services),
             Err(lost) => {
-                let mut cleaned = clean_part(&block.raw, block.context, &services);
+                let mut cleaned = DICTATION_CLEANER.clean(&block.raw, block.context, &services);
                 if let Some(composed) = cleaned.composed.as_mut() {
                     composed.fallback = Some(lost);
                 }

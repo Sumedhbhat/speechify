@@ -28,7 +28,7 @@ fn a_long_dictation_is_cleaned_up_in_blocks_while_it_is_spoken() {
         ]);
     let request = request(&audio, "WhatsApp");
     let mut circuit = RewriteCircuit::default();
-    let mut pipeline = Pipeline::new(&settings, &store, &mut asr, Some(&llm));
+    let mut pipeline = DictationPipeline::new(&settings, &store, &mut asr, Some(&llm));
     pipeline.listen(
         &mut draft,
         &audio[..5000 * 16],
@@ -160,7 +160,7 @@ fn a_shared_model_cleans_up_a_block_on_its_own_thread() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert!(!draft.cleaning());
-    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, record, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -192,7 +192,7 @@ fn finishing_waits_for_a_block_still_with_the_model() {
     let mut circuit = RewriteCircuit::default();
     assert!(!draft.clean(&to, (&mut circuit, 0)));
     assert!(draft.cleaning());
-    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, record, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -226,7 +226,7 @@ fn a_dictionary_change_while_the_model_thinks_counts_the_right_entry() {
     assert!(!draft.clean(&to, (&mut circuit, 0)));
     store.add_word("zzz", "aardvark", "manual", NOW).unwrap();
     drop(thinking);
-    let (paste, _, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, _, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio[..5000 * 16], "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -259,7 +259,7 @@ fn a_block_the_model_rewrote_is_finished_with_the_settings_current_when_it_lands
         let thinking = llm.0.lock().unwrap();
         assert!(!draft.clean(&to, (&mut circuit, 0)));
         drop(thinking);
-        let (paste, record, _) = text(Pipeline::new(&landing, &store, &mut asr, Some(&llm)).finish(
+        let (paste, record, _) = text(DictationPipeline::new(&landing, &store, &mut asr, Some(&llm)).finish(
             &request(&audio[..5000 * 16], app),
             &mut draft,
             (&mut circuit, 0),
@@ -347,7 +347,7 @@ fn a_block_whose_cleanup_was_lost_is_finished_by_the_rules_and_counts_as_a_failu
     assert!(!draft.clean(&to, (&mut circuit, 0)));
     assert!(draft.cleaning());
     assert_eq!(Panics.model(), "lost");
-    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&Lost)).finish(
+    let (paste, record, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&Lost)).finish(
         &request(&audio, "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -387,7 +387,7 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     let mut asr = Fixed::detecting(&[&ending]);
     let mut draft = drafted(&mut asr, &audio);
     assert!(!draft.clean(&to, (&mut circuit, 0)));
-    let (paste, _, enter) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, _, enter) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio[..5000 * 16], "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -405,7 +405,7 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     let mut asr = Fixed::detecting(&[FIRST, "scratch that we ship on friday"]);
     let mut draft = drafted(&mut asr, &audio);
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let (paste, _, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, _, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -430,7 +430,7 @@ fn press_enter_and_corrections_keep_their_meaning_across_blocks() {
     let now = &longer[draft.live.consumed_samples()..];
     assert!(draft.live.advance(now, &mut asr, &hint).unwrap());
     assert!(!draft.clean(&to, (&mut circuit, 0)));
-    let (paste, _, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, _, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&longer, "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -473,7 +473,7 @@ fn blocks_a_streaming_model_heard_differently_in_the_end_are_cleaned_up_again() 
         .unwrap());
     let mut draft = Draft::new(live);
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, record, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -522,7 +522,7 @@ fn blocks_count_the_whole_dictation_for_the_model_and_the_dictionary() {
     assert!(draft.clean(&to, (&mut circuit, 0)));
     assert_eq!(llm.seen.borrow().len(), 1);
     assert_eq!(store.dictionary().unwrap()[0].hits, 0);
-    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, record, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -552,7 +552,7 @@ fn joined(app: &str, category: Category, (block, answer): (&str, &str), (rest, l
         rewriter: Some(&llm),
     };
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let (paste, _, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, _, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, app),
         &mut draft,
         (&mut circuit, 0),
@@ -630,7 +630,7 @@ fn blocks_skip_what_came_to_nothing() {
         rewriter: Some(&llm),
     };
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let (paste, record, _) = text(Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let (paste, record, _) = text(DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "Windows Terminal"),
         &mut draft,
         (&mut circuit, 0),
@@ -646,7 +646,7 @@ fn blocks_skip_what_came_to_nothing() {
         ..to
     };
     assert!(draft.clean(&to, (&mut circuit, 0)));
-    let outcome = Pipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
+    let outcome = DictationPipeline::new(&settings, &store, &mut asr, Some(&llm)).finish(
         &request(&audio, "A"),
         &mut draft,
         (&mut circuit, 0),
@@ -661,7 +661,7 @@ fn command_mode_listens_without_cleaning_the_instruction_in_blocks() {
     let mut asr = Fixed::detecting(&[FIRST]);
     let llm = Scripted::new(vec![]);
     let mut draft = Draft::default();
-    let mut pipeline = Pipeline::new(&settings, &store, &mut asr, Some(&llm));
+    let mut pipeline = DictationPipeline::new(&settings, &store, &mut asr, Some(&llm));
     pipeline.listen(
         &mut draft,
         &spoken()[..5000 * 16],

@@ -4,7 +4,7 @@ use speechify_core::asr::Recognizer;
 use speechify_core::audio::Chime;
 use speechify_core::context::Target;
 use speechify_core::llm::Rewriter;
-use speechify_core::pipeline::{Draft, Outcome, Pipeline, Request};
+use speechify_core::pipeline::{DictationPipeline, Draft, Outcome, Request};
 use speechify_core::settings::Settings;
 use speechify_core::store;
 
@@ -33,7 +33,7 @@ impl<P: Platform, E: Engines> Controller<P, E> {
         let mut active = settings.clone();
         active.rewrite.enabled &= !self.rewrite_circuit.cooling(now_ms) || command;
         let outcome = load(&mut self.engines, &active).and_then(|(recognizer, rewriter)| {
-            Pipeline::new(&active, &self.store, recognizer, rewriter).finish(
+            DictationPipeline::new(&active, &self.store, recognizer, rewriter).finish(
                 &request,
                 &mut draft,
                 (&mut self.rewrite_circuit, now_ms),

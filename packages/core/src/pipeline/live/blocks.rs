@@ -1,6 +1,7 @@
 use crate::format;
 use crate::pipeline::compose::{conclude, services, spoken_words, Destination};
-use crate::pipeline::text::{clean_part, steps::JOINED_STYLE, Composed, Part, TextContext};
+use crate::pipeline::text::{CleanStep, Composed, Part, TextContext};
+use crate::pipeline::DICTATION_CLEANER;
 use crate::services::RewriteCircuit;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -36,7 +37,7 @@ pub(crate) fn finish_blocks(
     let services = services(to, circuit.cooling(now_ms), words, said);
     let part = Part::Block { said, last: true };
     let context = TextContext::new(part, &before, to.target, to.category);
-    let cleaned = clean_part(&rest, context, &services);
+    let cleaned = DICTATION_CLEANER.clean(&rest, context, &services);
     let last = conclude(cleaned, &services.vocabulary, to, (circuit, now_ms), false);
     let press_enter = last.as_ref().is_some_and(|block| block.press_enter);
     if let Some(last) = last {
@@ -48,7 +49,7 @@ pub(crate) fn finish_blocks(
     );
     let mut context = TextContext::new(Part::Dictation, "", to.target, to.category);
     context.hear(&joined);
-    let text = JOINED_STYLE.apply(joined, &mut context, &services);
+    let text = CleanStep::JoinedStyle.apply(joined, &mut context, &services);
     let fired: Vec<_> = blocks
         .iter()
         .flat_map(|(_, block)| block.fired.iter().copied())

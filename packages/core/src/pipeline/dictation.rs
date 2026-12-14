@@ -3,6 +3,7 @@ use super::compose::{compose_dictation, Destination};
 use super::live::{finish_blocks, Draft};
 use super::recognize::Transcript;
 use super::request::{paste_form, record_cleanup, recorded, Outcome, Request};
+use super::text::{CleanStep, Cleaner};
 use super::Composed;
 use crate::asr::{Hint, Recognizer};
 use crate::context::{categorize, Category, Target};
@@ -12,6 +13,27 @@ use crate::settings::Settings;
 use crate::store::{Dictation, Store};
 use crate::trace::{Span, Stage, Trace};
 use crate::{audio, format, Result};
+use std::sync::LazyLock;
+
+pub static DICTATION_CLEANER: LazyLock<Cleaner> = LazyLock::new(|| {
+    use CleanStep::*;
+    Cleaner::new([
+        PressEnter,
+        Restart,
+        Collapse,
+        Fillers,
+        Backtrack,
+        Spoken,
+        Numbers,
+        Lists,
+        LanguageModel,
+        Regroup,
+        Spelling,
+        Replacements,
+        Tidy,
+        Style,
+    ])
+});
 
 pub fn run(
     request: &Request,
@@ -20,21 +42,21 @@ pub fn run(
     recognizer: &mut dyn Recognizer,
     rewriter: Option<&dyn Rewriter>,
 ) -> Result<Outcome> {
-    Pipeline::new(settings, store, recognizer, rewriter).finish(
+    DictationPipeline::new(settings, store, recognizer, rewriter).finish(
         request,
         &mut Draft::default(),
         (&mut RewriteCircuit::default(), 0),
     )
 }
 
-pub struct Pipeline<'a> {
+pub struct DictationPipeline<'a> {
     settings: &'a Settings,
     store: &'a Store,
     recognizer: &'a mut dyn Recognizer,
     rewriter: Option<&'a dyn Rewriter>,
 }
 
-impl<'a> Pipeline<'a> {
+impl<'a> DictationPipeline<'a> {
     pub fn new(
         settings: &'a Settings,
         store: &'a Store,

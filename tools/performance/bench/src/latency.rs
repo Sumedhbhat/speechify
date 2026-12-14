@@ -8,7 +8,7 @@ use speechify_core::{
     llm::{Chat, Rewriter},
     native::{Detector, Engine, DETECTOR_FILE},
     pipeline::recognize::{Cuts, Live},
-    pipeline::{self, Destination, Draft, Outcome, Pipeline, Request},
+    pipeline::{self, Destination, DictationPipeline, Draft, Outcome, Request},
     services::RewriteCircuit,
     store::Store,
     Result,
@@ -175,7 +175,7 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
             }
             let left_ms = (samples.len() - live.consumed_samples()) as f64 / 16.0;
             let finish_started = Instant::now();
-            let outcome = Pipeline::new(&settings_for_run, &store, &mut engine, None).finish(
+            let outcome = DictationPipeline::new(&settings_for_run, &store, &mut engine, None).finish(
                 &request(&samples),
                 &mut pipeline::Draft::new(live),
                 (&mut RewriteCircuit::default(), 0),
@@ -261,7 +261,7 @@ pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: 
                 }
             }
         }
-        let outcome = Pipeline::new(&settings_for_run, &store, &mut engine, Some(&inline)).finish(
+        let outcome = DictationPipeline::new(&settings_for_run, &store, &mut engine, Some(&inline)).finish(
             &request(&samples),
             &mut draft,
             (&mut RewriteCircuit::default(), 0),
