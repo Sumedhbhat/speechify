@@ -1,9 +1,10 @@
-use super::blocks::join_blocks;
+use super::blocks::{finish_blocks, join_blocks};
 use crate::context::Category;
 use crate::format;
 use crate::job::Job;
-use crate::pipeline::compose::{conclude, services, Destination};
-use crate::pipeline::recognize::Live;
+use crate::pipeline::compose::{compose_dictation, conclude, services, Destination};
+use crate::pipeline::dictation::record_cleanup;
+use crate::pipeline::recognize::{Live, Transcript};
 use crate::pipeline::text::steps::press_enter::PRESS_ENTER;
 use crate::pipeline::text::{clean_part, clean_until_rewritten, dictation_steps, Cleaned, Composed, Part, Ran, Where};
 use crate::services::{RewriteCircuit, Services, SharedServices, Vocabulary};
@@ -18,9 +19,9 @@ pub const BLOCK_WORDS: usize = 40;
 pub struct Draft {
     pub live: Live,
     cleaning: Option<Cleaning>,
-    pub(crate) blocks: Vec<(String, Composed)>,
-    pub(crate) used: usize,
-    pub(crate) whole: bool,
+    blocks: Vec<(String, Composed)>,
+    used: usize,
+    whole: bool,
 }
 
 #[derive(Debug)]
@@ -153,8 +154,53 @@ impl Draft {
         self.cleaning.is_some()
     }
 
+    pub(in crate::pipeline) fn finish(
+        &mut self,
+        heard: &Transcript,
+        to: &Destination,
+        (circuit, now_ms): (&mut RewriteCircuit, u64),
+    ) -> Option<Composed> {
+        if self.cleaning() {
+            self.settle(to, (&mut *circuit, now_ms));
+        }
+        self.clean_up(heard, to, (circuit, now_ms))
+    }
+
+    #[tracing::instrument(
+    name = "cleanup",
+    skip_all,
+    fields(dictation.words, dictation.rewritten, dictation.rewrite_model, dictation.fixes)
+)]
+    fn clean_up(
+        &mut self,
+        heard: &Transcript,
+        to: &Destination,
+        circuit: (&mut RewriteCircuit, u64),
+    ) -> Option<Composed> {
+        let composed = self.compose_text(heard, to, circuit)?;
+        record_cleanup(&composed.text, composed.rewritten, to.rewriter);
+        tracing::Span::current().record("dictation.fixes", composed.fixes);
+        Some(composed)
+    }
+
+    fn compose_text(
+        &mut self,
+        heard: &Transcript,
+        to: &Destination,
+        circuit: (&mut RewriteCircuit, u64),
+    ) -> Option<Composed> {
+        let blocks = std::mem::take(&mut self.blocks);
+        let rest = &heard.parts[self.used.min(heard.parts.len())..];
+        let factories = dictation_steps();
+        if self.used == 0 || self.whole || heard.revised || format::reaches_back(&rest.join(" ")) {
+            compose_dictation(&heard.raw, to, circuit, factories)
+        } else {
+            finish_blocks(blocks, rest, to, circuit, factories)
+        }
+    }
+
     #[tracing::instrument(name = "settle", skip_all)]
-    pub(crate) fn settle(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
+    fn settle(&mut self, to: &Destination, circuit: (&mut RewriteCircuit, u64)) {
         if let Some(Cleaning { job, block }) = self.cleaning.take() {
             self.land(block, job.wait(), to, circuit);
         }

@@ -19,7 +19,7 @@ pub(crate) fn join_blocks<'a>(blocks: impl Iterator<Item = (&'a str, &'a str)>, 
     joined
 }
 
-pub(crate) fn finish_blocks(
+pub(super) fn finish_blocks(
     blocks: Vec<(String, Composed)>,
     rest: &[String],
     to: &Destination,
