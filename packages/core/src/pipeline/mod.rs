@@ -1,6 +1,7 @@
 pub mod audio;
 mod command;
 mod compose;
+mod dictation;
 mod live;
 pub mod recognize;
 mod request;

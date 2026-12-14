@@ -411,8 +411,16 @@ fn command_mode_rewrites_the_selection() {
     req.selection = "helo wrld";
     let mut asr = Fixed::new(&["fix the typos", "fix the typos", "fix the typos"]);
     let llm = Scripted::new(vec![Ok("\"Hello world\"".into()), Ok(" ".into())]);
-    let (paste, record, _) = text(run(&req, &settings, &store, &mut asr, Some(&llm)));
+    req.target.process = "notes.exe".into();
+    req.target.title = "Meeting notes".into();
+    let (paste, record, enter) = text(run(&req, &settings, &store, &mut asr, Some(&llm)));
     assert_eq!(paste, "Hello world");
+    assert_eq!(record.text, paste);
+    assert_eq!(record.app, req.target.app);
+    assert_eq!(record.process, req.target.process);
+    assert_eq!(record.title, req.target.title);
+    assert_eq!(record.offset_min, req.clock.offset_min);
+    assert_eq!((record.fixes, enter), (0, false));
     assert!(record.command && record.rewritten);
     assert_eq!((record.words, record.rewrite_model.as_str()), (2, "scripted"));
     assert_eq!(record.raw, "fix the typos");
