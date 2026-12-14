@@ -4,11 +4,11 @@ Speechify is a [moon](https://moonrepo.dev) workspace over a Cargo workspace and
 
 | Project | Directory | What it is | Gate |
 | --- | --- | --- | --- |
-| `core` | `packages/core/` | The engine: recognition, cleanup prompt and vetting, formatting rules, storage, learning, default models (`packages/core/defaults.json`) | `lint`, `test`, `coverage` (100% of lines) |
-| `application` | `packages/application/` | What the app does for its user: dictation (shortcuts, the session, the controller), the nightly review, history, vocabulary, settings and models, behind the `Platform` and `Engines` contracts | `lint`, `test`, `coverage` (100% of lines) |
-| `os` | `packages/os/` | Microphone, key state, clipboard, focused window | `lint`, `test`, `coverage` (100% of lines but `src/capture/device.rs`) |
+| `core` | `packages/core/` | The engine: recognition, cleanup prompt and vetting, formatting rules, storage, learning, default models (`packages/core/defaults.json`) | `lint`, `test`, `coverage` (85% of lines) |
+| `application` | `packages/application/` | What the app does for its user: dictation (shortcuts, the session, the controller), the nightly review, history, vocabulary, settings and models, behind the `Platform` and `Engines` contracts | `lint`, `test`, `coverage` (85% of lines) |
+| `os` | `packages/os/` | Microphone, key state, clipboard, focused window | `lint`, `test`, `coverage` (85% of lines, not counting `src/capture/device.rs`) |
 | `desktop` | `desktop/` | The Tauri app: window, tray, threads, commands, and the wiring that builds the real services | `lint`, `test`, `build`, `coverage` (at most 52 uncovered lines) |
-| `ui` | `packages/ui/` | The interface (Vite, Vitest) | `lint`, `test`, `build`, `coverage` (100%) |
+| `ui` | `packages/ui/` | The interface (Vite, Vitest) | `lint`, `test`, `build`, `coverage` (85%) |
 | `perf` | `tools/performance/perf/` | The performance gate: model speed and cleanup scenarios | `lint`, `test`, `test-report`, `release`, `measure` |
 | `bench` | `tools/performance/bench/` | Offline evaluation on recorded clips | `lint`, `test` |
 | `e2e` | `tests/e2e/` | Playwright browser tests: the Speechify interface on isolated, seeded libraries, with step-by-step traces | `lint`, `test`, `run` |

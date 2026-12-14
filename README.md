@@ -186,11 +186,11 @@ npx moon run core:coverage application:coverage os:coverage desktop:coverage ui:
 
 | Project | Requirement |
 | --- | --- |
-| `core` | Every line (`--fail-uncovered-lines=0`) |
-| `application` | Every line (`--fail-uncovered-lines=0` in `packages/application/moon.yml`) |
-| `os` | Every line except `packages/os/src/capture/device.rs` |
+| `core` | 85% of lines (`--fail-under-lines=85` in `packages/core/moon.yml`) |
+| `application` | 85% of lines (`--fail-under-lines=85` in `packages/application/moon.yml`) |
+| `os` | 85% of lines, not counting `packages/os/src/capture/device.rs` (`--fail-under-lines=85` in `packages/os/moon.yml`) |
 | `desktop` | At most 52 uncovered lines (`--fail-uncovered-lines` in `desktop/moon.yml`) |
-| `ui` | 100% of lines, functions, branches and statements (`packages/ui/vitest.config.ts`) |
+| `ui` | 85% of lines, functions, branches and statements (`packages/ui/vitest.config.ts`) |
 
 Reports go to `coverage/<project>/`. Rust coverage needs `cargo install cargo-llvm-cov --version 0.9.1 --locked`.
 

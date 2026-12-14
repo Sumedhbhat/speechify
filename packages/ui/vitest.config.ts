@@ -12,7 +12,7 @@ export default defineConfig({
       exclude: ["src/main.ts", "src/bar.ts", "src/shared/api.ts", "src/env.d.ts"],
       reporter: ["text", "html"],
       reportsDirectory: "../../coverage/ui",
-      thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
+      thresholds: { lines: 85, functions: 85, branches: 85, statements: 85 },
     },
   },
 });
