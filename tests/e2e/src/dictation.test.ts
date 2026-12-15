@@ -1,4 +1,4 @@
-import { run } from "@speechify/core"
+import { run, TextPipeline } from "@speechify/core"
 import * as TranscribeCpp from "@speechify/transcribe-cpp"
 import { Effect, Exit, Layer, ManagedRuntime, Scope } from "effect"
 import assert from "node:assert/strict"
@@ -22,7 +22,9 @@ before(async () => {
   const model = await runtime.runPromise(modelPath)
   replay = await runtime.runPromise(makeReplay)
   scope = await runtime.runPromise(Scope.make())
-  const program = run.pipe(Effect.provide(Layer.merge(replay.platform, TranscribeCpp.layer(model))))
+  const program = run.pipe(
+    Effect.provide(Layer.mergeAll(replay.platform, TranscribeCpp.layer(model), TextPipeline.rules))
+  )
   await runtime.runPromise(Effect.forkIn(program, scope))
   await perform(replay.waitFor("Ready"))
 })
