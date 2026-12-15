@@ -20,6 +20,7 @@ test("fillers are removed and the sentence still reads", async () => {
   assert.equal(await cleaned("Uh, um."), "")
   assert.equal(await cleaned("That is done, um."), "That is done.")
   assert.equal(await cleaned("Hello\num next line"), "Hello\nNext line")
+  assert.equal(await cleaned("Hi , um."), "Hi.")
 })
 
 test("words that only look like fillers stay", async () => {
@@ -43,6 +44,8 @@ test("names, paths and links keep their shape", async () => {
   assert.equal(await cleaned("iPhone sales rose."), "iPhone sales rose.")
   assert.equal(await cleaned("open .env and https://example.com/a_b"), "Open .env and https://example.com/a_b")
   assert.equal(await cleaned("hello , world ."), "Hello, world.")
+  assert.equal(await cleaned("src/ holds it, use /etc etc."), "src/ holds it, use /etc etc.")
+  assert.equal(await cleaned("one\rtwo\u2028three"), "One\nTwo\nThree")
 })
 
 test("ordinary sentences and line breaks are left alone", async () => {

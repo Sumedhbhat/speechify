@@ -1,11 +1,14 @@
-import { isPlainWord, mapLines, splitWord } from "./words.ts"
+import { endsWithPunctuationOnly, isPlainWord, mapLines, splitWord } from "./words.ts"
 
 const isStandalonePunctuation = (token: string) => /^[,.?!;:]+$/.test(token)
 
 const capitaliseIfPlain = (token: string) => {
   const word = splitWord(token)
-  const plain = word.leading === "" && isPlainWord(word) && word.core === word.core.toLowerCase()
-  return plain ? token.charAt(0).toUpperCase() + token.slice(1) : token
+  const plain = word.leading === "" && isPlainWord(word) && endsWithPunctuationOnly(word)
+    && word.core === word.core.toLowerCase()
+  if (!plain) return token
+  const [first = "", ...rest] = token
+  return first.toUpperCase() + rest.join("")
 }
 
 const tidyLine = (tokens: ReadonlyArray<string>) => {
