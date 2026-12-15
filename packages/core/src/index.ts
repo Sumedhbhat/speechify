@@ -1,7 +1,7 @@
-export { rule, ruleStages, TextPipeline, type TextStage } from "./cleanup/pipeline.ts"
 export { describe, type DictationError, PlatformError, RecognizerError } from "./errors.ts"
 export { Command, CommandLine, Event, Message, MessageLine } from "./events.ts"
 export {
+  changeVocabulary,
   defaultSettings,
   Entry,
   entryFor,
@@ -19,4 +19,6 @@ export { makeRemembering } from "./remembering.ts"
 export { nothingRemembered, remember, type Remembered, snapshot } from "./replay.ts"
 export { run } from "./run.ts"
 export { start } from "./start.ts"
+export { rule, ruleStages, type TextChoices, TextPipeline, type TextStage } from "./text/pipeline.ts"
+export { resolveTerms, Term } from "./text/terms.ts"
 export { fullText, Transcript } from "./transcript.ts"

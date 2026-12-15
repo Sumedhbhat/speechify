@@ -1,4 +1,12 @@
-import { defaultSettings, type Entry, type Message, type Settings } from "@speechify/core"
+import {
+  defaultSettings,
+  type Entry,
+  type Event,
+  type Message,
+  resolveTerms,
+  type Settings,
+  type Term
+} from "@speechify/core"
 import { emit } from "@tauri-apps/api/event"
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks"
 
@@ -13,6 +21,7 @@ declare global {
     speechifyBarRequests: Array<boolean>
     speechifyHistory: Array<Entry>
     speechifySavedSettings: Array<Settings>
+    speechifyVocabulary: ReadonlyArray<Term>
   }
 }
 
@@ -34,13 +43,27 @@ const answerReplay = async (id: string) => {
 }
 
 let currentSettings: Settings = defaultSettings
+let nextSeq = 1_000
+const saveMillis = 150
+let saving = Promise.resolve()
+
+const announce = async (id: string, event: Event) => {
+  await say({ _tag: "Numbered", seq: ++nextSeq, event })
+  await say({ _tag: "Answer", id })
+}
 
 const saveChanges = async (id: string, changes: Partial<Settings>) => {
   currentSettings = { ...currentSettings, ...changes }
   window.speechifySavedSettings.push(currentSettings)
-  const seq = 1_000 + window.speechifySavedSettings.length
-  await say({ _tag: "Numbered", seq, event: { _tag: "SettingsChanged", settings: currentSettings } })
-  await say({ _tag: "Answer", id })
+  await announce(id, { _tag: "SettingsChanged", settings: currentSettings })
+}
+
+const editVocabulary = (id: string, change: (terms: ReadonlyArray<Term>) => ReadonlyArray<Term>) => {
+  saving = saving.then(async () => {
+    await new Promise((resolve) => setTimeout(resolve, saveMillis))
+    window.speechifyVocabulary = resolveTerms(change(window.speechifyVocabulary))
+    await announce(id, { _tag: "VocabularyChanged", terms: window.speechifyVocabulary })
+  })
 }
 
 mockWindows(window.speechifyWindow ?? "main")
@@ -54,6 +77,10 @@ mockIPC((command, args) => {
   if (sent._tag === "Replay") void answerReplay(sent.id)
   if (sent._tag === "History") void say({ _tag: "History", id: sent.id, entries: window.speechifyHistory })
   if (sent._tag === "ChangeSettings") void saveChanges(sent.id, sent.changes)
+  if (sent._tag === "AddTerm") editVocabulary(sent.id, (terms) => [...terms, sent.term])
+  if (sent._tag === "RemoveTerm") {
+    editVocabulary(sent.id, (terms) => terms.filter((term: Term) => term.written !== sent.written))
+  }
 }, { shouldMockEvents: true })
 
 window.speechifySay = say

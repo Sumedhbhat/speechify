@@ -1,12 +1,13 @@
-import { defaultSettings, describe, Entry, Library, PlatformError, Settings } from "@speechify/core"
+import { defaultSettings, describe, Entry, Library, PlatformError, Settings, Term } from "@speechify/core"
 import { Effect, Layer, Option, Ref, Schema } from "effect"
 import { appendFile, mkdir, open, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 const settingsFile = "settings.json"
 const historyFile = "history.jsonl"
+const vocabularyFile = "vocabulary.json"
 
-const decodeSettings = Schema.decodeUnknownOption(Schema.fromJsonString(Settings))
+const Vocabulary = Schema.Array(Term)
 const decodeEntry = Schema.decodeUnknownOption(Schema.fromJsonString(Entry))
 const encodeEntry = Schema.encodeSync(Schema.fromJsonString(Entry))
 
@@ -44,15 +45,16 @@ const appendLine = async (path: string, line: string) => {
   await appendFile(path, `${start}${line}\n`)
 }
 
-const loadSettings = (path: string) =>
+const loadOrDefault = <A>(path: string, schema: Schema.Codec<A, unknown>, fallback: A) =>
   Effect.gen(function*() {
     const saved = yield* readOrEmpty(path)
-    if (saved === "") return defaultSettings
-    const decoded = decodeSettings(saved)
+    if (saved === "") return fallback
+    const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(schema))(saved)
     if (Option.isSome(decoded)) return decoded.value
-    yield* attempt(`keeping ${path}`, () => rename(path, path.replace(/\.json$/, ".damaged.json")))
-    yield* Effect.logWarning("settings.json could not be read; kept it as settings.damaged.json")
-    return defaultSettings
+    const damaged = path.replace(/\.json$/, ".damaged.json")
+    yield* attempt(`keeping ${path}`, () => rename(path, damaged))
+    yield* Effect.logWarning(`${path} could not be read; kept it as ${damaged}`)
+    return fallback
   })
 
 export const LibraryIn = (dir: string) =>
@@ -60,7 +62,8 @@ export const LibraryIn = (dir: string) =>
     Library,
     Effect.gen(function*() {
       yield* attempt(`creating ${dir}`, () => mkdir(dir, { recursive: true }))
-      const settings = yield* Ref.make(yield* loadSettings(join(dir, settingsFile)))
+      const settings = yield* Ref.make(yield* loadOrDefault(join(dir, settingsFile), Settings, defaultSettings))
+      const vocabulary = yield* Ref.make(yield* loadOrDefault(join(dir, vocabularyFile), Vocabulary, []))
       return {
         settings: Ref.get(settings),
         setSettings: (next: Settings) =>
@@ -73,7 +76,12 @@ export const LibraryIn = (dir: string) =>
           Effect.map(readOrEmpty(join(dir, historyFile)), (lines) =>
             lines.split("\n").flatMap((line) =>
               Option.toArray(decodeEntry(line))
-            ).toReversed().slice(0, newest))
+            ).toReversed().slice(0, newest)),
+        vocabulary: Ref.get(vocabulary),
+        setVocabulary: (terms: ReadonlyArray<Term>) =>
+          writeWhole(join(dir, vocabularyFile), JSON.stringify(terms, null, 2)).pipe(
+            Effect.andThen(Ref.set(vocabulary, terms))
+          )
       }
     })
   )

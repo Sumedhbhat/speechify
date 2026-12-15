@@ -1,4 +1,4 @@
-import { capitaliseIfPlain, isStandalonePunctuation, mapLines } from "./words.ts"
+import { capitaliseIfPlain, isStandalonePunctuation, mapLines } from "../tokens.ts"
 
 const isDangling = (token: string) => isStandalonePunctuation(token) && !/[.?!]/.test(token)
 

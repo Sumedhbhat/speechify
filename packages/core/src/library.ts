@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Ref, Schema } from "effect"
 import type { PlatformError } from "./errors.ts"
+import { resolveTerms, type Term } from "./text/terms.ts"
 
 const defaulted = <A>(schema: Schema.Codec<A, A>, value: A) =>
   schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)))
@@ -47,18 +48,31 @@ export class Library extends Context.Service<Library, {
   readonly setSettings: (settings: Settings) => Effect.Effect<void, PlatformError>
   readonly record: (entry: Entry) => Effect.Effect<void, PlatformError>
   readonly history: (newest: number) => Effect.Effect<ReadonlyArray<Entry>, PlatformError>
+  readonly vocabulary: Effect.Effect<ReadonlyArray<Term>>
+  readonly setVocabulary: (terms: ReadonlyArray<Term>) => Effect.Effect<void, PlatformError>
 }>()("@speechify/core/Library") {}
+
+export const changeVocabulary = (change: (terms: ReadonlyArray<Term>) => ReadonlyArray<Term>) =>
+  Effect.gen(function*() {
+    const library = yield* Library
+    const terms = resolveTerms(change(yield* library.vocabulary))
+    yield* library.setVocabulary(terms)
+    return terms
+  })
 
 export const inMemoryLibrary = Layer.effect(
   Library,
   Effect.gen(function*() {
     const settings = yield* Ref.make(defaultSettings)
     const entries = yield* Ref.make<ReadonlyArray<Entry>>([])
+    const terms = yield* Ref.make<ReadonlyArray<Term>>([])
     return {
       settings: Ref.get(settings),
       setSettings: (next: Settings) => Ref.set(settings, next),
       record: (entry: Entry) => Ref.update(entries, (all) => [entry, ...all]),
-      history: (newest: number) => Effect.map(Ref.get(entries), (all) => all.slice(0, newest))
+      history: (newest: number) => Effect.map(Ref.get(entries), (all) => all.slice(0, newest)),
+      vocabulary: Ref.get(terms),
+      setVocabulary: (next: ReadonlyArray<Term>) => Ref.set(terms, next)
     }
   })
 )

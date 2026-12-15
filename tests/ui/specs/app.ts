@@ -21,7 +21,8 @@ export const openApp = async (
     speechifyHoldReplay: holdReplay,
     speechifyWindow: windowLabel,
     speechifyHistory: history,
-    speechifySavedSettings: []
+    speechifySavedSettings: [],
+    speechifyVocabulary: []
   })
   await page.addInitScript({ path: fakeTauriScript })
   await page.goto(path)
@@ -35,6 +36,7 @@ export const openApp = async (
     releaseReplay: () => page.evaluate(() => window.speechifyReleaseReplay()),
     exit: () => page.evaluate(() => window.speechifyExit()),
     barRequests: () => page.evaluate(() => window.speechifyBarRequests),
-    savedSettings: () => page.evaluate(() => window.speechifySavedSettings)
+    savedSettings: () => page.evaluate(() => window.speechifySavedSettings),
+    vocabulary: () => page.evaluate(() => window.speechifyVocabulary)
   }
 }

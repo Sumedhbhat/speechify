@@ -1,15 +1,22 @@
-import { TextPipeline } from "@speechify/core"
+import { type Term, type TextChoices, TextPipeline } from "@speechify/core"
 import { Effect } from "effect"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-const cleaned = (text: string) =>
+const applied = (text: string, choices: TextChoices) =>
   Effect.runPromise(
     Effect.gen(function*() {
       const pipeline = yield* TextPipeline
-      return yield* pipeline.clean(text)
+      return yield* pipeline.clean(text, choices)
     }).pipe(Effect.provide(TextPipeline.rules))
   )
+
+const cleaned = (text: string) => applied(text, { cleanup: true, terms: [] })
+
+const withTerms = (terms: ReadonlyArray<readonly [string, ReadonlyArray<string>]>, cleanup = false) => {
+  const asTerms: ReadonlyArray<Term> = terms.map(([written, heard]) => ({ written, heard }))
+  return (text: string) => applied(text, { cleanup, terms: asTerms })
+}
 
 test("fillers are removed and the sentence still reads", async () => {
   assert.equal(
@@ -58,4 +65,47 @@ test("ordinary sentences and line breaks are left alone", async () => {
     await cleaned("Actually, I think we're fine with the current plan."),
     "Actually, I think we're fine with the current plan."
   )
+})
+
+test("your words replace what was misheard", async () => {
+  const words = withTerms([
+    ["Priya", ["pria", "pre ya", "priya"]],
+    ["Kubernetes", ["cooper netties"]],
+    ["PostgreSQL", []],
+    ["Pre-release", ["pre ya know"]]
+  ])
+  assert.equal(await words("Ask pria about the cooper netties setup."), "Ask Priya about the Kubernetes setup.")
+  assert.equal(await words("We moved to postgresql, (pre ya) said."), "We moved to PostgreSQL, (Priya) said.")
+  assert.equal(await words("pria's laptop and priya\u2019s desk"), "Priya's laptop and Priya\u2019s desk")
+  assert.equal(await words("pre ya know it"), "Pre-release it")
+  assert.equal(await words("A priority prior to that."), "A priority prior to that.")
+  assert.equal(await words("pre, ya know.\npre\nya"), "pre, ya know.\npre\nya")
+})
+
+test("terms with symbols keep their own spelling", async () => {
+  const words = withTerms([
+    ["C++", ["c plus plus"]],
+    [".NET", ["dot net"]],
+    ["Dr.", []],
+    ["R&D", ["r & d"]],
+    ["@priya", []]
+  ])
+  assert.equal(await words("I wrote it in C++ and plan c failed."), "I wrote it in C++ and plan c failed.")
+  assert.equal(await words("c plus plus, dot net and .NET."), "C++, .NET and .NET.")
+  assert.equal(await words("Dr. Lee runs r & d."), "Dr. Lee runs R&D.")
+  assert.equal(await words("Ping @Priya now."), "Ping @priya now.")
+})
+
+test("ordinary words and untouched text are left alone", async () => {
+  const words = withTerms([["Will", []], ["Priya", ["pria"]], ["Cafe\u0301", []], ["Example", ["cafe"]]])
+  assert.equal(await words("I will call you."), "I will call you.")
+  assert.equal(await words("Wait ... what  ,  x"), "Wait ... what  ,  x")
+  assert.equal(await words("Hi  there ,\tfriend !\r\npria"), "Hi  there ,\tfriend !\r\nPriya")
+  assert.equal(await words("cafe\u0301 opens"), "Cafe\u0301 opens")
+})
+
+test("cleanup cannot break your words", async () => {
+  const words = withTerms([["Uber", ["uh ber"]], ["Bora Bora", []]], true)
+  assert.equal(await words("call an uh ber now"), "Call an Uber now")
+  assert.equal(await words("we flew to bora bora, uh, last year"), "We flew to Bora Bora, last year")
 })

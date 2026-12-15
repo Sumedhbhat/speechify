@@ -1,4 +1,5 @@
 import {
+  changeVocabulary,
   type Command,
   type Event,
   historyShown,
@@ -8,7 +9,8 @@ import {
   nothingRemembered,
   remember,
   type SettingsChanges,
-  snapshot
+  snapshot,
+  type Term
 } from "@speechify/core"
 import { Effect, Queue, Ref, Schema, Semaphore, Stdio, Stream } from "effect"
 
@@ -42,6 +44,13 @@ export const makeBridge = Effect.gen(function*() {
       yield* answer(id)()
     }).pipe(Effect.catch(answer(id)))
 
+  const editVocabulary = (id: string, change: (terms: ReadonlyArray<Term>) => ReadonlyArray<Term>) =>
+    Effect.gen(function*() {
+      const terms = yield* changeVocabulary(change)
+      yield* report({ _tag: "VocabularyChanged", terms })
+      yield* answer(id)()
+    }).pipe(Effect.provideService(Library, library), Effect.catch(answer(id)))
+
   const handle = (command: Command) => {
     switch (command._tag) {
       case "Replay":
@@ -56,10 +65,17 @@ export const makeBridge = Effect.gen(function*() {
         )
       case "ChangeSettings":
         return changeSettings(command.id, command.changes)
+      case "AddTerm":
+        return editVocabulary(command.id, (terms) => [...terms, command.term])
+      case "RemoveTerm":
+        return editVocabulary(command.id, (terms) => terms.filter((term) => term.written !== command.written))
     }
   }
 
-  const announceSettings = Effect.flatMap(library.settings, (settings) => report({ _tag: "SettingsChanged", settings }))
+  const announceLibrary = Effect.gen(function*() {
+    yield* report({ _tag: "SettingsChanged", settings: yield* library.settings })
+    yield* report({ _tag: "VocabularyChanged", terms: yield* library.vocabulary })
+  })
 
-  return { report, handle, announceSettings }
+  return { report, handle, announceLibrary }
 })
