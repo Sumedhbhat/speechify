@@ -1,5 +1,5 @@
 use crate::shortcut::{Trigger, pressed_within};
-use crate::{Dictation, Event, Feedback, Key, Library, Platform, Recognizer, Recording, Result, TextPipeline};
+use crate::{Dictation, Event, Feedback, Library, Platform, Recognizer, Recording, Result, TextPipeline};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,7 @@ pub enum Outcome {
 
 pub fn run(recognizer: &mut Recognizer, library: &Library, platform: &mut impl Platform, feedback: &mut impl Feedback) {
     feedback.report(Event::Ready);
-    while wait_for_press(platform, library.settings().key) {
+    while wait_for_press(platform, library) {
         let settings = library.settings();
         let cleanup = TextPipeline::for_settings(&settings);
         let first = dictate(recognizer, &cleanup, platform, feedback, Trigger::Hold(settings.key));
@@ -37,11 +37,12 @@ pub fn run(recognizer: &mut Recognizer, library: &Library, platform: &mut impl P
     }
 }
 
-fn wait_for_press(platform: &impl Platform, key: Key) -> bool {
-    while platform.running() && platform.key_held(key) {
+fn wait_for_press(platform: &impl Platform, library: &Library) -> bool {
+    let key = || library.settings().key;
+    while platform.running() && platform.key_held(key()) {
         sleep(POLL);
     }
-    while platform.running() && !platform.key_held(key) {
+    while platform.running() && !platform.key_held(key()) {
         sleep(POLL);
     }
     platform.running()
@@ -57,10 +58,14 @@ pub fn dictate(
     let pressed = Instant::now();
     let mut recording = platform.record()?;
     let mut dictation = recognizer.dictation()?;
-    stream_while_on(platform, &mut trigger, &mut recording, &mut dictation, feedback)?;
+    let released_at_once = !trigger.still_on(platform);
+    if !released_at_once {
+        stream_while_on(platform, &mut trigger, &mut recording, &mut dictation, feedback)?;
+    }
     let held = pressed.elapsed();
     let tail = recording.stop()?;
-    if trigger.cancels_short_presses() && held < SHORTEST_PRESS {
+    let tapped = released_at_once || held < SHORTEST_PRESS;
+    if trigger.cancels_short_presses() && tapped {
         feedback.report(Event::Cancelled);
         return Ok(Outcome::Cancelled);
     }

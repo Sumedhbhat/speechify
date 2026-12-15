@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 const CHUNK: usize = 1_600;
 
@@ -34,29 +35,26 @@ fn fixtures() -> PathBuf {
 
 #[derive(Clone, Copy)]
 pub enum Step {
-    For { held: bool, polls: u32 },
+    For { held: bool, millis: u64 },
     WhileSpeaking { held: bool },
 }
 
 struct Script {
     steps: VecDeque<Step>,
     unheard: Vec<f32>,
+    step_started: Option<Instant>,
 }
 
 impl Script {
     fn key_held(&mut self) -> Option<bool> {
         loop {
-            match self.steps.front_mut()? {
-                Step::For { polls: 0, .. } => {
+            let started = *self.step_started.get_or_insert_with(Instant::now);
+            match *self.steps.front()? {
+                Step::For { held, millis } if started.elapsed() < Duration::from_millis(millis) => return Some(held),
+                Step::WhileSpeaking { held } if !self.unheard.is_empty() => return Some(held),
+                _ => {
                     self.steps.pop_front();
-                }
-                Step::For { held, polls } => {
-                    *polls -= 1;
-                    return Some(*held);
-                }
-                Step::WhileSpeaking { held } if !self.unheard.is_empty() => return Some(*held),
-                Step::WhileSpeaking { .. } => {
-                    self.steps.pop_front();
+                    self.step_started = None;
                 }
             }
         }
@@ -71,6 +69,7 @@ pub struct Replay {
     key: Key,
     script: Rc<RefCell<Script>>,
     pub pasted: Vec<String>,
+    pub pasted_with_key_down: bool,
 }
 
 impl Replay {
@@ -78,11 +77,13 @@ impl Replay {
         let script = Script {
             steps: steps.into_iter().collect(),
             unheard: audio,
+            step_started: None,
         };
         Replay {
             key,
             script: Rc::new(RefCell::new(script)),
             pasted: Vec::new(),
+            pasted_with_key_down: false,
         }
     }
 
@@ -91,7 +92,7 @@ impl Replay {
     }
 
     pub fn tapping_key() -> Replay {
-        Replay::new(Key::RightShift, Vec::new(), [Step::For { held: true, polls: 1 }])
+        Replay::new(Key::RightShift, Vec::new(), [Step::For { held: true, millis: 20 }])
     }
 }
 
@@ -107,6 +108,7 @@ impl Platform for Replay {
     }
 
     fn paste(&mut self, text: &str) -> Result<()> {
+        self.pasted_with_key_down |= self.script.borrow_mut().key_held().unwrap_or(false);
         self.pasted.push(text.to_string());
         Ok(())
     }

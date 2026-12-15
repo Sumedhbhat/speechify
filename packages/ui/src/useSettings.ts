@@ -5,12 +5,15 @@ import { loadSettings, saveSettings } from "./library.ts"
 export const useSettings = () => {
   const [settings, setSettings] = useState<Settings>()
   const [error, setError] = useState<string>()
-  const saved = useRef<Settings | undefined>(undefined)
+  const latest = useRef<Settings | undefined>(undefined)
+  const confirmed = useRef<Settings | undefined>(undefined)
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
 
   useEffect(() => {
     loadSettings().then(
       (loaded) => {
-        saved.current = loaded
+        latest.current = loaded
+        confirmed.current = loaded
         setSettings(loaded)
       },
       (cause: unknown) => setError(String(cause))
@@ -18,18 +21,23 @@ export const useSettings = () => {
   }, [])
 
   const change = useCallback((changes: Partial<Settings>) => {
-    if (!saved.current) return
-    const next = { ...saved.current, ...changes }
+    if (!latest.current) return
+    const next = { ...latest.current, ...changes }
+    latest.current = next
     setSettings(next)
-    saveSettings(next).then(
-      () => {
-        saved.current = next
-        setError(undefined)
-      },
-      (cause: unknown) => {
-        setSettings(saved.current)
-        setError(`Could not save: ${String(cause)}`)
-      }
+    queue.current = queue.current.then(() =>
+      saveSettings(next).then(
+        () => {
+          confirmed.current = next
+          if (latest.current === next) setError(undefined)
+        },
+        (cause: unknown) => {
+          if (latest.current !== next) return
+          latest.current = confirmed.current
+          setSettings(confirmed.current)
+          setError(`Could not save: ${String(cause)}`)
+        }
+      )
     )
   }, [])
 
