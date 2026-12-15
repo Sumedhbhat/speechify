@@ -1,4 +1,4 @@
-import type { Event, Settings, Term, Transcript } from "@speechify/core"
+import type { Event, Settings, Term, Timing, Transcript } from "@speechify/core"
 
 export type Phase = "starting" | "downloading" | "loading" | "ready" | "listening" | "polishing" | "failed"
 
@@ -10,6 +10,7 @@ export interface Status {
   readonly last?: string
   readonly error?: string
   readonly notice?: string
+  readonly timing?: Timing
   readonly settings?: Settings
   readonly terms?: ReadonlyArray<Term>
   readonly saved: number
@@ -40,6 +41,7 @@ export const next = (status: Status, event: Event): Status => {
   if (event._tag === "HistorySaved") return { ...status, saved: status.saved + 1 }
   if (event._tag === "Polishing") return later(status, event.dictation) ? status : { ...status, phase: "polishing" }
   if (event._tag === "Unpolished") return { ...status, notice: event.reason }
+  if (event._tag === "Timed") return { ...status, timing: event.timing }
   switch (event._tag) {
     case "Downloading": {
       const { progress: _progress, ...withoutProgress } = rest
@@ -53,8 +55,10 @@ export const next = (status: Status, event: Event): Status => {
       return { ...rest, phase: "ready" }
     case "Heard":
       return heard(status, event)
-    case "Finished":
-      return { ...ended(status, event.dictation), last: event.text }
+    case "Finished": {
+      const { timing: _timing, ...untimed } = ended(status, event.dictation)
+      return { ...untimed, last: event.text }
+    }
     case "Cancelled":
       return ended(status, event.dictation)
     case "Failed":
