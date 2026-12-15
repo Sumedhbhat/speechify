@@ -55,6 +55,14 @@ export class Library extends Context.Service<
   }
 >()("@speechify/core/Library") {}
 
+export const changeSettings = (changes: SettingsChanges) =>
+  Effect.gen(function* () {
+    const library = yield* Library;
+    const settings = { ...(yield* library.settings), ...changes };
+    yield* library.setSettings(settings);
+    return settings;
+  });
+
 export const changeVocabulary = (change: (terms: ReadonlyArray<Term>) => ReadonlyArray<Term>) =>
   Effect.gen(function* () {
     const library = yield* Library;

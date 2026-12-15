@@ -4,6 +4,7 @@ import {
   Entry,
   Library,
   PlatformError,
+  resolveTerms,
   Settings,
   Term,
 } from "@speechify/core";
@@ -77,7 +78,7 @@ export const LibraryIn = (dir: string) =>
         yield* loadOrDefault(join(dir, settingsFile), Settings, defaultSettings),
       );
       const vocabulary = yield* Ref.make(
-        yield* loadOrDefault(join(dir, vocabularyFile), Vocabulary, []),
+        resolveTerms(yield* loadOrDefault(join(dir, vocabularyFile), Vocabulary, [])),
       );
       return {
         settings: Ref.get(settings),

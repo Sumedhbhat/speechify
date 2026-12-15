@@ -102,9 +102,16 @@ test("your words are saved with the latest entry winning", async () => {
       term("Pria"),
       term("Priya", ["pree", "Pree"]),
       term("IOS"),
+      term("iPhone"),
+      term("Apple", ["iphone"]),
     ]),
   );
-  const expected = [term("Pria"), term("Priya", ["pre ya", "pree"]), term("IOS")];
+  const expected = [
+    term("Pria"),
+    term("Priya", ["pre ya", "pree"]),
+    term("IOS"),
+    term("Apple", ["iphone"]),
+  ];
   assert.deepEqual(saved, expected);
   const reopened = await inLibrary(dir, savedVocabulary);
   assert.deepEqual(reopened, expected);
