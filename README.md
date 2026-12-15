@@ -1,40 +1,43 @@
 # Speechify
 
-Hold Right Shift and speak. A local streaming speech model transcribes while you talk, and the live text appears on one line in the terminal. Release the key and the text is pasted into the focused app.
+Hold Right Shift and speak. A local streaming speech model transcribes while you talk, and a small window shows the live text. Release the key and the text is pasted into the focused app.
 
-For now it is a background program started from a terminal. [docs/design.md](docs/design.md) explains how it is built.
+[docs/design.md](docs/design.md) explains how it is built.
 
 ## Run
 
-You need Node 24 and a streaming transcribe.cpp model, for example Parakeet Unified (`parakeet-unified-en-0.6b-Q8_0.gguf`).
+You need Node 24 and Rust. On Linux, also install the WebKitGTK 4.1, appindicator and librsvg development packages.
 
 ```sh
 npm ci
-npm start -- path/to/model.gguf     # or: SPEECHIFY_MODEL=path/to/model.gguf npm start
+npm run tauri dev
 ```
 
-Presses shorter than 300 ms are ignored. Ctrl+C quits.
+On first start the app downloads Parakeet Unified 0.6B (731 MB, English) and checks its hash. Presses shorter than 300 ms are ignored.
 
 ## Check
 
 ```sh
+npx playwright install --with-deps chromium   # once, for the window tests
 npm run check     # typecheck every project
 npm run lint      # oxlint and dprint
-npm test          # downloads the test model once, then plays recorded speech through the program
+npm test          # dictation scenarios with the real model, and Playwright on the window
 ```
-
-The test holds a replayed key through eight recorded clips, feeds them to the real model, and checks the live text and the pasted text against the human transcripts.
 
 ## Layout
 
 An [Nx](https://nx.dev) workspace over npm workspaces.
 
-| Project           | Directory         | What it is                                                                                       |
-| ----------------- | ----------------- | ------------------------------------------------------------------------------------------------ |
-| `@speechify/core` | `packages/core/`  | The program: the recognizer and the dictation loop, plus the services it needs from the computer |
-| `@speechify/os`   | `packages/os/`    | The desktop's keys, microphone, clipboard and terminal                                           |
-| `@speechify/app`  | `apps/speechify/` | Starts `core` with the desktop layers                                                            |
-| `@speechify/e2e`  | `tests/e2e/`      | The scenario test with recorded clips                                                            |
+| Project | Directory | What it is |
+| --- | --- | --- |
+| `@speechify/core` | `packages/core/` | The program: the dictation loop, the services it needs, and the messages between the window and the sidecar |
+| `@speechify/transcribe-cpp` | `packages/transcribe-cpp/` | The speech model, through transcribe.cpp |
+| `@speechify/os` | `packages/os/` | The desktop's keys, microphone, clipboard and model downloads |
+| `@speechify/sidecar` | `apps/sidecar/` | The Node program that runs `core` and talks over stdin and stdout |
+| `@speechify/desktop` | `apps/desktop/` | The Tauri window and tray, piping lines to the sidecar |
+| `@speechify/ui` | `packages/ui/` | The window, in React |
+| `@speechify/e2e` | `tests/e2e/` | Dictation scenarios with recorded clips, and the sidecar's protocol |
+| `@speechify/ui-e2e` | `tests/ui/` | Playwright tests of the window |
 
 ## Known gaps
 
