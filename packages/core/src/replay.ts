@@ -6,6 +6,7 @@ export interface Remembered {
   readonly live?: Event
   readonly finished?: Event
   readonly failure?: Event
+  readonly settings?: Event
 }
 
 export const nothingRemembered: Remembered = { seq: 0 }
@@ -19,6 +20,10 @@ export const remember = (previous: Remembered, event: Event): Remembered => {
       return { ...afterDictation(remembered), live: event }
     case "Cancelled":
       return afterDictation(remembered)
+    case "SettingsChanged":
+      return { ...remembered, settings: event }
+    case "HistorySaved":
+      return remembered
     case "Finished":
       return { ...afterDictation(remembered), finished: event }
     case "Failed":
@@ -30,9 +35,9 @@ export const remember = (previous: Remembered, event: Event): Remembered => {
   }
 }
 
-export const snapshot = (id: string, { seq, status, live, finished, failure }: Remembered): Message => ({
+export const snapshot = (id: string, { seq, settings, status, live, finished, failure }: Remembered): Message => ({
   _tag: "Snapshot",
   id,
   seq,
-  events: [finished, status, live, failure].filter((event) => event !== undefined)
+  events: [settings, finished, status, live, failure].filter((event) => event !== undefined)
 })

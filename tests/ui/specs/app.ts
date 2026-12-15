@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test"
-import type { Event, Message } from "@speechify/core"
+import type { Entry, Event, Message } from "@speechify/core"
 import { fakeTauriScript } from "../fake/build.ts"
 
 interface Options {
@@ -8,17 +8,20 @@ interface Options {
   readonly holdReplay?: boolean
   readonly path?: string
   readonly windowLabel?: string
+  readonly history?: Array<Entry>
 }
 
 export const openApp = async (
   page: Page,
-  { replayed = [], replayedUpTo, holdReplay = false, path = "/", windowLabel = "main" }: Options = {}
+  { replayed = [], replayedUpTo, holdReplay = false, path = "/", windowLabel = "main", history = [] }: Options = {}
 ) => {
   let seq = replayedUpTo ?? replayed.length
   await page.addInitScript((fake) => Object.assign(window, fake), {
     speechifySnapshot: { _tag: "Snapshot", id: "", seq, events: replayed },
     speechifyHoldReplay: holdReplay,
-    speechifyWindow: windowLabel
+    speechifyWindow: windowLabel,
+    speechifyHistory: history,
+    speechifySavedSettings: []
   })
   await page.addInitScript({ path: fakeTauriScript })
   await page.goto(path)
@@ -31,6 +34,7 @@ export const openApp = async (
     sayRaw: (message: Message) => page.evaluate((raw) => window.speechifySay(raw), message),
     releaseReplay: () => page.evaluate(() => window.speechifyReleaseReplay()),
     exit: () => page.evaluate(() => window.speechifyExit()),
-    barRequests: () => page.evaluate(() => window.speechifyBarRequests)
+    barRequests: () => page.evaluate(() => window.speechifyBarRequests),
+    savedSettings: () => page.evaluate(() => window.speechifySavedSettings)
   }
 }
