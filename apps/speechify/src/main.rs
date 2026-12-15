@@ -3,11 +3,12 @@
 mod bar;
 mod bridge;
 mod dictation;
+mod library;
 mod tray;
 mod window;
 
 use bridge::Bridge;
-use tauri::{AppHandle, RunEvent};
+use tauri::{AppHandle, Manager, RunEvent};
 
 const VERSION: &str = match option_env!("SPEECHIFY_VERSION") {
     Some(version) => version,
@@ -22,12 +23,20 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| window::show(app)))
         .manage(Bridge::default())
-        .invoke_handler(tauri::generate_handler![bridge::replay])
+        .invoke_handler(tauri::generate_handler![
+            bridge::replay,
+            library::history,
+            library::settings,
+            library::set_settings
+        ])
         .on_window_event(window::hide_main_instead_of_closing)
         .setup(|app| {
             tray::install(app.handle())?;
             bar::prepare(app.handle());
-            dictation::spawn(app.handle().clone());
+            let library =
+                speechify_core::Library::open(&app.path().app_data_dir()?).map_err(|error| error.to_string())?;
+            app.manage(library.clone());
+            dictation::spawn(app.handle().clone(), library);
             Ok(())
         })
         .build(tauri::generate_context!())
