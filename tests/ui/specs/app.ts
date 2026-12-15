@@ -6,16 +6,20 @@ interface Options {
   readonly replayed?: Array<Event>
   readonly replayedUpTo?: number
   readonly holdReplay?: boolean
+  readonly path?: string
 }
 
-export const openApp = async (page: Page, { replayed = [], replayedUpTo, holdReplay = false }: Options = {}) => {
+export const openApp = async (
+  page: Page,
+  { replayed = [], replayedUpTo, holdReplay = false, path = "/" }: Options = {}
+) => {
   let seq = replayedUpTo ?? replayed.length
   await page.addInitScript((fake) => Object.assign(window, fake), {
     speechifySnapshot: { seq, events: replayed },
     speechifyHoldReplay: holdReplay
   })
   await page.addInitScript({ path: fakeTauriScript })
-  await page.goto("/")
+  await page.goto(path)
   const connected = () => expect(page.getByRole("main")).toHaveAttribute("data-connected", "true")
   if (!holdReplay) await connected()
   return {

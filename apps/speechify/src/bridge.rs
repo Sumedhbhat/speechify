@@ -88,6 +88,7 @@ pub struct WindowFeedback(pub AppHandle);
 
 impl Feedback for WindowFeedback {
     fn report(&mut self, event: Event) {
+        crate::bar::follow(&self.0, &event);
         let bridge = self.0.state::<Bridge>();
         let mut state = bridge.lock();
         state.seq += 1;
