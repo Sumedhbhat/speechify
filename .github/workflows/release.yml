@@ -157,16 +157,21 @@ jobs:
       - name: Create the release
         run: |
           tag="v$VERSION"
-          state="$(gh release view "$tag" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"' 2>/dev/null || echo missing)"
-          case "$state" in
-            missing) ;;
-            "true "*)
-              echo "Removing the unfinished draft of $tag"
-              gh release delete "$tag" --yes --cleanup-tag ;;
-            *)
-              echo "::notice::$tag is already released. Bump the patch version in Cargo.toml to publish a fix."
-              exit 0 ;;
-          esac
+          if found="$(gh release view "$tag" --json isDraft --jq .isDraft 2>&1)"; then
+            if [ "$found" != true ]; then
+              echo "::notice::$tag is already released. Bump the patch version to publish a fix."
+              exit 0
+            fi
+            echo "Removing the unfinished draft of $tag"
+            gh release delete "$tag" --yes
+          elif ! grep -q "release not found" <<<"$found"; then
+            echo "$found" >&2
+            exit 1
+          fi
+          if tagged="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha 2>/dev/null)" && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "The tag $tag already points at $tagged, not $GITHUB_SHA." >&2
+            exit 1
+          fi
           prerelease=""
           [ "$CHANNEL" = nightly ] && prerelease="--prerelease"
           gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --title "Speechify $VERSION" --generate-notes $prerelease
