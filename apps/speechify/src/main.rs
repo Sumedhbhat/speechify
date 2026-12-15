@@ -21,10 +21,10 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Speechify could not start its window")
-        .run(reopen_from_dock);
+        .run(|app, event| reopen_from_dock(app, &event));
 }
 
-fn reopen_from_dock(app: &AppHandle, event: RunEvent) {
+fn reopen_from_dock(app: &AppHandle, event: &RunEvent) {
     #[cfg(target_os = "macos")]
     if let RunEvent::Reopen { .. } = event {
         window::show(app);
