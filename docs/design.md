@@ -60,7 +60,7 @@ tests/e2e ──▶ core, os/models, transcribe-cpp        tests/ui ──▶ pa
 
 - Wayland: uiohook-napi sees keys only through XWayland.
 - Pasting on Linux needs `xclip` or `wl-copy`/`wl-paste`. Only text is restored afterwards, and only if nothing else was copied in the meantime.
-- No microphone on Windows yet.
+- No microphone on Windows yet, and on macOS the microphone needs `ffmpeg` from Homebrew.
 - Without a display, uiohook-napi prints "Couldn't find per display information" and exits with 1 when Node exits.
 - Windows installers are not signed, and macOS builds are signed with a self-signed certificate rather than notarized.
 - There is no in-app updater yet.

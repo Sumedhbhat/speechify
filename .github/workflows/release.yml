@@ -97,6 +97,7 @@ jobs:
           cd apps/desktop
           npx tauri build --ci --config tauri.bundle.json --config "{\"version\":\"$VERSION\"}" --bundles ${{ matrix.bundles }} -- --locked
           cd ../..
+          node apps/desktop/scripts/check-bundle.ts
           test "$(target/release/speechify --version | tr -d '\r')" = "speechify $VERSION"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push'
@@ -114,7 +115,9 @@ jobs:
           MACOS_CERTIFICATE_P12: ${{ github.event_name == 'push' && secrets.MACOS_CERTIFICATE_P12 || '' }}
           MACOS_CERTIFICATE_PASSWORD: ${{ github.event_name == 'push' && secrets.MACOS_CERTIFICATE_PASSWORD || '' }}
           REQUIRE_SIGNING: ${{ needs.version.outputs.channel != 'none' && '1' || '' }}
-        run: bash apps/desktop/scripts/package-macos.sh target/release/bundle/macos/Speechify.app "$VERSION" artifacts
+        run: |
+          bash apps/desktop/scripts/package-macos.sh target/release/bundle/macos/Speechify.app "$VERSION" artifacts
+          codesign -d --entitlements :- target/release/bundle/macos/Speechify.app/Contents/MacOS/speechify-node 2>/dev/null | grep -q allow-jit
       - name: Collect the Windows installer
         if: runner.os == 'Windows'
         run: |
@@ -158,16 +161,21 @@ jobs:
       - name: Create the release
         run: |
           tag="v$VERSION"
-          state="$(gh release view "$tag" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"' 2>/dev/null || echo missing)"
-          case "$state" in
-            missing) ;;
-            "true "*)
-              echo "Removing the unfinished draft of $tag"
-              gh release delete "$tag" --yes --cleanup-tag ;;
-            *)
-              echo "::notice::$tag is already released. Bump the patch version in package.json to publish a fix."
-              exit 0 ;;
-          esac
+          if found="$(gh release view "$tag" --json isDraft --jq .isDraft 2>&1)"; then
+            if [ "$found" != true ]; then
+              echo "::notice::$tag is already released. Bump the patch version to publish a fix."
+              exit 0
+            fi
+            echo "Removing the unfinished draft of $tag"
+            gh release delete "$tag" --yes
+          elif ! grep -q "release not found" <<<"$found"; then
+            echo "$found" >&2
+            exit 1
+          fi
+          if tagged="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha 2>/dev/null)" && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "The tag $tag already points at $tagged, not $GITHUB_SHA." >&2
+            exit 1
+          fi
           prerelease=""
           [ "$CHANNEL" = nightly ] && prerelease="--prerelease"
           gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --title "Speechify $VERSION" --generate-notes $prerelease
