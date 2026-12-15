@@ -36,7 +36,7 @@ export const App = () => {
         ))}
       </nav>
       {page === "Status" && <Status status={status} />}
-      {page === "History" && <History key={status.last ?? ""} />}
+      {page === "History" && <History key={status.finished} />}
       {page === "Settings" && <Settings />}
       {version && <footer className="version">Speechify {version}</footer>}
     </main>

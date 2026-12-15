@@ -50,3 +50,23 @@ fn settings_are_saved_and_turn_cleanup_off() {
     let raw = "Um, I I think so.";
     assert_eq!(TextPipeline::for_settings(&reopened.settings()).apply(raw), raw);
 }
+
+#[test]
+fn a_damaged_history_line_loses_only_itself() {
+    let (dir, library) = fresh_library("damaged");
+    library.record("Before the crash.").unwrap();
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(dir.join("history.jsonl"))
+        .unwrap();
+    std::io::Write::write_all(&mut file, b"{\"text\":\"cut of\xff").unwrap();
+    let reopened = Library::open(&dir).unwrap();
+    reopened.record("After the crash.").unwrap();
+    let texts: Vec<String> = reopened
+        .history(10)
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.text)
+        .collect();
+    assert_eq!(texts, ["After the crash.", "Before the crash."]);
+}
