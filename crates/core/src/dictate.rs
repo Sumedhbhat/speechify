@@ -17,7 +17,7 @@ pub fn run(recognizer: &mut Recognizer, library: &Library, platform: &mut impl P
     feedback.report(Event::Ready);
     while wait_for_press(platform, library) {
         let settings = library.settings();
-        let cleanup = TextPipeline::for_settings(&settings);
+        let cleanup = TextPipeline::for_settings(&settings, &library.vocabulary());
         let first = dictate(recognizer, &cleanup, platform, feedback, Trigger::Hold(settings.key));
         let tapped = matches!(first, Ok(Outcome::Cancelled));
         let result = if tapped && settings.hands_free && pressed_within(platform, settings.key, DOUBLE_TAP, POLL) {

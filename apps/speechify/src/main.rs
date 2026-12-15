@@ -27,7 +27,9 @@ fn main() {
             bridge::replay,
             library::history,
             library::settings,
-            library::set_settings
+            library::set_settings,
+            library::vocabulary,
+            library::set_vocabulary
         ])
         .on_window_event(window::hide_main_instead_of_closing)
         .setup(|app| {

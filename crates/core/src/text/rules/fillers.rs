@@ -1,5 +1,5 @@
-use super::TextStage;
 use super::words::{Word, capitalise_if_plain, ends_sentence, map_lines};
+use crate::text::TextStage;
 
 const FILLERS: [&str; 7] = ["um", "umm", "uh", "uhh", "uhm", "erm", "hmm"];
 

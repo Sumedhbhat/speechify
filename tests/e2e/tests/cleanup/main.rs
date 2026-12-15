@@ -1,4 +1,4 @@
-use speechify_core::TextPipeline;
+use speechify_core::{Settings, TextPipeline, Word};
 
 fn cleaned(text: &str) -> String {
     TextPipeline::rules().apply(text)
@@ -58,4 +58,41 @@ fn ordinary_sentences_and_line_breaks_are_left_alone() {
         cleaned("Actually, I think we're fine with the current plan."),
         "Actually, I think we're fine with the current plan."
     );
+}
+
+fn with_words(text: &str, words: &[(&str, &[&str])]) -> String {
+    let words: Vec<Word> = words
+        .iter()
+        .map(|(written, heard)| Word {
+            written: (*written).into(),
+            heard: heard.iter().map(|form| (*form).into()).collect(),
+        })
+        .collect();
+    let settings = Settings {
+        cleanup: false,
+        ..Settings::default()
+    };
+    TextPipeline::for_settings(&settings, &words).apply(text)
+}
+
+#[test]
+fn your_words_replace_what_was_misheard_and_fix_their_case() {
+    let words: &[(&str, &[&str])] = &[
+        ("Priya", &["pria", "pre ya"]),
+        ("Kubernetes", &["cooper netties"]),
+        ("PostgreSQL", &[]),
+    ];
+    assert_eq!(
+        with_words("Ask pria about the cooper netties setup.", words),
+        "Ask Priya about the Kubernetes setup."
+    );
+    assert_eq!(
+        with_words("We moved to postgresql, (pre ya) said.", words),
+        "We moved to PostgreSQL, (Priya) said."
+    );
+    assert_eq!(
+        with_words("A priority prior to that.", words),
+        "A priority prior to that."
+    );
+    assert_eq!(with_words("pre, ya know.", words), "pre, ya know.");
 }

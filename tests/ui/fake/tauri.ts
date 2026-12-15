@@ -4,6 +4,7 @@ import type { Entry } from "../../../packages/ui/src/bindings/Entry.ts"
 import type { Numbered } from "../../../packages/ui/src/bindings/Numbered.ts"
 import type { Settings } from "../../../packages/ui/src/bindings/Settings.ts"
 import type { Snapshot } from "../../../packages/ui/src/bindings/Snapshot.ts"
+import type { Word } from "../../../packages/ui/src/bindings/Word.ts"
 
 declare global {
   interface Window {
@@ -11,6 +12,7 @@ declare global {
     speechifyHistory: Array<Entry>
     speechifySettings: Settings
     speechifySavedSettings: Array<Settings>
+    speechifyVocabulary: Array<Word>
     speechifyHoldReplay?: boolean
     speechifyReleaseReplay: () => void
     speechifyEmit: (numbered: Numbered) => Promise<void>
@@ -42,6 +44,11 @@ mockIPC((command, args) => {
   if (command === "history") return window.speechifyHistory
   if (command === "settings") return window.speechifySettings
   if (command === "set_settings") return slowSave((args as { settings: Settings }).settings)
+  if (command === "vocabulary") return window.speechifyVocabulary
+  if (command === "set_vocabulary") {
+    window.speechifyVocabulary = (args as { words: Array<Word> }).words
+    return undefined
+  }
   throw new Error(`the fake Tauri has no command ${command}`)
 }, { shouldMockEvents: true })
 
