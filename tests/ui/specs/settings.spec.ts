@@ -4,7 +4,10 @@ import { openApp } from "./app.ts";
 test("settings show what is saved and save each change", async ({ page }) => {
   const app = await openApp(page, {
     replayed: [
-      { _tag: "SettingsChanged", settings: { cleanup: true, bar: false } },
+      {
+        _tag: "SettingsChanged",
+        settings: { cleanup: true, bar: false, key: "RightShift", handsFree: false },
+      },
       { _tag: "Ready" },
     ],
   });
@@ -14,14 +17,19 @@ test("settings show what is saved and save each change", async ({ page }) => {
   await expect(cleanup).toBeChecked();
   await expect(bar).not.toBeChecked();
   await cleanup.uncheck();
-  await expect.poll(app.savedSettings).toEqual([{ cleanup: false, bar: false }]);
+  await expect
+    .poll(app.savedSettings)
+    .toEqual([{ cleanup: false, bar: false, key: "RightShift", handsFree: false }]);
   await expect(cleanup).not.toBeChecked();
 });
 
 test("two quick changes both stick", async ({ page }) => {
   const app = await openApp(page, {
     replayed: [
-      { _tag: "SettingsChanged", settings: { cleanup: true, bar: true } },
+      {
+        _tag: "SettingsChanged",
+        settings: { cleanup: true, bar: true, key: "RightShift", handsFree: false },
+      },
       { _tag: "Ready" },
     ],
   });
@@ -30,7 +38,12 @@ test("two quick changes both stick", async ({ page }) => {
   await page.getByRole("checkbox", { name: /Show the bar/ }).uncheck();
   await expect
     .poll(async () => (await app.savedSettings()).at(-1))
-    .toEqual({ cleanup: false, bar: false });
+    .toEqual({
+      cleanup: false,
+      bar: false,
+      key: "RightShift",
+      handsFree: false,
+    });
 });
 
 test("switching the bar off hides it during a dictation", async ({ page }) => {
@@ -39,13 +52,19 @@ test("switching the bar off hides it during a dictation", async ({ page }) => {
     path: "/bar.html",
     windowLabel: "bar",
     replayed: [
-      { _tag: "SettingsChanged", settings: { cleanup: true, bar: true } },
+      {
+        _tag: "SettingsChanged",
+        settings: { cleanup: true, bar: true, key: "RightShift", handsFree: false },
+      },
       { _tag: "Ready" },
     ],
   });
   await app.say({ _tag: "Heard", text: { committed: "Quietly ", tentative: "now" } });
   await expect.poll(async () => (await app.barRequests()).at(-1)).toBe(true);
-  await app.say({ _tag: "SettingsChanged", settings: { cleanup: true, bar: false } });
+  await app.say({
+    _tag: "SettingsChanged",
+    settings: { cleanup: true, bar: false, key: "RightShift", handsFree: false },
+  });
   await expect.poll(async () => (await app.barRequests()).at(-1)).toBe(false);
 });
 
@@ -61,4 +80,30 @@ test("the same text dictated twice shows up twice in history", async ({ page }) 
     await app.say({ _tag: "HistorySaved" });
     await expect(items).toHaveCount(count);
   }
+});
+
+test("the chosen key is saved and named on the status page", async ({ page }) => {
+  const app = await openApp(page, {
+    replayed: [
+      {
+        _tag: "SettingsChanged",
+        settings: { cleanup: true, bar: true, key: "RightShift", handsFree: false },
+      },
+      { _tag: "Ready" },
+    ],
+  });
+  await expect(page.getByRole("heading")).toHaveText("Hold Right Shift and speak");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("combobox", { name: "Dictation key" }).selectOption("Right Alt");
+  await page.getByRole("checkbox", { name: /Hands-free/ }).check();
+  await expect
+    .poll(async () => (await app.savedSettings()).at(-1))
+    .toEqual({
+      cleanup: true,
+      bar: true,
+      key: "RightAlt",
+      handsFree: true,
+    });
+  await page.getByRole("button", { name: "Status" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Hold Right Alt and speak");
 });

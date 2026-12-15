@@ -1,7 +1,7 @@
-import { run, TextPipeline } from "@speechify/core";
+import { Library, run, TextPipeline } from "@speechify/core";
 import { LibraryIn } from "@speechify/os/library";
 import * as TranscribeCpp from "@speechify/transcribe-cpp";
-import { Effect, Exit, Layer, ManagedRuntime, Scope } from "effect";
+import { Context, Effect, Exit, Layer, ManagedRuntime, Scope } from "effect";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +19,7 @@ type Replay = Effect.Success<typeof makeReplay>;
 
 let replay: Replay;
 let scope: Scope.Closeable;
+let library: Library["Service"];
 const runtime = ManagedRuntime.make(Layer.empty);
 const perform = <A, E>(effect: Effect.Effect<A, E>) =>
   runtime.runPromise(Effect.timeout(effect, stepTimeout));
@@ -27,10 +28,17 @@ before(async () => {
   const model = await runtime.runPromise(modelPath);
   replay = await runtime.runPromise(makeReplay);
   scope = await runtime.runPromise(Scope.make());
-  const library = LibraryIn(mkdtempSync(join(tmpdir(), "speechify-dictation-")));
+  const dir = mkdtempSync(join(tmpdir(), "speechify-dictation-"));
+  const built = await runtime.runPromise(Layer.buildWithScope(LibraryIn(dir), scope));
+  library = Context.get(built, Library);
   const program = run.pipe(
     Effect.provide(
-      Layer.mergeAll(replay.platform, TranscribeCpp.layer(model), TextPipeline.rules, library),
+      Layer.mergeAll(
+        replay.platform,
+        TranscribeCpp.layer(model),
+        TextPipeline.rules,
+        Layer.succeed(Library, library),
+      ),
     ),
   );
   await runtime.runPromise(Effect.forkIn(program, scope));
@@ -89,4 +97,16 @@ test("a second press while the first is still finishing is not lost", async () =
     errorRate(second.transcript, pasted[1] ?? "") <= mostWordsWrong,
     `second paste: ${pasted[1]}`,
   );
+});
+
+test("a double tap with the chosen key keeps listening until the next tap", async () => {
+  const [clip] = clips;
+  assert.ok(clip);
+  await perform(
+    library.setSettings({ cleanup: true, bar: true, key: "RightAlt", handsFree: true }),
+  );
+  await perform(replay.handsFree(clip, "RightAlt"));
+  await perform(replay.waitFor("Finished"));
+  const pasted = await perform(replay.nextPaste);
+  assert.ok(errorRate(clip.transcript, pasted) <= mostWordsWrong, `pasted: ${pasted}`);
 });

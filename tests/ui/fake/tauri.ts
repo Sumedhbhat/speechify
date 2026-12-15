@@ -34,7 +34,7 @@ const answerReplay = async (id: string) => {
   await say({ ...window.speechifySnapshot, id } as Message);
 };
 
-let currentSettings: Settings = { cleanup: true, bar: true };
+let currentSettings: Settings = { cleanup: true, bar: true, key: "RightShift", handsFree: false };
 
 const saveChanges = async (id: string, changes: Partial<Settings>) => {
   currentSettings = { ...currentSettings, ...changes };
