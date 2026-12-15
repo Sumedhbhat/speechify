@@ -1,4 +1,4 @@
-use crate::{Dictation, Event, Feedback, Platform, Recognizer, Recording, Result, TextPipeline};
+use crate::{Dictation, Event, Feedback, Library, Platform, Recognizer, Recording, Result, TextPipeline};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -7,14 +7,15 @@ const POLL: Duration = Duration::from_millis(15);
 
 pub fn run(
     recognizer: &mut Recognizer,
-    cleanup: &TextPipeline,
+    library: &Library,
     platform: &mut impl Platform,
     feedback: &mut impl Feedback,
 ) -> ! {
     feedback.report(Event::Ready);
     loop {
         wait_for_press(platform);
-        if let Err(error) = dictate(recognizer, cleanup, platform, feedback) {
+        let cleanup = TextPipeline::for_settings(&library.settings());
+        if let Err(error) = dictate(recognizer, &cleanup, platform, feedback) {
             feedback.report(Event::Failed(error.to_string()));
         }
     }

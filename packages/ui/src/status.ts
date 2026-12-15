@@ -9,9 +9,10 @@ export interface Status {
   readonly live?: Transcript
   readonly last?: string
   readonly error?: string
+  readonly finished: number
 }
 
-export const initial: Status = { phase: "starting" }
+export const initial: Status = { phase: "starting", finished: 0 }
 
 const settledPhases: ReadonlyArray<Phase> = ["ready", "listening"]
 
@@ -32,7 +33,7 @@ export const next = (status: Status, event: Event): Status => {
     case "Heard":
       return { ...rest, phase: "listening", live: event.data }
     case "Finished":
-      return { ...rest, phase: "ready", last: event.data }
+      return { ...rest, phase: "ready", last: event.data, finished: status.finished + (event.data === "" ? 0 : 1) }
     case "Cancelled":
       return { ...rest, phase: "ready" }
     case "Failed":
