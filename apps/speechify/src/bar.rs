@@ -1,42 +1,62 @@
-use speechify_core::Event;
-use tauri::{AppHandle, LogicalPosition, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewWindow};
 
 pub const BAR: &str = "bar";
 
 const BOTTOM_MARGIN: f64 = 72.0;
 
-pub fn follow(app: &AppHandle, event: &Event) {
-    let Some(bar) = app.get_webview_window(BAR) else { return };
-    match event {
-        Event::Heard(_) if !bar.is_visible().unwrap_or(false) => show(&bar),
-        Event::Finished(_) | Event::Cancelled | Event::Failed(_) => {
+pub fn prepare(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    if let Some(Ok(window)) = app.get_webview_window(BAR).map(|bar| bar.gtk_window()) {
+        use gtk::prelude::GtkWindowExt;
+        window.set_focus_on_map(false);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+}
+
+pub fn set_visible(app: &AppHandle, visible: bool) {
+    let handle = app.clone();
+    let change = move || match handle.get_webview_window(BAR) {
+        Some(bar) if visible => show(&handle, &bar),
+        Some(bar) => {
             let _ = bar.hide();
         }
-        _ => {}
+        None => {}
+    };
+    if let Err(error) = app.run_on_main_thread(change) {
+        eprintln!("speechify: could not change the bar: {error}");
     }
 }
 
-fn show(bar: &WebviewWindow) {
-    if let Some(position) = bottom_centre(bar) {
+fn show(app: &AppHandle, bar: &WebviewWindow) {
+    let position = bottom_centre(app);
+    if let Some(position) = position {
         let _ = bar.set_position(position);
     }
-    let _ = bar.set_ignore_cursor_events(true);
     let _ = bar.show();
+    let _ = bar.set_ignore_cursor_events(true);
+    #[cfg(windows)]
+    if let Some(position) = position {
+        let _ = bar.set_position(position);
+    }
 }
 
-fn bottom_centre(bar: &WebviewWindow) -> Option<LogicalPosition<f64>> {
-    let monitor = bar
-        .current_monitor()
+fn bottom_centre(app: &AppHandle) -> Option<PhysicalPosition<i32>> {
+    let under_cursor = app
+        .cursor_position()
         .ok()
-        .flatten()
-        .or_else(|| bar.primary_monitor().ok().flatten())?;
+        .and_then(|cursor| app.monitor_from_point(cursor.x, cursor.y).ok().flatten());
+    let monitor = under_cursor.or_else(|| app.primary_monitor().ok().flatten())?;
+    let (width, height) = configured_size(app)?;
     let scale = monitor.scale_factor();
     let area = monitor.work_area();
-    let size = bar.outer_size().ok()?.to_logical::<f64>(scale);
-    let origin = area.position.to_logical::<f64>(scale);
-    let extent = area.size.to_logical::<f64>(scale);
-    Some(LogicalPosition::new(
-        origin.x + (extent.width - size.width) / 2.0,
-        origin.y + extent.height - size.height - BOTTOM_MARGIN,
-    ))
+    let left = f64::from(area.position.x) + (f64::from(area.size.width) - width * scale) / 2.0;
+    let top = f64::from(area.position.y) + f64::from(area.size.height) - (height + BOTTOM_MARGIN) * scale;
+    Some(PhysicalPosition::new(left.round() as i32, top.round() as i32))
+}
+
+fn configured_size(app: &AppHandle) -> Option<(f64, f64)> {
+    let windows = &app.config().app.windows;
+    let bar = windows.iter().find(|window| window.label == BAR)?;
+    Some((bar.width, bar.height))
 }
