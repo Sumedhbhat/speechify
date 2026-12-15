@@ -31,6 +31,7 @@ pub struct Bridge {
 struct Remembered {
     seq: u64,
     status: Option<Event>,
+    live: Option<Event>,
     finished: Option<Event>,
 }
 
@@ -38,15 +39,23 @@ impl Remembered {
     fn remember(&mut self, event: &Event) {
         let started = matches!(self.status, Some(Event::Ready));
         match event {
-            Event::Heard(_) | Event::Cancelled => {}
-            Event::Failed(_) if started => {}
-            Event::Finished(_) => self.finished = Some(event.clone()),
+            Event::Heard(_) => self.live = Some(event.clone()),
+            Event::Cancelled => self.live = None,
+            Event::Failed(_) if started => self.live = None,
+            Event::Finished(_) => {
+                self.live = None;
+                self.finished = Some(event.clone());
+            }
             _ => self.status = Some(event.clone()),
         }
     }
 
     fn snapshot(&self) -> Snapshot {
-        let events = self.finished.iter().chain(&self.status).cloned().collect();
+        let events = [&self.finished, &self.status, &self.live]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
         Snapshot { seq: self.seq, events }
     }
 }

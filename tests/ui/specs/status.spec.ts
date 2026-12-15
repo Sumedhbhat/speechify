@@ -45,3 +45,11 @@ test("events that arrive while the window catches up are neither lost nor undone
   await expect(page.getByRole("heading")).toHaveText("Listening")
   await expect(page.getByLabel("Live text")).toHaveText("Late words")
 })
+
+test("a window opened in the middle of a dictation shows the live text", async ({ page }) => {
+  await openApp(page, {
+    replayed: [{ kind: "Ready" }, { kind: "Heard", data: { committed: "Half ", tentative: "way" } }]
+  })
+  await expect(page.getByRole("heading")).toHaveText("Listening")
+  await expect(page.getByLabel("Live text")).toHaveText("Half way")
+})
