@@ -63,6 +63,11 @@ fn ordinary_cleanups_are_accepted() {
             "Cleaned text: Send the deck, then call me.",
         ),
         ("Okay.", "</think>Okay."),
+        ("Meet at 2, no, make that 3.", "Meet at 3."),
+        ("Buy five apples.", "Buy 5 apples."),
+        ("Don't forget the milk.", "Do not forget the milk."),
+        ("I am ready.", "I'm ready."),
+        ("Hi comma new line thanks", "Hi,\nThanks."),
     ];
     for (said, answer) in cases {
         let cleaned = answered(answer, said);
@@ -107,6 +112,16 @@ fn answers_that_change_what_was_said_are_not_pasted() {
         ),
         ("milk and eggs", "1. Milk\n2. Eggs"),
         ("Mm hmm.", "EMPTY"),
+        ("I wouldn't approve the transfer.", "I would approve the transfer."),
+        ("I paid $1.50.", "I paid $50."),
+        ("Set it to -5 degrees.", "Set it to 5 degrees."),
+        ("Send $50 to Sam and $500 to Alex.", "Send $500 to Sam and $50 to Alex."),
+        ("Please cancel my appointment.", "Please."),
+        ("Remind me to read.", "..."),
+        (
+            "What time is the meeting?",
+            "What time is the meeting? The meeting is at noon.",
+        ),
     ];
     for (said, answer) in cases {
         let cleaned = answered(answer, said);
@@ -158,4 +173,20 @@ fn your_spellings_survive_the_model_and_openai_style_servers_work() {
     assert_eq!(cleaned.text, "kubectl get pods.");
     assert_eq!(fake.requests.lock().unwrap()[0].path, "/v1/chat/completions");
     assert_eq!(answered("EMPTY.", "um, uh.").text, "");
+}
+
+#[test]
+fn what_the_speaker_said_is_kept_as_said() {
+    let terms = [term("US", &[]), term("Will", &[])];
+    let echo = FakeChat::answering(str::to_string);
+    let chat = || Chat::new(&echo.url, "test-model");
+    assert_eq!(
+        through(chat(), false, &terms, "The US told us Will will call.").text,
+        "The US told us Will will call."
+    );
+    assert_eq!(
+        answered("Result: the build passed.", "Result: the build passed.").text,
+        "Result: the build passed."
+    );
+    assert_eq!(answered("\"Ship it.\"", "\"Ship it.\"").text, "\"Ship it.\"");
 }
