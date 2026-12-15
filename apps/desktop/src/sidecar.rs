@@ -15,15 +15,29 @@ pub struct Sidecar {
     child: Arc<Mutex<Child>>,
 }
 
+const LOG: &str = "speechify.log";
+const OLD_LOG: &str = "speechify.old.log";
+const LOG_LIMIT: u64 = 1_000_000;
+
+fn log_file(data: &std::path::Path) -> Stdio {
+    let log = data.join(LOG);
+    if std::fs::metadata(&log).is_ok_and(|file| file.len() > LOG_LIMIT) {
+        let _ = std::fs::rename(&log, data.join(OLD_LOG));
+    }
+    let opened =
+        std::fs::create_dir_all(data).and_then(|()| std::fs::OpenOptions::new().create(true).append(true).open(&log));
+    opened.map_or_else(|_| Stdio::inherit(), Stdio::from)
+}
+
 pub fn spawn(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     let models = data.join("models");
     let mut child = command(app)?
         .env("SPEECHIFY_MODELS", models)
-        .env("SPEECHIFY_DATA", data)
+        .env("SPEECHIFY_DATA", &data)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(log_file(&data))
         .spawn()?;
     let missing = |pipe| std::io::Error::other(format!("the sidecar has no {pipe}"));
     let stdout = child.stdout.take().ok_or_else(|| missing("stdout"))?;
