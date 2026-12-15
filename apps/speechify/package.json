@@ -1,0 +1,14 @@
+{
+  "name": "@speechify/app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@speechify/core": "*",
+    "@speechify/os": "*",
+    "effect": "4.1.7"
+  }
+}

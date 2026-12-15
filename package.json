@@ -2,42 +2,22 @@
   "name": "speechify",
   "private": true,
   "type": "module",
-  "scripts": {
-    "postinstall": "playwright install chromium",
-    "dev": "vite packages/ui --host 127.0.0.1",
-    "build": "tsc --noEmit -p packages/ui && vite build packages/ui",
-    "test": "vitest run --root packages/ui",
-    "tauri": "tauri",
-    "format": "prettier --write packages/ui",
-    "format:check": "prettier --check packages/ui",
-    "e2e": "playwright test --config tests/e2e/playwright.config.ts",
-    "e2e:ui": "playwright test --config tests/e2e/playwright.ui.config.ts --project=chromium --ui"
+  "engines": {
+    "node": ">=24"
   },
-  "dependencies": {
-    "@tauri-apps/api": "2.12.5"
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tests/*"
+  ],
+  "scripts": {
+    "start": "node apps/speechify/src/main.ts",
+    "check": "nx run-many -t typecheck",
+    "test": "nx run-many -t test"
   },
   "devDependencies": {
-    "@ast-grep/cli": "0.51.3",
-    "@babel/core": "8.1.4",
-    "@moonrepo/cli": "2.6.6",
-    "@playwright/test": "1.65.1",
-    "@rolldown/plugin-babel": "0.3.1",
-    "@tauri-apps/cli": "2.12.6",
-    "@types/node": "26.6.11",
-    "@vitest/coverage-v8": "5.1.2",
-    "babel-plugin-istanbul": "8.0.0",
-    "jsdom": "31.0.1",
-    "nyc": "18.0.0",
-    "prettier": "3.10.1",
-    "typescript": "7.0.2",
-    "vite": "8.4.0",
-    "vitest": "5.1.2"
-  },
-  "overrides": {
-    "glob": "14.0.7",
-    "minimatch": "11.0.10"
-  },
-  "allowScripts": {
-    "@ast-grep/cli@0.51.3": true
+    "@types/node": "24.19.4",
+    "nx": "24.1.0",
+    "typescript": "6.0.3"
   }
 }
