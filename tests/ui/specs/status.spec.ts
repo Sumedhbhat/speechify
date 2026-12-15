@@ -82,9 +82,9 @@ test("how long the last dictation took after the key came up is shown", async ({
   await app.say({ kind: "Finished", data: "Send it to Priya" })
   await app.say({
     kind: "Timed",
-    data: { speechMs: 420, cleanupMs: 3, polishMs: 1250, pasteMs: 80, totalMs: 1753 }
+    data: { recognitionMs: 420, cleanupMs: 3, polishMs: 1250, pasteMs: 80, totalMs: 1753 }
   })
   await expect(page.getByLabel("Speed")).toHaveText(
-    "Pasted 1.8 s after you let go: speech 0.4 s, cleanup 0.0 s, polish 1.3 s, paste 0.1 s"
+    "Pasted 1.8 s after you let go: recognition 420 ms, cleanup 3 ms, polish 1250 ms, paste 80 ms"
   )
 })

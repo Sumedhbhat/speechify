@@ -35,10 +35,10 @@ const seconds = (millis: number) => `${(millis / 1000).toFixed(1)} s`
 
 const Speed = ({ timing }: { readonly timing: Timing }) => {
   const parts = [
-    `speech ${seconds(timing.speechMs)}`,
-    `cleanup ${seconds(timing.cleanupMs)}`,
-    ...(timing.polishMs > 0 ? [`polish ${seconds(timing.polishMs)}`] : []),
-    `paste ${seconds(timing.pasteMs)}`
+    `recognition ${timing.recognitionMs} ms`,
+    `cleanup ${timing.cleanupMs} ms`,
+    ...(timing.polishMs > 0 ? [`polish ${timing.polishMs} ms`] : []),
+    `paste ${timing.pasteMs} ms`
   ]
   return (
     <p className="speed" aria-label="Speed">

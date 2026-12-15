@@ -7,6 +7,7 @@ pub fn spawn(app: AppHandle, library: Library) {
     std::thread::spawn(move || {
         let mut feedback = WindowFeedback(app.clone());
         if let Err(error) = start(&app, &library, &mut feedback) {
+            tracing::error!(%error, "Speechify could not start dictating");
             feedback.report(Event::Failed(error.to_string()));
         }
     });

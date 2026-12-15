@@ -58,6 +58,7 @@ impl Remembered {
             }
             Event::Finished(_) => {
                 self.end_dictation();
+                self.timing = None;
                 self.finished = Some(event.clone());
             }
             _ => self.status = Some(event.clone()),

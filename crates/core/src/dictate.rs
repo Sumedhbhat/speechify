@@ -77,6 +77,7 @@ pub fn dictate(
         stream_while_on(platform, &mut trigger, &mut recording, &mut dictation, feedback)?;
     }
     let held = pressed.elapsed();
+    let _released = insight::released_span().entered();
     let tail = recording.stop()?;
     let tapped = released_at_once || held < SHORTEST_PRESS;
     if trigger.cancels_short_presses() && tapped {
@@ -100,6 +101,7 @@ pub fn dictate(
     if !cleaned.text.is_empty() {
         let _timed = insight::paste_span().entered();
         platform.paste(&cleaned.text)?;
+        insight::pasted();
     }
     Ok(Outcome::Delivered)
 }
