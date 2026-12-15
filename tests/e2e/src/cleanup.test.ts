@@ -21,6 +21,7 @@ test("fillers are removed and the sentence still reads", async () => {
   assert.equal(await cleaned("That is done, um."), "That is done.");
   assert.equal(await cleaned("Hello\num next line"), "Hello\nNext line");
   assert.equal(await cleaned("Hi , um."), "Hi.");
+  assert.equal(await cleaned("It works. Um, the next thing."), "It works. The next thing.");
 });
 
 test("words that only look like fillers stay", async () => {
@@ -30,7 +31,9 @@ test("words that only look like fillers stay", async () => {
 });
 
 test("stutters collapse but words meant twice stay", async () => {
-  assert.equal(await cleaned("I I think the the plan is is fine."), "I think the plan is fine.");
+  assert.equal(await cleaned("I I think the the plan is fine."), "I think the plan is fine.");
+  assert.equal(await cleaned("It works. The the plan holds."), "It works. The plan holds.");
+  assert.equal(await cleaned("What it is is simple."), "What it is is simple.");
   assert.equal(
     await cleaned("He had had enough, very very much."),
     "He had had enough, very very much.",
