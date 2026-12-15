@@ -22,9 +22,15 @@ impl<'de> Deserialize<'de> for Key {
     }
 }
 
+const HOLD_NOT_TAP: Duration = Duration::from_millis(300);
+
 pub enum Trigger {
     Hold(Key),
-    UntilNextTap { key: Key, stage: TapStage },
+    UntilNextTap {
+        key: Key,
+        stage: TapStage,
+        pressed: Instant,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,14 +45,19 @@ impl Trigger {
         Trigger::UntilNextTap {
             key,
             stage: TapStage::StillHeld,
+            pressed: Instant::now(),
         }
     }
 
     pub fn still_on(&mut self, platform: &impl Platform) -> bool {
         match self {
             Trigger::Hold(key) => platform.key_held(*key),
-            Trigger::UntilNextTap { key, stage } => {
+            Trigger::UntilNextTap { key, stage, pressed } => {
                 let held = platform.key_held(*key);
+                let held_long = *stage == TapStage::StillHeld && pressed.elapsed() >= HOLD_NOT_TAP;
+                if !held && held_long {
+                    return false;
+                }
                 *stage = match (*stage, held) {
                     (TapStage::StillHeld | TapStage::Listening, false) => TapStage::Listening,
                     (TapStage::Listening | TapStage::Closing, true) => TapStage::Closing,
