@@ -8,7 +8,16 @@ mod window;
 use bridge::Bridge;
 use tauri::{AppHandle, RunEvent};
 
+const VERSION: &str = match option_env!("SPEECHIFY_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 fn main() {
+    if std::env::args().any(|argument| argument == "--version") {
+        println!("speechify {VERSION}");
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| window::show(app)))
         .manage(Bridge::default())

@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app"
 import { useEffect, useReducer, useState } from "react"
 import { connect } from "./bridge.ts"
 import { initial, next, type Status } from "./status.ts"
@@ -21,6 +22,11 @@ const Download = ({ progress }: { readonly progress: number | undefined }) =>
 export const App = () => {
   const [status, dispatch] = useReducer(next, initial)
   const [connected, setConnected] = useState(false)
+  const [version, setVersion] = useState<string>()
+
+  useEffect(() => {
+    void getVersion().then(setVersion, () => undefined)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -49,6 +55,7 @@ export const App = () => {
       )}
       {status.last && !status.live && <p className="last" aria-label="Last dictation">{status.last}</p>}
       {status.error && <p className="error" role="alert">{status.error}</p>}
+      {version && <footer className="version">Speechify {version}</footer>}
     </main>
   )
 }
