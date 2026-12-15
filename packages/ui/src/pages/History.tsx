@@ -4,6 +4,8 @@ import { EvenGrid } from "../EvenGrid.tsx";
 import { loadHistory } from "../library.ts";
 import { tilesFor } from "../tiles.ts";
 
+const historyShown = 200;
+
 const timeOf = (at: number) =>
   new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -37,6 +39,7 @@ export const History = () => {
           </li>
         ))}
       </EvenGrid>
+      <p className="last">Totals cover your latest {historyShown} dictations.</p>
       {error && (
         <p className="error" role="alert">
           {error}

@@ -2,7 +2,7 @@ import { Feedback, Library, remembering, TextPipeline } from "@speechify/core";
 import { LibraryIn } from "@speechify/os/library";
 import { Effect, Layer } from "effect";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { appendFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -52,4 +52,22 @@ test("settings are saved and turn cleanup off", async () => {
     }).pipe(Effect.provide(Layer.provide(TextPipeline.followingSettings, LibraryIn(dir)))),
   );
   assert.equal(cleaned, raw);
+});
+
+test("a damaged history line loses only itself", async () => {
+  const dir = freshDir();
+  const history = await inLibrary(
+    dir,
+    Effect.gen(function* () {
+      const library = yield* Library;
+      yield* library.record("Before the crash.");
+      appendFileSync(join(dir, "history.jsonl"), '{"text":"cut of');
+      yield* library.record("After the crash.");
+      return yield* library.history(10);
+    }),
+  );
+  assert.deepEqual(
+    history.map((entry) => entry.text),
+    ["After the crash.", "Before the crash."],
+  );
 });
