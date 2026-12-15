@@ -5,7 +5,7 @@ import { keyNames, keys } from "../keys.ts"
 import type { Saved } from "../useSaved.ts"
 
 type Switch = "cleanup" | "bar" | "handsFree" | "polish"
-type Field = "modelUrl" | "modelName"
+type Field = "polishUrl" | "polishModel"
 
 const switches: ReadonlyArray<{ readonly key: Switch; readonly label: string; readonly hint: string }> = [
   { key: "cleanup", label: "Clean up text", hint: "Remove fillers like “um” and repeated words before pasting." },
@@ -15,19 +15,20 @@ const switches: ReadonlyArray<{ readonly key: Switch; readonly label: string; re
     key: "polish",
     label: "Polish with a language model",
     hint:
-      "After cleanup, a local model fixes corrections, spoken punctuation and mishearings. If it can't be reached or rewrites too much, the cleaned text is pasted."
+      "After cleanup, a language model you run (Ollama by default) fixes corrections, spoken punctuation and mishearings. Each dictation is sent to the server below; one on another machine needs https. If its answer can't be trusted, the cleaned text is pasted."
   }
 ]
 
 const fields: ReadonlyArray<{ readonly key: Field; readonly label: string }> = [
-  { key: "modelUrl", label: "Model server" },
-  { key: "modelName", label: "Model name" }
+  { key: "polishUrl", label: "Polishing server" },
+  { key: "polishModel", label: "Polishing model" }
 ]
 
 const TextSetting = ({ label, value, onSave }: { label: string; value: string; onSave: (value: string) => void }) => {
   const [draft, setDraft] = useState(value)
   const save = () => {
-    if (draft.trim() !== "" && draft !== value) onSave(draft.trim())
+    if (draft.trim() === "") setDraft(value)
+    else if (draft.trim() !== value) onSave(draft.trim())
   }
   const saveOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") save()
@@ -67,7 +68,7 @@ export const Settings = ({ saved }: { readonly saved: Saved<Choices> }) => {
               </span>
             </label>
           ))}
-          {fields.map(({ key, label }) => (
+          {settings.polish && fields.map(({ key, label }) => (
             <TextSetting
               key={`${key}:${settings[key]}`}
               label={label}

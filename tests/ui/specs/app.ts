@@ -19,8 +19,8 @@ export const defaultSettings: Settings = {
   key: "RightShift",
   handsFree: false,
   polish: false,
-  modelUrl: "http://127.0.0.1:11434",
-  modelName: "gemma3:4b"
+  polishUrl: "http://127.0.0.1:11434",
+  polishModel: "gemma3:4b"
 }
 
 export const openApp = async (

@@ -1,6 +1,7 @@
 use crate::shortcut::{Trigger, pressed_within};
 use crate::{
-    Chat, Dictation, Event, Feedback, Library, Platform, Recognizer, Recording, Result, Settings, TextPipeline,
+    Chat, Dictation, Event, Feedback, Library, Platform, Recognizer, Recording, Result, Rewriter, Settings,
+    TextPipeline,
 };
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -19,7 +20,7 @@ pub fn run(recognizer: &mut Recognizer, library: &Library, platform: &mut impl P
     feedback.report(Event::Ready);
     while wait_for_press(platform, library) {
         let settings = library.settings();
-        let pipeline = TextPipeline::for_dictation(settings.cleanup, &library.vocabulary(), polish(&settings));
+        let pipeline = TextPipeline::for_dictation(settings.cleanup, &library.vocabulary(), polisher(&settings));
         let first = dictate(recognizer, &pipeline, platform, feedback, Trigger::Hold(settings.key));
         let tapped = matches!(first, Ok(Outcome::Cancelled));
         let result = if tapped && settings.hands_free && pressed_within(platform, settings.key, DOUBLE_TAP, POLL) {
@@ -39,13 +40,12 @@ pub fn run(recognizer: &mut Recognizer, library: &Library, platform: &mut impl P
     }
 }
 
-fn polish(settings: &Settings) -> Option<Chat> {
+fn polisher(settings: &Settings) -> Option<Box<dyn Rewriter>> {
     let chat = settings
         .polish
-        .then(|| Chat::new(&settings.model_url, &settings.model_name))?;
-    let warming = chat.clone();
-    std::thread::spawn(move || warming.warm());
-    Some(chat)
+        .then(|| Chat::new(&settings.polish_url, &settings.polish_model))?;
+    chat.warm_up();
+    Some(Box::new(chat))
 }
 
 fn wait_for_press(platform: &impl Platform, library: &Library) -> bool {
@@ -81,13 +81,16 @@ pub fn dictate(
         return Ok(Outcome::Cancelled);
     }
     dictation.feed(&tail)?;
+    if pipeline.polishes() {
+        feedback.report(Event::Polishing);
+    }
     let cleaned = pipeline.apply(&dictation.finish()?);
     feedback.report(Event::Finished(cleaned.text.clone()));
+    for problem in cleaned.problems {
+        feedback.report(Event::Unpolished(problem));
+    }
     if !cleaned.text.is_empty() {
         platform.paste(&cleaned.text)?;
-    }
-    for problem in cleaned.problems {
-        feedback.report(Event::Failed(problem));
     }
     Ok(Outcome::Delivered)
 }

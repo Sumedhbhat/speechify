@@ -1,5 +1,6 @@
 mod dictate;
 mod event;
+mod language_model;
 mod library;
 mod models;
 mod platform;
@@ -12,6 +13,7 @@ mod transcript;
 
 pub use dictate::{Outcome, dictate, run};
 pub use event::Event;
+pub use language_model::Chat;
 pub use library::{Entry, Library, Settings};
 pub use models::ModelFile;
 pub use platform::{Feedback, Platform, Recording};
@@ -19,7 +21,7 @@ pub use recognizer::{Dictation, Recognizer};
 pub use remembering::Remembering;
 pub use shortcut::{Key, Trigger};
 pub use start::start;
-pub use text::{Chat, Cleaned, Term, TextPipeline, TextStage};
+pub use text::{Cleaned, Rewriter, Term, TextPipeline, TextStage};
 pub use transcript::Transcript;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;

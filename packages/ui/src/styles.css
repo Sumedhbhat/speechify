@@ -228,3 +228,7 @@ nav button[aria-current="page"] {
 .words small {
   color: var(--muted);
 }
+
+.notice {
+  color: var(--muted);
+}
