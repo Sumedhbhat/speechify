@@ -1,7 +1,7 @@
 import type { Event } from "./bindings/Event.ts"
 import type { Transcript } from "./bindings/Transcript.ts"
 
-export type Phase = "starting" | "downloading" | "loading" | "ready" | "listening" | "failed"
+export type Phase = "starting" | "downloading" | "loading" | "ready" | "listening" | "polishing" | "failed"
 
 export interface Status {
   readonly phase: Phase
@@ -9,15 +9,16 @@ export interface Status {
   readonly live?: Transcript
   readonly last?: string
   readonly error?: string
+  readonly notice?: string
   readonly finished: number
 }
 
 export const initial: Status = { phase: "starting", finished: 0 }
 
-const settledPhases: ReadonlyArray<Phase> = ["ready", "listening"]
+const settledPhases: ReadonlyArray<Phase> = ["ready", "listening", "polishing"]
 
 export const next = (status: Status, event: Event): Status => {
-  const { live: _live, error: _error, ...rest } = status
+  const { live: _live, error: _error, notice: _notice, ...rest } = status
   switch (event.kind) {
     case "Downloading": {
       const { progress: _progress, ...withoutProgress } = rest
@@ -32,6 +33,10 @@ export const next = (status: Status, event: Event): Status => {
       return { ...rest, phase: "ready" }
     case "Heard":
       return { ...rest, phase: "listening", live: event.data }
+    case "Polishing":
+      return { ...status, phase: "polishing" }
+    case "Unpolished":
+      return { ...status, notice: event.data }
     case "Finished":
       return { ...rest, phase: "ready", last: event.data, finished: status.finished + (event.data === "" ? 0 : 1) }
     case "Cancelled":

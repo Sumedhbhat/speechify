@@ -13,6 +13,16 @@ interface Options {
   readonly settings?: Settings
 }
 
+export const defaultSettings: Settings = {
+  cleanup: true,
+  bar: true,
+  key: "RightShift",
+  handsFree: false,
+  polish: false,
+  polishUrl: "http://127.0.0.1:11434",
+  polishModel: "gemma3:4b"
+}
+
 export const openApp = async (
   page: Page,
   {
@@ -21,7 +31,7 @@ export const openApp = async (
     holdReplay = false,
     path = "/",
     history = [],
-    settings = { cleanup: true, bar: true, key: "RightShift", handsFree: false }
+    settings = defaultSettings
   }: Options = {}
 ) => {
   let seq = replayedUpTo ?? replayed.length

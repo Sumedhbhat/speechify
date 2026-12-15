@@ -1,3 +1,6 @@
+#[path = "../support/fake_chat.rs"]
+#[expect(dead_code, reason = "the polish tests use the fake's other replies")]
+mod fake_chat;
 mod model;
 mod replay;
 mod words;
@@ -119,7 +122,7 @@ fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
 }
 
 #[test]
-fn a_tap_then_a_hold_dictates_while_held_with_your_words() {
+fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model() {
     let step = |held, millis| Step::For { held, millis };
     let steps = vec![
         step(false, 30),
@@ -132,7 +135,13 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words() {
         written: "BRAND".into(),
         heard: vec!["brand".into()],
     };
-    let (replay, _, clip) = hands_free_run(hands_free(true), &[brand], steps);
+    let shouting = fake_chat::FakeChat::answering(str::to_uppercase);
+    let settings = Settings {
+        polish: true,
+        polish_url: shouting.url.clone(),
+        ..hands_free(true)
+    };
+    let (replay, _, clip) = hands_free_run(settings, &[brand], steps);
     assert_eq!(
         replay.pasted.len(),
         1,
@@ -145,6 +154,19 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words() {
         "your words apply: {}",
         replay.pasted[0]
     );
+    assert_eq!(
+        replay.pasted[0],
+        replay.pasted[0].to_uppercase(),
+        "the model's answer is pasted"
+    );
+    let warmed = shouting
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|request| request.path == "/api/generate");
+    assert!(warmed, "the model is woken when the key goes down");
+    assert_eq!(shouting.chats().len(), 1, "one dictation asks the model once");
 }
 
 #[test]

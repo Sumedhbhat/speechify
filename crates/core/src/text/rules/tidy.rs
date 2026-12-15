@@ -1,3 +1,4 @@
+use crate::Result;
 use crate::text::TextStage;
 use crate::text::tokens::{ATTACHING, Kept, capitalise_if_plain, map_lines};
 
@@ -6,10 +7,10 @@ pub struct Tidy {
 }
 
 impl TextStage for Tidy {
-    fn apply(&self, text: &str) -> String {
-        map_lines(text, |tokens| tidy_line(tokens, &self.kept))
+    fn apply(&self, text: &str) -> Result<String> {
+        Ok(map_lines(text, |tokens| tidy_line(tokens, &self.kept))
             .trim()
-            .to_string()
+            .to_string())
     }
 }
 

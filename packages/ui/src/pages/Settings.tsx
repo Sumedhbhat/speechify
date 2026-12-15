@@ -1,15 +1,45 @@
+import { type KeyboardEvent, useState } from "react"
 import type { Key } from "../bindings/Key.ts"
 import type { Settings as Choices } from "../bindings/Settings.ts"
 import { keyNames, keys } from "../keys.ts"
 import type { Saved } from "../useSaved.ts"
 
-type Switch = "cleanup" | "bar" | "handsFree"
+type Switch = "cleanup" | "bar" | "handsFree" | "polish"
+type Field = "polishUrl" | "polishModel"
 
 const switches: ReadonlyArray<{ readonly key: Switch; readonly label: string; readonly hint: string }> = [
   { key: "cleanup", label: "Clean up text", hint: "Remove fillers like “um” and repeated words before pasting." },
   { key: "bar", label: "Show the bar", hint: "Show the live text near the bottom of the screen while dictating." },
-  { key: "handsFree", label: "Hands-free", hint: "Tap the key twice to keep listening; tap it once more to paste." }
+  { key: "handsFree", label: "Hands-free", hint: "Tap the key twice to keep listening; tap it once more to paste." },
+  {
+    key: "polish",
+    label: "Polish with a language model",
+    hint:
+      "After cleanup, a language model you run (Ollama by default) fixes corrections, spoken punctuation and mishearings. Each dictation is sent to the server below; one on another machine needs https. If its answer can't be trusted, the cleaned text is pasted."
+  }
 ]
+
+const fields: ReadonlyArray<{ readonly key: Field; readonly label: string }> = [
+  { key: "polishUrl", label: "Polishing server" },
+  { key: "polishModel", label: "Polishing model" }
+]
+
+const TextSetting = ({ label, value, onSave }: { label: string; value: string; onSave: (value: string) => void }) => {
+  const [draft, setDraft] = useState(value)
+  const save = () => {
+    if (draft.trim() === "") setDraft(value)
+    else if (draft.trim() !== value) onSave(draft.trim())
+  }
+  const saveOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") save()
+  }
+  return (
+    <label className="choice">
+      <strong>{label}</strong>
+      <input value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={save} onKeyDown={saveOnEnter} />
+    </label>
+  )
+}
 
 export const Settings = ({ saved }: { readonly saved: Saved<Choices> }) => {
   const { value: settings, error } = saved
@@ -37,6 +67,14 @@ export const Settings = ({ saved }: { readonly saved: Saved<Choices> }) => {
                 <small>{hint}</small>
               </span>
             </label>
+          ))}
+          {settings.polish && fields.map(({ key, label }) => (
+            <TextSetting
+              key={`${key}:${settings[key]}`}
+              label={label}
+              value={settings[key]}
+              onSave={(value) => change({ [key]: value })}
+            />
           ))}
         </>
       )}
