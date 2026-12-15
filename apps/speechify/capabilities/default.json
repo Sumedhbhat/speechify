@@ -1,14 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window and the bar may listen to events, call the app's own replay command and read the app version, and nothing else.",
+  "description": "The main window may listen to events, read the app version, and call the app's replay, history and settings commands, and nothing else.",
   "windows": [
-    "main",
-    "bar"
+    "main"
   ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "core:app:allow-version"
+    "core:app:allow-version",
+    "allow-replay",
+    "allow-history",
+    "allow-settings",
+    "allow-set-settings"
   ]
 }

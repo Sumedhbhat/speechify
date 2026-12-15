@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { Settings as Choices } from "../bindings/Settings.ts"
 import { loadSettings, saveSettings } from "../library.ts"
 
@@ -10,20 +10,29 @@ const switches: ReadonlyArray<{ readonly key: keyof Choices; readonly label: str
 export const Settings = () => {
   const [choices, setChoices] = useState<Choices>()
   const [error, setError] = useState<string>()
+  const saved = useRef<Choices | undefined>(undefined)
 
   useEffect(() => {
-    loadSettings().then(setChoices, (cause: unknown) => setError(String(cause)))
+    loadSettings().then(
+      (loaded) => {
+        saved.current = loaded
+        setChoices(loaded)
+      },
+      (cause: unknown) => setError(String(cause))
+    )
   }, [])
 
   const change = (key: keyof Choices, value: boolean) => {
     if (!choices) return
-    const confirmed = choices
     const next = { ...choices, [key]: value }
     setChoices(next)
     saveSettings(next).then(
-      () => setError(undefined),
+      () => {
+        saved.current = next
+        setError(undefined)
+      },
       (cause: unknown) => {
-        setChoices(confirmed)
+        setChoices(saved.current)
         setError(`Could not save: ${String(cause)}`)
       }
     )

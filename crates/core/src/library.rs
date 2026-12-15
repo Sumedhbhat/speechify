@@ -104,8 +104,9 @@ fn load_settings(path: &Path) -> Result<Settings> {
     match serde_json::from_str(&saved) {
         Ok(settings) => Ok(settings),
         Err(error) => {
-            fs::rename(path, path.with_extension("damaged.json"))?;
-            eprintln!("speechify: settings.json could not be read ({error}); kept it as settings.damaged.json");
+            let kept = fs::rename(path, path.with_extension("damaged.json"));
+            let note = if kept.is_ok() { "kept it as settings.damaged.json" } else { "could not keep a copy" };
+            eprintln!("speechify: settings.json could not be read ({error}); {note}; using the defaults");
             Ok(Settings::default())
         }
     }
@@ -123,7 +124,9 @@ fn ends_with_newline(file: &mut fs::File) -> Result<bool> {
 
 fn write_atomically(path: &Path, contents: &str) -> Result<()> {
     let partial = path.with_extension("partial");
-    fs::write(&partial, contents)?;
+    let mut file = fs::File::create(&partial)?;
+    file.write_all(contents.as_bytes())?;
+    file.sync_all()?;
     fs::rename(partial, path)?;
     Ok(())
 }
