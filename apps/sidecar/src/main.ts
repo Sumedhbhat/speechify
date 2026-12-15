@@ -1,20 +1,22 @@
 import { NodeStdio } from "@effect/platform-node-shared";
 import { runMain } from "@effect/platform-node-shared/NodeRuntime";
-import { describe, Feedback, start, TextPipeline } from "@speechify/core";
-import { Desktop, ModelsIn } from "@speechify/os";
+import { describe, Feedback, Library, remembering, start, TextPipeline } from "@speechify/core";
+import { Desktop, LibraryIn, ModelsIn } from "@speechify/os";
 import * as TranscribeCpp from "@speechify/transcribe-cpp";
 import { Config, Effect, Layer, References, Runtime, Stream } from "effect";
 import { makeBridge } from "./bridge.ts";
 import { commands } from "./commands.ts";
 
-const program = Effect.gen(function* () {
+const serve = Effect.gen(function* () {
   const bridge = yield* makeBridge;
+  const library = yield* Library;
   const modelsDir = yield* Config.NonEmptyString("SPEECHIFY_MODELS");
+  yield* bridge.announceSettings;
   const platform = Layer.mergeAll(
     Desktop,
     ModelsIn(modelsDir),
-    TextPipeline.rules,
-    Layer.succeed(Feedback, { report: bridge.report }),
+    TextPipeline.followingSettings,
+    Layer.succeed(Feedback, remembering(library, { report: bridge.report })),
   );
   const dictation = start(TranscribeCpp.layer).pipe(
     Effect.provide(platform),
@@ -23,6 +25,11 @@ const program = Effect.gen(function* () {
   );
   const serveCommands = Stream.runForEach(commands, bridge.handle);
   yield* Effect.raceFirst(serveCommands, dictation);
+});
+
+const program = Effect.gen(function* () {
+  const dataDir = yield* Config.NonEmptyString("SPEECHIFY_DATA");
+  yield* serve.pipe(Effect.provide(LibraryIn(dataDir)));
 }).pipe(Effect.scoped);
 
 const exitEvenWithNativeHandlesOpen: Runtime.Teardown = (exit, onExit) =>
