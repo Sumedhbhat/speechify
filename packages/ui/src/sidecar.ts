@@ -51,7 +51,12 @@ export const connect = async ({ onEvent, onExit, onFailure }: Handlers): Promise
   const receive = catchUp(id, onEvent, () => clearTimeout(deadline))
   try {
     stops.push(await listen<string>(lineEvent, ({ payload }) => decoded(receive)(payload)))
-    stops.push(await listen(exitEvent, onExit))
+    stops.push(
+      await listen(exitEvent, () => {
+        clearTimeout(deadline)
+        onExit()
+      })
+    )
     deadline = setTimeout(() => onFailure("Speechify is not answering."), replayDeadlineMillis)
     await send({ _tag: "Replay", id })
   } catch (cause) {
