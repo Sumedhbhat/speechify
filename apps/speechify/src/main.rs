@@ -14,7 +14,7 @@ const VERSION: &str = match option_env!("SPEECHIFY_VERSION") {
 };
 
 fn main() {
-    if std::env::args().any(|argument| argument == "--version") {
+    if std::env::args_os().any(|argument| argument == "--version") {
         println!("speechify {VERSION}");
         return;
     }
