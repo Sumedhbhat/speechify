@@ -1,4 +1,11 @@
-const COMMANDS: &[&str] = &["replay", "history", "settings", "set_settings"];
+const COMMANDS: &[&str] = &[
+    "replay",
+    "history",
+    "settings",
+    "set_settings",
+    "vocabulary",
+    "set_vocabulary",
+];
 
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
