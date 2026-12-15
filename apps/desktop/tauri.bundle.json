@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": {
+      "script": "npm run build --workspace @speechify/ui && node apps/desktop/scripts/bundle-sidecar.ts",
+      "cwd": "../.."
+    }
+  },
+  "bundle": {
+    "externalBin": [
+      "binaries/speechify-node"
+    ],
+    "resources": [
+      "sidecar/**/*"
+    ]
+  }
+}
