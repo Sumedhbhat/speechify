@@ -1,6 +1,7 @@
 use super::TextStage;
 use super::terms::Term;
 use super::tokens::{LINE_BREAKS, Token};
+use crate::Result;
 use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 
@@ -85,7 +86,7 @@ impl Vocabulary {
 }
 
 impl TextStage for Vocabulary {
-    fn apply(&self, text: &str) -> String {
+    fn apply(&self, text: &str) -> Result<String> {
         let said = spoken(text);
         let mut written = String::with_capacity(text.len());
         let (mut copied, mut at) = (0, 0);
@@ -101,7 +102,7 @@ impl TextStage for Vocabulary {
             }
         }
         written.push_str(&text[copied..]);
-        written
+        Ok(written)
     }
 }
 

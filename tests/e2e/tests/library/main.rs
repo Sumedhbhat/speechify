@@ -43,7 +43,9 @@ fn settings_are_saved_and_turn_cleanup_off() {
     assert!(!reopened.settings().cleanup);
     let raw = "Um, I I think so.";
     assert_eq!(
-        TextPipeline::for_dictation(reopened.settings().cleanup, &[]).apply(raw),
+        TextPipeline::for_dictation(reopened.settings().cleanup, &[], None)
+            .apply(raw)
+            .text,
         raw
     );
 }
@@ -98,9 +100,9 @@ fn your_words_are_saved_with_the_latest_entry_winning() {
     ];
     assert_eq!(saved, expected);
     assert_eq!(Library::open(&dir).unwrap().vocabulary(), expected);
-    let pipeline = TextPipeline::for_dictation(true, &saved);
+    let pipeline = TextPipeline::for_dictation(true, &saved, None);
     assert_eq!(
-        pipeline.apply("Um, send it to pre ya today."),
+        pipeline.apply("Um, send it to pre ya today.").text,
         "Send it to Priya today."
     );
 }
