@@ -4,7 +4,6 @@ use tauri::{AppHandle, State};
 const HISTORY_SHOWN: usize = 200;
 
 #[tauri::command]
-#[expect(clippy::needless_pass_by_value, reason = "Tauri passes managed state by value")]
 pub async fn history(library: State<'_, Library>) -> Result<Vec<Entry>, String> {
     library.history(HISTORY_SHOWN).map_err(|error| error.to_string())
 }
