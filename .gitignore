@@ -2,3 +2,7 @@ node_modules/
 dist/
 .nx/
 .build/
+target/
+apps/desktop/gen/
+test-results/
+playwright-report/

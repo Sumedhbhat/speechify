@@ -2,7 +2,7 @@
 
 Hold Right Shift and speak. A local streaming speech model transcribes while you talk, and the live text appears on one line in the terminal. Release the key and the text is pasted into the focused app.
 
-For now it is a background program started from a terminal. [docs/design.md](docs/design.md) explains how it is built.
+[docs/design.md](docs/design.md) explains how it is built.
 
 ## Run it from source
 
