@@ -1,4 +1,4 @@
-export { Chat, type ModelServer, refusalFor, serverAddress, speaksOpenAi } from "./chat.ts"
+export { Chat, type ModelServer, refusalFor, serverAddress, shownAddress, speaksOpenAi } from "./chat.ts"
 export { describe, type DictationError, PlatformError, RecognizerError, TextProblem } from "./errors.ts"
 export { Command, CommandLine, Event, Message, MessageLine } from "./events.ts"
 export {
@@ -21,6 +21,15 @@ export { makeRemembering } from "./remembering.ts"
 export { nothingRemembered, remember, type Remembered, snapshot } from "./replay.ts"
 export { run } from "./run.ts"
 export { start } from "./start.ts"
-export { type Cleaned, rule, ruleStages, type TextChoices, TextPipeline, type TextStage } from "./text/pipeline.ts"
+export {
+  type Cleaned,
+  type NamedStage,
+  rule,
+  ruleStages,
+  type TextChoices,
+  TextPipeline,
+  type TextStage
+} from "./text/pipeline.ts"
 export { addTerm, removeTerm, resolveTerms, Term, Vocabulary } from "./text/terms.ts"
+export { Timing, timingTracer } from "./timing.ts"
 export { fullText, Transcript } from "./transcript.ts"
