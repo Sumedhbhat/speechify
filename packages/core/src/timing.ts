@@ -26,7 +26,7 @@ interface Collected {
   delivered: boolean;
 }
 
-const millisBetween = (start: bigint, end: bigint) => Number((end - start) / 1_000_000n);
+const millisBetween = (start: bigint, end: bigint) => Number(end - start) / 1_000_000;
 
 const parentOf = (span: Tracer.AnySpan): Tracer.AnySpan | undefined =>
   span._tag === "Span" ? Option.getOrUndefined(span.parent) : undefined;

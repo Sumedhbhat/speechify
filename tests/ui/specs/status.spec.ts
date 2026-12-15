@@ -150,7 +150,7 @@ test("how long the last dictation took after the key came up is shown", async ({
     timing: { recognitionMs: 420, cleanupMs: 3, polishMs: 1250, pasteMs: 80, totalMs: 1753 },
   });
   await expect(page.getByLabel("Speed")).toHaveText(
-    "Pasted 1.8 s after you let go: recognition 420 ms, cleanup 3 ms, polish 1250 ms, paste 80 ms",
+    "Pasted 1.8 s after you stopped dictating: recognition 420 ms, cleanup 3 ms, polish 1250 ms, paste 80 ms",
   );
 });
 

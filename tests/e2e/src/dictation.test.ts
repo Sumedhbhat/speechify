@@ -91,16 +91,15 @@ test("speech streams while the key is held and is pasted on release", async () =
 });
 
 test("a short tap pastes nothing", async () => {
-  const timedBefore = timings.length;
   await perform(replay.tap);
   await perform(replay.waitFor("Cancelled"));
   assert.deepEqual(await perform(replay.pastesSoFar), []);
-  assert.equal(timings.length, timedBefore, "nothing pasted, nothing timed");
 });
 
-test("a second press while the first is still finishing is not lost", async () => {
+test("a second press while the first is still finishing is not lost, and each paste is timed once", async () => {
   const [first, second] = clips;
   assert.ok(first && second);
+  const timedBefore = timings.length;
   await perform(replay.say(first));
   await perform(replay.say(second));
   const pasted = [await perform(replay.nextPaste), await perform(replay.nextPaste)];
@@ -112,6 +111,10 @@ test("a second press while the first is still finishing is not lost", async () =
     errorRate(second.transcript, pasted[1] ?? "") <= mostWordsWrong,
     `second paste: ${pasted[1]}`,
   );
+  await perform(replay.tap);
+  await perform(replay.waitFor("Cancelled"));
+  await perform(Effect.sleep("200 millis"));
+  assert.equal(timings.length - timedBefore, 2, "two pastes, two timings, and none for the tap");
 });
 
 const withSettings = (
