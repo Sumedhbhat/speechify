@@ -1,0 +1,17 @@
+[package]
+name = "speechify-os"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+speechify-core = { workspace = true }
+arboard = { workspace = true }
+cpal = { workspace = true }
+device_query = { workspace = true }
+enigo = { workspace = true }
+
+[lints]
+workspace = true
