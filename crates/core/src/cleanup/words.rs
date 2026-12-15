@@ -1,6 +1,6 @@
 const WEAK_ENDINGS: [char; 3] = [',', ';', ':'];
 const OPENING_QUOTES: [&str; 8] = ["", "\"", "'", "“", "‘", "(", "[", "«"];
-const ATTACHING: [char; 6] = [',', '.', '?', '!', ';', ':'];
+pub const ATTACHING: [char; 6] = [',', '.', '?', '!', ';', ':'];
 
 pub struct Word<'a> {
     pub leading: &'a str,
@@ -60,4 +60,19 @@ fn tokens_of(line: &str) -> Vec<String> {
         }
     }
     tokens
+}
+
+pub fn capitalise_if_plain(token: &str) -> String {
+    let word = Word::split(token);
+    let plain = word.leading.is_empty()
+        && word.is_plain_word()
+        && word.ends_with_punctuation_only()
+        && word.core.chars().all(|c| !c.is_uppercase());
+    if !plain {
+        return token.to_string();
+    }
+    let mut chars = token.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }

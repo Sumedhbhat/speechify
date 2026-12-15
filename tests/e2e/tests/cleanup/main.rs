@@ -13,6 +13,7 @@ fn fillers_are_removed_and_the_sentence_still_reads() {
     assert_eq!(cleaned("That is done, um."), "That is done.");
     assert_eq!(cleaned("Hello\num next line"), "Hello\nNext line");
     assert_eq!(cleaned("Hi , um."), "Hi.");
+    assert_eq!(cleaned("It works. Um, the next thing."), "It works. The next thing.");
 }
 
 #[test]
@@ -24,10 +25,9 @@ fn words_that_only_look_like_fillers_stay() {
 
 #[test]
 fn stutters_collapse_but_words_meant_twice_stay() {
-    assert_eq!(
-        cleaned("I I think the the plan is is fine."),
-        "I think the plan is fine."
-    );
+    assert_eq!(cleaned("I I think the the plan is fine."), "I think the plan is fine.");
+    assert_eq!(cleaned("It works. The the plan holds."), "It works. The plan holds.");
+    assert_eq!(cleaned("What it is is simple."), "What it is is simple.");
     assert_eq!(
         cleaned("He had had enough, very very much."),
         "He had had enough, very very much."
