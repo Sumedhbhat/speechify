@@ -19,7 +19,7 @@ pub use recognizer::{Dictation, Recognizer};
 pub use remembering::Remembering;
 pub use shortcut::{Key, Trigger};
 pub use start::start;
-pub use text::{Term, TextPipeline, TextStage};
+pub use text::{Chat, Cleaned, Term, TextPipeline, TextStage};
 pub use transcript::Transcript;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
