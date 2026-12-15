@@ -1,23 +1,26 @@
+use crate::text::POLISH;
 use serde::Serialize;
 use std::time::Instant;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id};
-use tracing::{Subscriber, info_span};
+use tracing::{Event, Subscriber, info_span};
 use tracing_subscriber::layer::{Context, Layer};
 use tracing_subscriber::registry::LookupSpan;
 use ts_rs::TS;
 
 const DICTATION: &str = "dictation";
+const RELEASED: &str = "released";
+const INSIGHT: &str = "speechify::insight";
 const FINISH: &str = "finish";
 const STAGE: &str = "stage";
 const PASTE: &str = "paste";
-const POLISH: &str = "polish";
+const TARGET: &str = "speechify::timing";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Timing {
-    pub speech_ms: u32,
+    pub recognition_ms: u32,
     pub cleanup_ms: u32,
     pub polish_ms: u32,
     pub paste_ms: u32,
@@ -25,19 +28,27 @@ pub struct Timing {
 }
 
 pub fn dictation_span() -> tracing::Span {
-    info_span!(DICTATION)
+    info_span!(target: TARGET, DICTATION)
+}
+
+pub fn released_span() -> tracing::Span {
+    info_span!(target: TARGET, RELEASED)
+}
+
+pub fn pasted() {
+    tracing::info!(target: INSIGHT, "pasted");
 }
 
 pub fn finish_span() -> tracing::Span {
-    info_span!(FINISH)
+    info_span!(target: TARGET, FINISH)
 }
 
 pub fn stage_span(stage: &'static str) -> tracing::Span {
-    info_span!(STAGE, stage)
+    info_span!(target: TARGET, STAGE, stage)
 }
 
 pub fn paste_span() -> tracing::Span {
-    info_span!(PASTE)
+    info_span!(target: TARGET, PASTE)
 }
 
 pub struct Timings<F> {
@@ -70,11 +81,7 @@ impl Visit for StageVisitor {
         }
     }
 
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        if field.name() == STAGE {
-            self.0 = Some(format!("{value:?}"));
-        }
-    }
+    fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
 }
 
 impl<S, F> Layer<S> for Timings<F>
@@ -83,6 +90,9 @@ where
     F: Fn(Timing) + Send + Sync + 'static,
 {
     fn on_new_span(&self, attributes: &Attributes<'_>, id: &Id, context: Context<'_, S>) {
+        if attributes.metadata().target() != TARGET {
+            return;
+        }
         let Some(span) = context.span(id) else { return };
         let mut extensions = span.extensions_mut();
         extensions.insert(Started(Instant::now()));
@@ -96,6 +106,17 @@ where
         }
     }
 
+    fn on_event(&self, event: &Event<'_>, context: Context<'_, S>) {
+        if event.metadata().target() != INSIGHT {
+            return;
+        }
+        let Some(span) = context.event_span(event) else { return };
+        let Some(dictation) = span.scope().find(|parent| parent.name() == DICTATION) else { return };
+        if let Some(collected) = dictation.extensions_mut().get_mut::<Collected>() {
+            collected.delivered = true;
+        }
+    }
+
     fn on_close(&self, id: Id, context: Context<'_, S>) {
         let Some(span) = context.span(&id) else { return };
         let extensions = span.extensions();
@@ -106,11 +127,10 @@ where
             drop(extensions);
             let collected = span.extensions_mut().remove::<Collected>();
             if let Some(Collected {
-                mut timing,
+                timing,
                 delivered: true,
             }) = collected
             {
-                timing.total_ms = timing.speech_ms + timing.cleanup_ms + timing.polish_ms + timing.paste_ms;
                 (self.report)(timing);
             }
             return;
@@ -121,10 +141,8 @@ where
         let Some(collected) = parent.get_mut::<Collected>() else { return };
         let timing = &mut collected.timing;
         match span.name() {
-            FINISH => {
-                timing.speech_ms += millis;
-                collected.delivered = true;
-            }
+            RELEASED => timing.total_ms = millis,
+            FINISH => timing.recognition_ms += millis,
             STAGE if polish => timing.polish_ms += millis,
             STAGE => timing.cleanup_ms += millis,
             PASTE => timing.paste_ms += millis,

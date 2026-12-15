@@ -143,7 +143,10 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model(
         written: "BRAND".into(),
         heard: vec!["brand".into()],
     };
-    let shouting = fake_chat::FakeChat::answering(str::to_uppercase);
+    let shouting = fake_chat::FakeChat::answering(|said| {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        said.to_uppercase()
+    });
     let settings = Settings {
         polish: true,
         polish_url: shouting.url.clone(),
@@ -177,10 +180,14 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model(
     assert_eq!(shouting.chats().len(), 1, "one dictation asks the model once");
     assert_eq!(timings.len(), 1, "one pasted dictation is timed once: {timings:?}");
     let timing = &timings[0];
-    assert!(timing.speech_ms > 0, "{timing:?}");
-    assert_eq!(
-        timing.total_ms,
-        timing.speech_ms + timing.cleanup_ms + timing.polish_ms + timing.paste_ms
+    assert!(timing.recognition_ms > 0, "{timing:?}");
+    assert!(
+        timing.polish_ms >= 30,
+        "the model's time is counted as polish: {timing:?}"
+    );
+    assert!(
+        timing.total_ms >= timing.recognition_ms + timing.cleanup_ms + timing.polish_ms + timing.paste_ms,
+        "the time after release covers every part: {timing:?}"
     );
 }
 

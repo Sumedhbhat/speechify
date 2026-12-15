@@ -6,7 +6,7 @@ mod vocabulary;
 
 use crate::Result;
 use polish::Polish;
-pub use polish::Rewriter;
+pub use polish::{POLISH, Rewriter};
 pub use terms::{Term, resolve};
 use tokens::Kept;
 use vocabulary::Vocabulary;

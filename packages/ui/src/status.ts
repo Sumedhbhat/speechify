@@ -19,6 +19,8 @@ export const initial: Status = { phase: "starting", finished: 0 }
 
 const settledPhases: ReadonlyArray<Phase> = ["ready", "listening", "polishing"]
 
+const withoutTiming = <T extends { readonly timing?: unknown }>({ timing: _timing, ...rest }: T) => rest
+
 export const next = (status: Status, event: Event): Status => {
   const { live: _live, error: _error, notice: _notice, ...rest } = status
   switch (event.kind) {
@@ -42,7 +44,12 @@ export const next = (status: Status, event: Event): Status => {
     case "Timed":
       return { ...status, timing: event.data }
     case "Finished":
-      return { ...rest, phase: "ready", last: event.data, finished: status.finished + (event.data === "" ? 0 : 1) }
+      return {
+        ...withoutTiming(rest),
+        phase: "ready",
+        last: event.data,
+        finished: status.finished + (event.data === "" ? 0 : 1)
+      }
     case "Cancelled":
       return { ...rest, phase: "ready" }
     case "Failed":
