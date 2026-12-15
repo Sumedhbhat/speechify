@@ -6,3 +6,4 @@ packages/ui/dist/
 apps/speechify/gen/
 test-results/
 playwright-report/
+.fake/
