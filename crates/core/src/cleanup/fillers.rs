@@ -25,7 +25,7 @@ fn remove_fillers(tokens: &[&str]) -> Vec<String> {
 }
 
 fn is_filler(word: &Word<'_>) -> bool {
-    word.leading.is_empty() && word.ends_weakly_or_sentence() && FILLERS.contains(&word.core.to_lowercase().as_str())
+    word.leading.is_empty() && word.ends_with_punctuation_only() && FILLERS.contains(&word.core.to_lowercase().as_str())
 }
 
 fn carry_sentence_end(previous: &mut String, ending: &str) {
@@ -37,13 +37,5 @@ fn carry_sentence_end(previous: &mut String, ending: &str) {
         let without_weak = previous.len() - kept.trailing.len();
         previous.truncate(without_weak);
         previous.push_str(ending);
-    }
-}
-
-impl Word<'_> {
-    fn ends_weakly_or_sentence(&self) -> bool {
-        self.trailing
-            .chars()
-            .all(|c| matches!(c, ',' | ';' | ':' | '.' | '!' | '?'))
     }
 }

@@ -12,6 +12,7 @@ fn fillers_are_removed_and_the_sentence_still_reads() {
     assert_eq!(cleaned("Uh, um."), "");
     assert_eq!(cleaned("That is done, um."), "That is done.");
     assert_eq!(cleaned("Hello\num next line"), "Hello\nNext line");
+    assert_eq!(cleaned("Hi , um."), "Hi.");
 }
 
 #[test]
@@ -45,6 +46,8 @@ fn names_paths_and_links_keep_their_shape() {
         "Open .env and https://example.com/a_b"
     );
     assert_eq!(cleaned("hello , world ."), "Hello, world.");
+    assert_eq!(cleaned("src/ holds it, use /etc etc."), "src/ holds it, use /etc etc.");
+    assert_eq!(cleaned("one\rtwo\u{2028}three"), "One\nTwo\nThree");
 }
 
 #[test]

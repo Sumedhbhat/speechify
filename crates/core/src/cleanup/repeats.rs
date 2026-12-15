@@ -31,11 +31,9 @@ fn stutters(previous: &str, token: &str) -> bool {
     let (first, second) = (Word::split(previous), Word::split(token));
     let repeated = first.core.to_lowercase();
     first.trailing.is_empty()
+        && first.opens_with_quote_or_nothing()
         && second.leading.is_empty()
-        && second
-            .trailing
-            .chars()
-            .all(|c| matches!(c, ',' | ';' | ':' | '.' | '!' | '?'))
+        && second.ends_with_punctuation_only()
         && first.is_plain_word()
         && repeated == second.core.to_lowercase()
         && !MEANT_TWICE.contains(&repeated.as_str())
