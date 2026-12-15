@@ -1,19 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "bar",
-  "description": "The bar may listen to the sidecar's events, send it lines, and show, hide and place its own window, and nothing else.",
+  "description": "The bar may listen to the sidecar's events and ask the shell to show or hide it, and nothing else.",
   "windows": [
     "bar"
   ],
   "permissions": [
     "core:event:allow-listen",
-    "core:event:allow-unlisten",
-    "core:window:allow-show",
-    "core:window:allow-hide",
-    "core:window:allow-set-position",
-    "core:window:allow-outer-size",
-    "core:window:allow-current-monitor",
-    "core:window:allow-primary-monitor",
-    "core:window:allow-set-ignore-cursor-events"
+    "core:event:allow-unlisten"
   ]
 }

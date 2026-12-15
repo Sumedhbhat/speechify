@@ -31,6 +31,6 @@ export const openApp = async (
     sayRaw: (message: Message) => page.evaluate((raw) => window.speechifySay(raw), message),
     releaseReplay: () => page.evaluate(() => window.speechifyReleaseReplay()),
     exit: () => page.evaluate(() => window.speechifyExit()),
-    windowCalls: () => page.evaluate(() => window.speechifyWindowCalls)
+    barRequests: () => page.evaluate(() => window.speechifyBarRequests)
   }
 }

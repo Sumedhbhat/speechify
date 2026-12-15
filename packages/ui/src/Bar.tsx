@@ -1,5 +1,5 @@
+import { invoke } from "@tauri-apps/api/core"
 import { useEffect } from "react"
-import { hideBar, showBar } from "./barWindow.ts"
 import { useStatus } from "./useStatus.ts"
 
 const visibleCharacters = 60
@@ -8,8 +8,9 @@ const tail = (text: string, count: number) => count <= 0 ? "" : text.slice(-coun
 
 const useBarWindow = (dictating: boolean) => {
   useEffect(() => {
-    const change = dictating ? showBar() : hideBar()
-    change.catch((cause: unknown) => console.warn("speechify: the bar could not move", cause))
+    invoke("set_bar", { visible: dictating }).catch((cause: unknown) =>
+      console.warn("speechify: the bar could not be shown or hidden", cause)
+    )
   }, [dictating])
 }
 

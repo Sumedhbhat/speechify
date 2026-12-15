@@ -18,5 +18,8 @@ tauri-build = { workspace = true }
 tauri = { workspace = true, features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { workspace = true }
+
 [lints]
 workspace = true
