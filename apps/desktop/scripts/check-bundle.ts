@@ -19,7 +19,7 @@ const replay = () => {
   const { DISPLAY: _display, WAYLAND_DISPLAY: _wayland, ...env } = process.env
   const run = spawnSync(node, ["main.mjs"], {
     cwd: sidecar,
-    env: { ...env, SPEECHIFY_MODELS: mkdtempSync(join(tmpdir(), "speechify-check-")) },
+    env: { ...env, SPEECHIFY_DATA: mkdtempSync(join(tmpdir(), "speechify-check-")), SPEECHIFY_MODELS: "models" },
     input: `${JSON.stringify({ _tag: "Replay", id: "check" })}\n`,
     encoding: "utf8",
     timeout: 30_000

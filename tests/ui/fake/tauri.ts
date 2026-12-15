@@ -1,4 +1,4 @@
-import type { Message } from "@speechify/core"
+import type { Entry, Message, Settings } from "@speechify/core"
 import { emit } from "@tauri-apps/api/event"
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks"
 
@@ -11,6 +11,8 @@ declare global {
     speechifyExit: () => Promise<void>
     speechifyWindow?: string
     speechifyBarRequests: Array<boolean>
+    speechifyHistory: Array<Entry>
+    speechifySavedSettings: Array<Settings>
   }
 }
 
@@ -36,6 +38,15 @@ mockIPC((command, args) => {
   const { line } = args as { line: string }
   const sent = JSON.parse(line)
   if (sent._tag === "Replay") void answerReplay(sent.id)
+  if (sent._tag === "History") void say({ _tag: "History", id: sent.id, entries: window.speechifyHistory })
+  if (sent._tag === "SetSettings") {
+    window.speechifySavedSettings.push(sent.settings)
+    void say({
+      _tag: "Numbered",
+      seq: 1_000 + window.speechifySavedSettings.length,
+      event: { _tag: "SettingsChanged", settings: sent.settings }
+    })
+  }
 }, { shouldMockEvents: true })
 
 window.speechifySay = say

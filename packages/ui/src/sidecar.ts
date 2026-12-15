@@ -22,6 +22,7 @@ const catchUp = (id: string, onEvent: (event: Event) => void, onCaughtUp: () => 
   let after: number | undefined
   const early: Array<Message> = []
   const receive = (message: Message): void => {
+    if (message._tag === "History") return
     if (message._tag === "Snapshot") {
       if (message.id !== id || after !== undefined) return
       message.events.forEach(onEvent)
