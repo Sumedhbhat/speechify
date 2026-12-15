@@ -3,8 +3,9 @@ import {
   isPlainWord,
   mapLines,
   opensWithQuoteOrNothing,
-  splitWord,
-} from "./words.ts";
+  splitToken,
+  type Token,
+} from "../tokens.ts";
 
 const meantTwice = new Set([
   "had",
@@ -19,9 +20,11 @@ const meantTwice = new Set([
   "is",
 ]);
 
+const namesSomething = ({ core }: Token) => core !== "I" && /^\p{Lu}/u.test(core);
+
 const stutters = (previous: string, token: string) => {
-  const first = splitWord(previous);
-  const second = splitWord(token);
+  const first = splitToken(previous);
+  const second = splitToken(token);
   const repeated = first.core.toLowerCase();
   return (
     first.trailing === "" &&
@@ -30,13 +33,14 @@ const stutters = (previous: string, token: string) => {
     endsWithPunctuationOnly(second) &&
     isPlainWord(first) &&
     repeated === second.core.toLowerCase() &&
-    !meantTwice.has(repeated)
+    !meantTwice.has(repeated) &&
+    !namesSomething(second)
   );
 };
 
 const merged = (previous: string, token: string) => {
-  const first = splitWord(previous);
-  return first.leading + first.core + splitWord(token).trailing;
+  const first = splitToken(previous);
+  return first.leading + first.core + splitToken(token).trailing;
 };
 
 const collapseLine = (tokens: ReadonlyArray<string>) => {

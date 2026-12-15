@@ -19,7 +19,7 @@ const serve = Effect.gen(function* () {
   const bridge = yield* makeBridge;
   const library = yield* Library;
   const modelsDir = yield* Config.NonEmptyString("SPEECHIFY_MODELS");
-  yield* bridge.announceSettings;
+  yield* bridge.announceLibrary;
   const platform = Layer.mergeAll(
     Desktop,
     ModelsIn(modelsDir),
