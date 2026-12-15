@@ -6,7 +6,6 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
-const SHOWN_ERROR_CHARS: usize = 200;
 const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
 
 static WARMING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -98,8 +97,7 @@ impl Chat {
         let status = response.status();
         let text = response.body_mut().read_to_string().map_err(unreachable)?;
         if !status.is_success() {
-            let shown: String = text.trim().chars().take(SHOWN_ERROR_CHARS).collect();
-            return Err(format!("the language model at {} answered {status}: {shown}", self.url).into());
+            return Err(format!("the language model at {} answered {status}", self.url).into());
         }
         serde_json::from_str(&text)
             .map_err(|_| format!("the language model at {} didn't answer in JSON", self.url).into())
