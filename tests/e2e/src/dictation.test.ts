@@ -37,7 +37,7 @@ before(async () => {
       Layer.mergeAll(
         replay.platform,
         TranscribeCpp.layer(model),
-        TextPipeline.rules.pipe(Layer.provideMerge(ChatLive)),
+        TextPipeline.layer.pipe(Layer.provideMerge(ChatLive)),
         Layer.succeed(Library, library)
       )
     )
@@ -142,5 +142,30 @@ test("a tap followed by an ordinary hold ends when the key is released, with you
     assert.equal(shouting.chats().length, 1, "one dictation asks the model once")
   } finally {
     await shouting.close()
+  }
+})
+
+test("pastes come out in press order even when the first polish is slow", async () => {
+  const [first, second] = clips
+  assert.ok(first && second)
+  const secondAsked = Promise.withResolvers<void>()
+  let asked = 0
+  const slowFirst = await fakeChat(async (said) => {
+    asked += 1
+    if (asked === 1) await secondAsked.promise
+    else secondAsked.resolve()
+    return said
+  })
+  const scenario = Effect.gen(function*() {
+    yield* replay.say(first)
+    yield* replay.say(second)
+    const pasted = [yield* replay.nextPaste, yield* replay.nextPaste]
+    assert.ok(errorRate(first.transcript, pasted[0] ?? "") <= mostWordsWrong, `first paste: ${pasted[0]}`)
+    assert.ok(errorRate(second.transcript, pasted[1] ?? "") <= mostWordsWrong, `second paste: ${pasted[1]}`)
+  })
+  try {
+    await perform(withSettings({ polish: true, polishUrl: slowFirst.url }, scenario))
+  } finally {
+    await slowFirst.close()
   }
 })

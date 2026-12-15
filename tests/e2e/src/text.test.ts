@@ -8,7 +8,7 @@ const applied = (text: string, choices: TextChoices) =>
     Effect.gen(function*() {
       const pipeline = yield* TextPipeline
       return (yield* pipeline.clean(text, choices)).text
-    }).pipe(Effect.provide(TextPipeline.rules.pipe(Layer.provide(Chat.unavailable))))
+    }).pipe(Effect.provide(TextPipeline.layer.pipe(Layer.provide(Chat.unavailable))))
   )
 
 const cleaned = (text: string) => applied(text, { cleanup: true, terms: [] })

@@ -6,6 +6,7 @@ export interface Status {
   readonly phase: Phase
   readonly progress?: number
   readonly live?: Transcript
+  readonly dictation?: number
   readonly last?: string
   readonly error?: string
   readonly notice?: string
@@ -18,12 +19,26 @@ export const initial: Status = { phase: "starting", saved: 0 }
 
 const settledPhases: ReadonlyArray<Phase> = ["ready", "listening", "polishing"]
 
+const later = (status: Status, dictation: number) => status.dictation !== undefined && status.dictation > dictation
+
+const ended = (status: Status, dictation: number): Status => {
+  if (later(status, dictation)) return status
+  const { live: _live, dictation: _dictation, error: _error, ...rest } = status
+  return { ...rest, phase: "ready" }
+}
+
+const heard = (status: Status, event: Extract<Event, { _tag: "Heard" }>): Status => {
+  const { error: _error, notice: _notice, ...rest } = status
+  const fresh = status.dictation !== event.dictation ? rest : status
+  return { ...fresh, phase: "listening", live: event.text, dictation: event.dictation }
+}
+
 export const next = (status: Status, event: Event): Status => {
-  const { live: _live, error: _error, notice: _notice, ...rest } = status
+  const { live: _live, dictation: _dictation, error: _error, notice: _notice, ...rest } = status
   if (event._tag === "SettingsChanged") return { ...status, settings: event.settings }
   if (event._tag === "VocabularyChanged") return { ...status, terms: event.terms }
   if (event._tag === "HistorySaved") return { ...status, saved: status.saved + 1 }
-  if (event._tag === "Polishing") return { ...status, phase: "polishing" }
+  if (event._tag === "Polishing") return later(status, event.dictation) ? status : { ...status, phase: "polishing" }
   if (event._tag === "Unpolished") return { ...status, notice: event.reason }
   switch (event._tag) {
     case "Downloading": {
@@ -37,11 +52,11 @@ export const next = (status: Status, event: Event): Status => {
     case "Ready":
       return { ...rest, phase: "ready" }
     case "Heard":
-      return { ...rest, phase: "listening", live: event.text }
+      return heard(status, event)
     case "Finished":
-      return { ...rest, phase: "ready", last: event.text }
+      return { ...ended(status, event.dictation), last: event.text }
     case "Cancelled":
-      return { ...rest, phase: "ready" }
+      return ended(status, event.dictation)
     case "Failed":
       return { ...rest, phase: settledPhases.includes(status.phase) ? "ready" : "failed", error: event.message }
   }

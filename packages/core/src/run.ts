@@ -1,8 +1,8 @@
-import { Deferred, Effect, Option, Ref, Semaphore, Stream } from "effect"
+import { Deferred, Effect, Option, Ref, Stream } from "effect"
+import { Chat, type ModelServer } from "./chat.ts"
 import { dictate, type Ending } from "./dictate.ts"
 import { Library, type Settings } from "./library.ts"
 import { Feedback, type KeyEvent, Keys } from "./platform.ts"
-import { Chat, type ModelServer } from "./text/polish/chat.ts"
 import { idle, step } from "./trigger.ts"
 
 const serverFor = (settings: Settings): ModelServer | undefined =>
@@ -13,7 +13,10 @@ export const run = Effect.gen(function*() {
   const feedback = yield* Feedback
   const library = yield* Library
   const chat = yield* Chat
-  const pasting = yield* Semaphore.make(1)
+  const done = yield* Deferred.make<void>()
+  yield* Deferred.succeed(done, undefined)
+  const lastTurn = yield* Ref.make(done)
+  const pressed = yield* Ref.make(0)
   const trigger = yield* Ref.make(idle)
   const active = yield* Ref.make(Option.none<Deferred.Deferred<Ending>>())
 
@@ -31,8 +34,12 @@ export const run = Effect.gen(function*() {
     const polish = serverFor(settings)
     if (polish) yield* Effect.forkScoped(Effect.ignore(chat.warm(polish)))
     const released = yield* Deferred.make<Ending>()
+    const turn = yield* Deferred.make<void>()
+    const before = yield* Ref.getAndSet(lastTurn, turn)
+    const dictation = yield* Ref.updateAndGet(pressed, (count) => count + 1)
     yield* Ref.set(active, Option.some(released))
-    yield* dictate({ released, pasting, choices: { cleanup: settings.cleanup, terms, ...(polish ? { polish } : {}) } })
+    const choices = { cleanup: settings.cleanup, terms, ...(polish ? { polish } : {}) }
+    yield* dictate({ dictation, released, before, turn, choices })
       .pipe(
         Effect.catch((error) =>
           Effect.andThen(forget(released), feedback.report({ _tag: "Failed", message: error.message }))

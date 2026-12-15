@@ -15,7 +15,7 @@ const serve = Effect.gen(function*() {
   const platform = Layer.mergeAll(
     Desktop,
     ModelsIn(modelsDir),
-    TextPipeline.rules.pipe(Layer.provideMerge(ChatLive)),
+    TextPipeline.layer.pipe(Layer.provideMerge(ChatLive)),
     Layer.succeed(Feedback, yield* makeRemembering(library, { report: bridge.report }))
   )
   const dictation = start(TranscribeCpp.layer).pipe(

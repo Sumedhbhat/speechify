@@ -17,14 +17,14 @@ const readBody = async (request: IncomingMessage) => {
 
 type Reply = (path: string, said: string) => unknown
 
-const answering = (answer: (said: string) => string): Reply => (path, said) =>
+const answering = (answer: (said: string) => string | Promise<string>): Reply => async (path, said) =>
   path.endsWith("/completions")
-    ? { choices: [{ message: { content: answer(said) } }] }
+    ? { choices: [{ message: { content: await answer(said) } }] }
     : path.endsWith("/api/chat")
-    ? { message: { content: answer(said) } }
+    ? { message: { content: await answer(said) } }
     : {}
 
-export const fakeChat = (answer: (said: string) => string) => serving(answering(answer))
+export const fakeChat = (answer: (said: string) => string | Promise<string>) => serving(answering(answer))
 
 export const fakeReplying = (body: unknown) => serving(() => body)
 

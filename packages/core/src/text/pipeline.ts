@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect"
+import { Chat, type ModelServer } from "../chat.ts"
 import { TextProblem } from "../errors.ts"
-import { Chat, type ModelServer } from "./polish/chat.ts"
 import { systemPrompt } from "./polish/prompt.ts"
 import { vet } from "./polish/vetting.ts"
 import { removeFillers } from "./rules/fillers.ts"
@@ -30,15 +30,20 @@ export const ruleStages: ReadonlyArray<TextStage> = [rule(removeFillers), rule(c
 
 const respelling: TextStage = (text, { terms }) => Effect.sync(() => respell(terms)(text))
 
-const restoreSpellings = (said: string, answer: string, spellings: ReadonlyArray<string>) => {
-  const saidCores = new Set(said.split(/\s+/u).map((word) => splitToken(word).core))
-  const kept = spellings.filter((spelling) => !/\s/u.test(spelling) && saidCores.has(spelling))
-  return answer.split(/(\s+)/u).map((piece) => {
-    const { core } = splitToken(piece)
-    const spelling = kept.find((each) => each.toLowerCase() === core.toLowerCase())
-    return spelling === undefined || core === "" ? piece : piece.replace(core, spelling)
-  }).join("")
-}
+const coresMatching = (text: string, core: string) =>
+  text.split(/\s+/u).map((word) => splitToken(word).core).filter((each) => each !== "" && each.toLowerCase() === core)
+
+const restoreSpellings = (said: string, answer: string, spellings: ReadonlyArray<string>) =>
+  spellings.filter((spelling) => !/\s/u.test(spelling)).reduce((text, spelling) => {
+    const core = splitToken(spelling).core.toLowerCase()
+    const spoken = coresMatching(said, core)
+    if (spoken.length === 0 || coresMatching(text, core).length !== spoken.length) return text
+    let next = 0
+    return text.split(/(\s+)/u).map((piece) => {
+      const word = splitToken(piece).core
+      return word !== "" && word.toLowerCase() === core ? piece.replace(word, spoken[next++] ?? word) : piece
+    }).join("")
+  }, answer)
 
 const polishing = (chat: Chat["Service"]): TextStage => (text, { polish, terms }) => {
   if (polish === undefined || text.trim() === "") return Effect.succeed(text)
@@ -48,9 +53,7 @@ const polishing = (chat: Chat["Service"]): TextStage => (text, { polish, terms }
     Effect.flatMap((answer) => {
       const vetted = vet(text, answer, spellings)
       return "reason" in vetted
-        ? Effect.fail(
-          new TextProblem({ message: `the language model's answer ${vetted.reason}, so the cleaned text was pasted` })
-        )
+        ? Effect.fail(new TextProblem({ message: `the language model's answer ${vetted.reason}` }))
         : Effect.succeed(restoreSpellings(text, vetted.text, spellings))
     })
   )
@@ -87,5 +90,5 @@ export class TextPipeline extends Context.Service<TextPipeline, {
       })
     )
 
-  static rules = TextPipeline.from(ruleStages)
+  static layer = TextPipeline.from(ruleStages)
 }

@@ -1,55 +1,55 @@
-import { Chat, describe, type ModelServer, PlatformError } from "@speechify/core"
-import { Effect, Layer } from "effect"
+import {
+  Chat,
+  describe,
+  type ModelServer,
+  PlatformError,
+  refusalFor,
+  serverAddress,
+  speaksOpenAi
+} from "@speechify/core"
+import { Effect, Layer, Ref } from "effect"
 
 const timeoutMillis = 15_000
-const shownErrorCharacters = 200
-const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"])
 
-const base = (server: ModelServer) => server.url.trim().replace(/\/+$/, "")
+const explain = (where: string, cause: unknown) =>
+  cause instanceof DOMException && cause.name === "TimeoutError"
+    ? `the language model at ${where} took longer than ${timeoutMillis / 1000} seconds`
+    : `couldn't reach the language model at ${where}: ${describe(cause)}`
 
-const speaksOpenAi = (server: ModelServer) => base(server).endsWith("/v1")
-
-const refusal = (server: ModelServer): string | undefined => {
-  const url = URL.parse(base(server))
-  if (url === null || !["http:", "https:"].includes(url.protocol)) {
-    return `the language model address "${base(server)}" needs http:// or https://`
-  }
-  return url.protocol === "http:" && !loopbackHosts.has(url.hostname)
-    ? "a language model on another machine needs an https:// address, so dictations aren't sent in the clear"
-    : undefined
-}
-
-const request = async (server: ModelServer, path: string, body: unknown) => {
-  const where = base(server)
+const request = async (where: string, path: string, body: unknown, interrupted: AbortSignal) => {
+  const signal = AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMillis)])
   const response = await fetch(`${where}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMillis)
-  }).catch((cause: unknown) => {
-    throw new Error(`couldn't reach the language model at ${where}: ${describe(cause)}`)
+    redirect: "error",
+    signal
   })
   const text = await response.text()
-  if (!response.ok) {
-    throw new Error(
-      `the language model at ${where} answered ${response.status}: ${text.trim().slice(0, shownErrorCharacters)}`
-    )
-  }
-  try {
-    return JSON.parse(text) as unknown
-  } catch {
-    throw new Error(`the language model at ${where} didn't answer in JSON`)
-  }
+  if (!response.ok) throw new Error(`answered ${response.status}`)
+  return text
 }
 
 const post = (server: ModelServer, path: string, body: unknown) => {
-  const refused = refusal(server)
-  return refused === undefined
-    ? Effect.tryPromise({
-      try: () => request(server, path, body),
-      catch: (cause) => new PlatformError({ message: describe(cause) })
-    })
-    : Effect.fail(new PlatformError({ message: refused }))
+  const refused = refusalFor(server)
+  if (refused !== undefined) return Effect.fail(new PlatformError({ message: refused }))
+  const where = serverAddress(server)
+  return Effect.tryPromise({
+    try: (interrupted) => request(where, path, body, interrupted),
+    catch: (cause) =>
+      new PlatformError({
+        message: cause instanceof Error && cause.message.startsWith("answered")
+          ? `the language model at ${where} ${cause.message}`
+          : explain(where, cause)
+      })
+  }).pipe(
+    Effect.flatMap((text) =>
+      Effect.try({
+        try: () => JSON.parse(text) as unknown,
+        catch: () => new PlatformError({ message: `the language model at ${where} didn't answer in JSON` })
+      })
+    )
+  )
 }
 
 interface Reply {
@@ -73,26 +73,39 @@ const contentOf = (answer: unknown, openAi: boolean) => {
     : Effect.fail(new PlatformError({ message: "the language model's answer had no text" }))
 }
 
-let warming = false
+const key = (server: ModelServer) => `${serverAddress(server)} ${server.model}`
 
-export const ChatLive = Layer.succeed(Chat, {
-  ask: (server, system, user) => {
-    const messages = [{ role: "system", content: system }, { role: "user", content: user }]
-    const openAi = speaksOpenAi(server)
-    const asked = openAi
-      ? post(server, "/chat/completions", { model: server.model, messages, temperature: 0, stream: false })
-      : post(server, "/api/chat", { model: server.model, messages, stream: false, options: { temperature: 0 } })
-    return asked.pipe(Effect.flatMap((answer) => contentOf(answer, openAi)))
-  },
-  warm: (server) =>
-    Effect.suspend(() => {
-      if (speaksOpenAi(server) || warming) return Effect.void
-      warming = true
-      return post(server, "/api/generate", { model: server.model }).pipe(
-        Effect.asVoid,
-        Effect.ensuring(Effect.sync(() => {
-          warming = false
-        }))
+export const ChatLive = Layer.effect(
+  Chat,
+  Effect.gen(function*() {
+    const warming = yield* Ref.make<ReadonlySet<string>>(new Set())
+    const startWarming = (server: ModelServer) =>
+      Ref.modify(
+        warming,
+        (now): [boolean, ReadonlySet<string>] =>
+          now.has(key(server)) ? [false, now] : [true, new Set([...now, key(server)])]
       )
-    })
-})
+    const doneWarming = (server: ModelServer) =>
+      Ref.update(warming, (now) => new Set([...now].filter((each) => each !== key(server))))
+    return {
+      ask: (server: ModelServer, system: string, user: string) => {
+        const messages = [{ role: "system", content: system }, { role: "user", content: user }]
+        const openAi = speaksOpenAi(server)
+        const asked = openAi
+          ? post(server, "/chat/completions", { model: server.model, messages, temperature: 0, stream: false })
+          : post(server, "/api/chat", { model: server.model, messages, stream: false, options: { temperature: 0 } })
+        return asked.pipe(Effect.flatMap((answer) => contentOf(answer, openAi)))
+      },
+      warm: (server: ModelServer) =>
+        speaksOpenAi(server)
+          ? Effect.void
+          : Effect.flatMap(startWarming(server), (started) =>
+            started
+              ? post(server, "/api/generate", { model: server.model }).pipe(
+                Effect.asVoid,
+                Effect.ensuring(doneWarming(server))
+              )
+              : Effect.void)
+    }
+  })
+)
