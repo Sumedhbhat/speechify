@@ -76,3 +76,15 @@ test("polishing shows while the model works, and a skipped polish is a notice, n
   await expect(page.getByRole("alert")).toHaveCount(0)
   await expect(page.getByRole("heading")).toHaveText("Hold Right Shift and speak")
 })
+
+test("how long the last dictation took after the key came up is shown", async ({ page }) => {
+  const app = await openApp(page, { replayed: [{ kind: "Ready" }] })
+  await app.say({ kind: "Finished", data: "Send it to Priya" })
+  await app.say({
+    kind: "Timed",
+    data: { speechMs: 420, cleanupMs: 3, polishMs: 1250, pasteMs: 80, totalMs: 1753 }
+  })
+  await expect(page.getByLabel("Speed")).toHaveText(
+    "Pasted 1.8 s after you let go: speech 0.4 s, cleanup 0.0 s, polish 1.3 s, paste 0.1 s"
+  )
+})
