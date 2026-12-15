@@ -28,8 +28,10 @@ const deliver = (heard: string, press: Press) =>
     const feedback = yield* Feedback
     const paste = yield* Paste
     const pipeline = yield* TextPipeline
-    const text = yield* pipeline.clean(heard, press.choices)
+    if (press.choices.polish) yield* feedback.report({ _tag: "Polishing" })
+    const { text, problems } = yield* pipeline.clean(heard, press.choices)
     yield* feedback.report({ _tag: "Finished", text })
+    yield* Effect.forEach(problems, (reason) => feedback.report({ _tag: "Unpolished", reason }))
     if (text !== "") yield* press.pasting.withPermits(1)(paste.paste(text))
   })
 

@@ -86,3 +86,23 @@ test("the chosen key is saved and named on the status page", async ({ page }) =>
   await page.getByRole("button", { name: "Status" }).click()
   await expect(page.getByRole("heading")).toHaveText("Hold Right Alt and speak, or tap it twice")
 })
+
+test("the language model can be switched on and pointed at a server", async ({ page }) => {
+  const app = await openApp(page, {
+    replayed: [{ _tag: "SettingsChanged", settings: defaultSettings }, { _tag: "Ready" }]
+  })
+  await page.getByRole("button", { name: "Settings" }).click()
+  await page.getByRole("checkbox", { name: /Polish with a language model/ }).check()
+  const server = page.getByRole("textbox", { name: "Polishing server" })
+  await server.fill("http://127.0.0.1:8080/v1")
+  await server.press("Enter")
+  const model = page.getByRole("textbox", { name: "Polishing model" })
+  await model.fill("qwen3:4b")
+  await model.blur()
+  await expect.poll(async () => (await app.savedSettings()).at(-1)).toEqual({
+    ...defaultSettings,
+    polish: true,
+    polishUrl: "http://127.0.0.1:8080/v1",
+    polishModel: "qwen3:4b"
+  })
+})
