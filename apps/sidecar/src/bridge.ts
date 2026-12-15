@@ -1,19 +1,19 @@
 import {
   type Command,
   type Event,
+  historyShown,
   Library,
   type Message,
   MessageLine,
   nothingRemembered,
   remember,
+  type SettingsChanges,
   snapshot,
 } from "@speechify/core";
 import { Effect, Queue, Ref, Schema, Semaphore, Stdio, Stream } from "effect";
 
 const encodeLine = Schema.encodeSync(MessageLine);
 const outgoingCapacity = 1024;
-
-const historyShown = 200;
 
 export const makeBridge = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio;
@@ -31,8 +31,16 @@ export const makeBridge = Effect.gen(function* () {
       yield* send({ _tag: "Numbered", seq, event });
     }).pipe(inOrder.withPermits(1));
 
-  const failed = (error: { readonly message: string }) =>
-    report({ _tag: "Failed", message: error.message });
+  const answer = (id: string) => (error?: { readonly message: string }) =>
+    send(error ? { _tag: "Answer", id, error: error.message } : { _tag: "Answer", id });
+
+  const changeSettings = (id: string, changes: SettingsChanges) =>
+    Effect.gen(function* () {
+      const settings = { ...(yield* library.settings), ...changes };
+      yield* library.setSettings(settings);
+      yield* report({ _tag: "SettingsChanged", settings });
+      yield* answer(id)();
+    }).pipe(Effect.catch(answer(id)));
 
   const handle = (command: Command) => {
     switch (command._tag) {
@@ -44,15 +52,10 @@ export const makeBridge = Effect.gen(function* () {
       case "History":
         return library.history(historyShown).pipe(
           Effect.flatMap((entries) => send({ _tag: "History", id: command.id, entries })),
-          Effect.catch(failed),
+          Effect.catch(answer(command.id)),
         );
-      case "SetSettings":
-        return library
-          .setSettings(command.settings)
-          .pipe(
-            Effect.andThen(report({ _tag: "SettingsChanged", settings: command.settings })),
-            Effect.catch(failed),
-          );
+      case "ChangeSettings":
+        return changeSettings(command.id, command.changes);
     }
   };
 

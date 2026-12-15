@@ -9,16 +9,17 @@ export interface Status {
   readonly last?: string;
   readonly error?: string;
   readonly settings?: Settings;
-  readonly finished: number;
+  readonly saved: number;
 }
 
-export const initial: Status = { phase: "starting", finished: 0 };
+export const initial: Status = { phase: "starting", saved: 0 };
 
 const settledPhases: ReadonlyArray<Phase> = ["ready", "listening"];
 
 export const next = (status: Status, event: Event): Status => {
   const { live: _live, error: _error, ...rest } = status;
   if (event._tag === "SettingsChanged") return { ...status, settings: event.settings };
+  if (event._tag === "HistorySaved") return { ...status, saved: status.saved + 1 };
   switch (event._tag) {
     case "Downloading": {
       const { progress: _progress, ...withoutProgress } = rest;
@@ -33,7 +34,7 @@ export const next = (status: Status, event: Event): Status => {
     case "Heard":
       return { ...rest, phase: "listening", live: event.text };
     case "Finished":
-      return { ...rest, phase: "ready", last: event.text, finished: status.finished + 1 };
+      return { ...rest, phase: "ready", last: event.text };
     case "Cancelled":
       return { ...rest, phase: "ready" };
     case "Failed":

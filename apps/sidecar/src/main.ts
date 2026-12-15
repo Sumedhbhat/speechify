@@ -1,6 +1,14 @@
 import { NodeStdio } from "@effect/platform-node-shared";
 import { runMain } from "@effect/platform-node-shared/NodeRuntime";
-import { describe, Feedback, Library, remembering, start, TextPipeline } from "@speechify/core";
+import {
+  describe,
+  Feedback,
+  inMemoryLibrary,
+  Library,
+  makeRemembering,
+  start,
+  TextPipeline,
+} from "@speechify/core";
 import { Desktop, LibraryIn, ModelsIn } from "@speechify/os";
 import * as TranscribeCpp from "@speechify/transcribe-cpp";
 import { Config, Effect, Layer, References, Runtime, Stream } from "effect";
@@ -15,8 +23,8 @@ const serve = Effect.gen(function* () {
   const platform = Layer.mergeAll(
     Desktop,
     ModelsIn(modelsDir),
-    TextPipeline.followingSettings,
-    Layer.succeed(Feedback, remembering(library, { report: bridge.report })),
+    TextPipeline.rules,
+    Layer.succeed(Feedback, yield* makeRemembering(library, { report: bridge.report })),
   );
   const dictation = start(TranscribeCpp.layer).pipe(
     Effect.provide(platform),
@@ -29,7 +37,20 @@ const serve = Effect.gen(function* () {
 
 const program = Effect.gen(function* () {
   const dataDir = yield* Config.NonEmptyString("SPEECHIFY_DATA");
-  yield* serve.pipe(Effect.provide(LibraryIn(dataDir)));
+  const library = LibraryIn(dataDir).pipe(
+    Layer.catchCause((cause) =>
+      Layer.unwrap(
+        Effect.as(
+          Effect.logWarning(
+            "the data folder could not be used, so settings and history are not kept",
+            cause,
+          ),
+          inMemoryLibrary,
+        ),
+      ),
+    ),
+  );
+  yield* serve.pipe(Effect.provide(library));
 }).pipe(Effect.scoped);
 
 const exitEvenWithNativeHandlesOpen: Runtime.Teardown = (exit, onExit) =>

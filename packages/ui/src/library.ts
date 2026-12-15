@@ -1,38 +1,58 @@
-import { CommandLine, type Entry, MessageLine, type Settings } from "@speechify/core";
+import type { Command, Entry, Message, SettingsChanges } from "@speechify/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Schema } from "effect";
+import { decodeLine, encodeLine, lineEvent } from "./sidecar.ts";
 
-const lineEvent = "sidecar://line";
 const answerDeadlineMillis = 5_000;
 
-const decodeLine = Schema.decodeUnknownOption(MessageLine);
-const encodeLine = Schema.encodeSync(CommandLine);
+const noop = () => undefined;
 
-export const loadHistory = async (): Promise<ReadonlyArray<Entry>> => {
-  const id = crypto.randomUUID();
-  const { promise: answered, resolve } = Promise.withResolvers<ReadonlyArray<Entry>>();
-  const stop = await listen<string>(lineEvent, ({ payload }) => {
-    const message = decodeLine(payload);
-    if (message._tag === "Some" && message.value._tag === "History" && message.value.id === id) {
-      resolve(message.value.entries);
-    }
-  });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("Speechify did not send the history.")),
+type Reply<A> = (
+  message: Message,
+) => { readonly value: A } | { readonly error: string } | undefined;
+
+const ask = <A>(command: (id: string) => Command, reply: Reply<A>, what: string) =>
+  new Promise<A>((resolve, reject) => {
+    const id = crypto.randomUUID();
+    let stop: () => void = noop;
+    const finish = (settle: () => void) => {
+      clearTimeout(deadline);
+      stop();
+      settle();
+    };
+    const deadline = setTimeout(
+      () => finish(() => reject(new Error(`Speechify did not answer: ${what}.`))),
       answerDeadlineMillis,
     );
+    const receive = (line: string) => {
+      const message = decodeLine(line);
+      if (message._tag !== "Some" || !("id" in message.value) || message.value.id !== id) return;
+      const answer = reply(message.value);
+      if (answer === undefined) return;
+      finish(() => ("error" in answer ? reject(new Error(answer.error)) : resolve(answer.value)));
+    };
+    listen<string>(lineEvent, ({ payload }) => receive(payload))
+      .then((unlisten) => {
+        stop = unlisten;
+        return invoke("send", { line: encodeLine(command(id)) });
+      })
+      .catch((cause: unknown) => finish(() => reject(cause)));
   });
-  try {
-    await invoke("send", { line: encodeLine({ _tag: "History", id }) });
-    return await Promise.race([answered, deadline]);
-  } finally {
-    clearTimeout(timer);
-    stop();
-  }
-};
 
-export const saveSettings = (settings: Settings) =>
-  invoke<void>("send", { line: encodeLine({ _tag: "SetSettings", settings }) });
+const failure = (message: Message) =>
+  message._tag === "Answer" && message.error !== undefined ? { error: message.error } : undefined;
+
+export const loadHistory = () =>
+  ask<ReadonlyArray<Entry>>(
+    (id) => ({ _tag: "History", id }),
+    (message) => (message._tag === "History" ? { value: message.entries } : failure(message)),
+    "the history",
+  );
+
+export const changeSettings = (changes: SettingsChanges) =>
+  ask<void>(
+    (id) => ({ _tag: "ChangeSettings", id, changes }),
+    (message) =>
+      message._tag === "Answer" ? (failure(message) ?? { value: undefined }) : undefined,
+    "saving settings",
+  );

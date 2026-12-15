@@ -2,7 +2,6 @@ import {
   defaultSettings,
   describe,
   Entry,
-  entryFor,
   Library,
   PlatformError,
   Settings,
@@ -78,12 +77,10 @@ export const LibraryIn = (dir: string) =>
           writeWhole(join(dir, settingsFile), JSON.stringify(next, null, 2)).pipe(
             Effect.andThen(Ref.set(settings, next)),
           ),
-        record: (text: string) => {
-          const entry = entryFor(text, Date.now());
-          return attempt("saving the dictation", () =>
+        record: (entry: Entry) =>
+          attempt("saving the dictation", () =>
             appendLine(join(dir, historyFile), encodeEntry(entry)),
-          ).pipe(Effect.as(entry));
-        },
+          ),
         history: (newest: number) =>
           Effect.map(readOrEmpty(join(dir, historyFile)), (lines) =>
             lines
