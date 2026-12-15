@@ -6,7 +6,8 @@ import {
   PlatformError,
   resolveTerms,
   Settings,
-  Term,
+  type Term,
+  Vocabulary,
 } from "@speechify/core";
 import { Effect, Layer, Option, Ref, Schema } from "effect";
 import { appendFile, mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
@@ -16,7 +17,6 @@ const settingsFile = "settings.json";
 const historyFile = "history.jsonl";
 const vocabularyFile = "vocabulary.json";
 
-const Vocabulary = Schema.Array(Term);
 const decodeEntry = Schema.decodeUnknownOption(Schema.fromJsonString(Entry));
 const encodeEntry = Schema.encodeSync(Schema.fromJsonString(Entry));
 
@@ -64,8 +64,12 @@ const loadOrDefault = <A>(path: string, schema: Schema.Codec<A, unknown>, fallba
     const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(schema))(saved);
     if (Option.isSome(decoded)) return decoded.value;
     const damaged = path.replace(/\.json$/, ".damaged.json");
-    yield* attempt(`keeping ${path}`, () => rename(path, damaged));
-    yield* Effect.logWarning(`${path} could not be read; kept it as ${damaged}`);
+    yield* attempt(`keeping ${path}`, () => rename(path, damaged)).pipe(
+      Effect.andThen(Effect.logWarning(`${path} could not be read; kept it as ${damaged}`)),
+      Effect.catch((error) =>
+        Effect.logWarning(`${path} could not be read or kept aside: ${error.message}`),
+      ),
+    );
     return fallback;
   });
 
@@ -99,10 +103,12 @@ export const LibraryIn = (dir: string) =>
               .slice(0, newest),
           ),
         vocabulary: Ref.get(vocabulary),
-        setVocabulary: (terms: ReadonlyArray<Term>) =>
-          writeWhole(join(dir, vocabularyFile), JSON.stringify(terms, null, 2)).pipe(
-            Effect.andThen(Ref.set(vocabulary, terms)),
-          ),
+        setVocabulary: (terms: ReadonlyArray<Term>) => {
+          const resolved = resolveTerms(terms);
+          return writeWhole(join(dir, vocabularyFile), JSON.stringify(resolved, null, 2)).pipe(
+            Effect.andThen(Ref.set(vocabulary, resolved)),
+          );
+        },
       };
     }),
   );

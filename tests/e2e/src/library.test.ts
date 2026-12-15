@@ -9,7 +9,7 @@ import {
 import { LibraryIn } from "@speechify/os/library";
 import { Effect, Queue, type Scope } from "effect";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -123,4 +123,31 @@ test("a damaged word list is kept aside", async () => {
   const reopened = await inLibrary(dir, savedVocabulary);
   assert.deepEqual(reopened, []);
   assert.ok(existsSync(join(dir, "vocabulary.damaged.json")));
+});
+
+test("a word list from an older version loads, and a damaged one that can't be moved keeps the settings", async () => {
+  const older = freshDir();
+  writeFileSync(
+    join(older, "vocabulary.json"),
+    JSON.stringify([{ written: "iPhone" }, { written: "Priya", heard: ["pria"] }]),
+  );
+  assert.deepEqual(await inLibrary(older, savedVocabulary), [
+    term("iPhone"),
+    term("Priya", ["pria"]),
+  ]);
+  const stuck = freshDir();
+  writeFileSync(
+    join(stuck, "settings.json"),
+    JSON.stringify({ ...defaultSettings, cleanup: false }),
+  );
+  writeFileSync(join(stuck, "vocabulary.json"), "[{");
+  mkdirSync(join(stuck, "vocabulary.damaged.json"));
+  const reopened = await inLibrary(
+    stuck,
+    Effect.gen(function* () {
+      const library = yield* Library;
+      return { settings: yield* library.settings, terms: yield* library.vocabulary };
+    }),
+  );
+  assert.deepEqual(reopened, { settings: { ...defaultSettings, cleanup: false }, terms: [] });
 });

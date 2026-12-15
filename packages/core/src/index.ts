@@ -27,5 +27,5 @@ export {
   TextPipeline,
   type TextStage,
 } from "./text/pipeline.ts";
-export { addTerm, removeTerm, resolveTerms, Term } from "./text/terms.ts";
+export { addTerm, removeTerm, resolveTerms, Term, Vocabulary } from "./text/terms.ts";
 export { fullText, Transcript } from "./transcript.ts";

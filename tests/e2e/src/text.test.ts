@@ -166,3 +166,33 @@ test("cleanup cannot break your words", async () => {
     "We flew to Bora Bora, last year",
   );
 });
+
+test("a looser alias never eats a term's symbols", async () => {
+  const words = withTerms([
+    ["C++", []],
+    ["See", ["c"]],
+    [".NET", []],
+    ["Network", ["net"]],
+    ["Dr.", ["doctor"]],
+    ["iPhone", ["eye phone"]],
+    ["Hello", ["pre ya"]],
+    ["\u0085", ["hi"]],
+  ]);
+  assert.equal(await words("c++ and C# and c."), "C++ and C# and See.");
+  assert.equal(await words("use .net on the net"), "use .NET on the Network");
+  assert.equal(await words("Ask the doctor."), "Ask the Dr.");
+  assert.equal(await words("EYE PHONE\u2019S screen"), "iPhone\u2019S screen");
+  assert.equal(await words("pre\u0085ya hi"), "pre\u0085ya hi");
+});
+
+test("cleanup keeps names you saved even when they look like fillers or stutters", async () => {
+  const words = withTerms(
+    [
+      ["Um", ["eom"]],
+      ["foo foo", ["fufu"]],
+    ],
+    true,
+  );
+  assert.equal(await words("call eom tomorrow"), "Call Um tomorrow");
+  assert.equal(await words("fufu"), "foo foo");
+});

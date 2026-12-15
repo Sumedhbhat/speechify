@@ -66,9 +66,9 @@ const tokensOf = (line: string) => {
   return tokens;
 };
 
-export const lineBreak = new RegExp("[\\n\\r\\u2028\\u2029]");
+export const lineBreak = new RegExp("[\\n\\r\\v\\f\\u0085\\u2028\\u2029]");
 
-const lineBreaks = new RegExp("\\r\\n|[\\n\\r\\u2028\\u2029]");
+const lineBreaks = new RegExp("\\r\\n|[\\n\\r\\v\\f\\u0085\\u2028\\u2029]");
 
 export const mapLines = (text: string, line: (tokens: ReadonlyArray<string>) => Array<string>) =>
   text

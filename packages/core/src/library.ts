@@ -83,7 +83,7 @@ export const inMemoryLibrary = Layer.effect(
       record: (entry: Entry) => Ref.update(entries, (all) => [entry, ...all]),
       history: (newest: number) => Effect.map(Ref.get(entries), (all) => all.slice(0, newest)),
       vocabulary: Ref.get(terms),
-      setVocabulary: (next: ReadonlyArray<Term>) => Ref.set(terms, next),
+      setVocabulary: (next: ReadonlyArray<Term>) => Ref.set(terms, resolveTerms(next)),
     };
   }),
 );
