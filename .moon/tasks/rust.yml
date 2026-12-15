@@ -1,3 +1,6 @@
+inheritedBy:
+  toolchains: ["rust"]
+
 fileGroups:
   rust:
     - "/Cargo.toml"

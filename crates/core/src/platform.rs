@@ -1,12 +1,4 @@
-use crate::{Result, Transcript};
-
-pub enum Event {
-    Ready,
-    Heard(Transcript),
-    Finished(String),
-    Cancelled,
-    Failed(String),
-}
+use crate::{Event, Result};
 
 pub trait Platform {
     type Recording: Recording;

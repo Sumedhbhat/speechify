@@ -1,14 +1,22 @@
 [package]
 name = "speechify"
+description = "Local streaming voice dictation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[build-dependencies]
+tauri-build = { workspace = true }
+
 [dependencies]
 speechify-core = { workspace = true }
 speechify-os = { workspace = true }
+serde = { workspace = true }
+tauri = { workspace = true, features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = { workspace = true }
+ts-rs = { workspace = true }
 
 [lints]
 workspace = true

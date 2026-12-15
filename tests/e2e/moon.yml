@@ -2,17 +2,8 @@ language: rust
 layer: automation
 
 tasks:
-  model:
-    command: "node fetch-model.mjs"
-    inputs:
-      - "model.json"
-      - "fetch-model.mjs"
-    options:
-      cache: false
   test:
     command: "cargo test --release --locked -- --nocapture --test-threads=1"
-    deps:
-      - "~:model"
     inputs:
       - "**/*"
       - "group://rust"

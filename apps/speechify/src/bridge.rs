@@ -1,0 +1,99 @@
+use serde::Serialize;
+use speechify_core::{Event, Feedback};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use tauri::{AppHandle, Emitter, Manager, State};
+use ts_rs::TS;
+
+pub const EVENT: &str = "speechify://event";
+
+#[derive(Clone, Serialize, TS)]
+#[ts(export)]
+pub struct Numbered {
+    #[ts(type = "number")]
+    pub seq: u64,
+    pub event: Event,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct Snapshot {
+    #[ts(type = "number")]
+    pub seq: u64,
+    pub events: Vec<Event>,
+}
+
+#[derive(Default)]
+pub struct Bridge {
+    state: Mutex<Remembered>,
+}
+
+#[derive(Default)]
+struct Remembered {
+    seq: u64,
+    status: Option<Event>,
+    live: Option<Event>,
+    finished: Option<Event>,
+    failure: Option<Event>,
+}
+
+impl Remembered {
+    fn remember(&mut self, event: &Event) {
+        let started = matches!(self.status, Some(Event::Ready));
+        match event {
+            Event::Heard(_) => {
+                self.end_dictation();
+                self.live = Some(event.clone());
+            }
+            Event::Cancelled => self.end_dictation(),
+            Event::Failed(_) if started => {
+                self.end_dictation();
+                self.failure = Some(event.clone());
+            }
+            Event::Finished(_) => {
+                self.end_dictation();
+                self.finished = Some(event.clone());
+            }
+            _ => self.status = Some(event.clone()),
+        }
+    }
+
+    fn end_dictation(&mut self) {
+        self.live = None;
+        self.failure = None;
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        let events = [&self.finished, &self.status, &self.live, &self.failure]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        Snapshot { seq: self.seq, events }
+    }
+}
+
+impl Bridge {
+    fn lock(&self) -> MutexGuard<'_, Remembered> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri passes managed state by value")]
+pub fn replay(bridge: State<'_, Bridge>) -> Snapshot {
+    bridge.lock().snapshot()
+}
+
+pub struct WindowFeedback(pub AppHandle);
+
+impl Feedback for WindowFeedback {
+    fn report(&mut self, event: Event) {
+        let bridge = self.0.state::<Bridge>();
+        let mut state = bridge.lock();
+        state.seq += 1;
+        state.remember(&event);
+        if let Err(error) = self.0.emit(EVENT, Numbered { seq: state.seq, event }) {
+            eprintln!("speechify: the window missed an event: {error}");
+        }
+    }
+}

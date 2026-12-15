@@ -1,17 +1,29 @@
 language: rust
 layer: application
 
+dependsOn:
+  - core
+  - os
+  - ui
+
 tasks:
   build:
-    command: "cargo build --release --locked"
+    command: "npx tauri build --ci"
     inputs:
       - "**/*"
       - "group://rust"
     options:
       cache: false
-  run:
-    command: "cargo run --release --locked -p speechify --"
+  dev:
+    command: "npx tauri dev"
     options:
       cache: false
       interactive: true
-      runFromWorkspaceRoot: true
+  bindings:
+    command: "cargo test --locked -p speechify-core -p speechify export_bindings"
+    inputs:
+      - "src/**/*"
+      - "/crates/core/src/**/*"
+      - "group://rust"
+    outputs:
+      - "/packages/ui/src/bindings"
