@@ -1,91 +1,175 @@
 use super::TextStage;
-use super::rules::words::{Word as Token, map_lines};
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use super::terms::Term;
+use super::tokens::Token;
+use std::cmp::Reverse;
+use std::collections::HashMap;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(default)]
-#[ts(export)]
-pub struct Word {
-    pub written: String,
-    pub heard: Vec<String>,
+const LINE_BREAKS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
+const POSSESSIVES: [&str; 2] = ["'s", "’s"];
+
+#[derive(PartialEq, Eq)]
+struct Part {
+    lead: String,
+    core: String,
+    trail: String,
 }
 
 struct Phrase {
-    words: Vec<String>,
+    parts: Vec<Part>,
     written: String,
 }
 
+struct Spoken<'a> {
+    start: usize,
+    end: usize,
+    token: Token<'a>,
+    core: String,
+    broken_before: bool,
+}
+
 pub struct Vocabulary {
-    phrases: Vec<Phrase>,
+    by_first_word: HashMap<String, Vec<Phrase>>,
 }
 
 impl Vocabulary {
-    pub fn new(words: &[Word]) -> Vocabulary {
-        let mut phrases: Vec<Phrase> = words
-            .iter()
-            .filter(|word| !word.written.trim().is_empty())
-            .flat_map(|word| {
-                let forms = std::iter::once(&word.written).chain(&word.heard);
-                forms.map(|form| Phrase {
-                    words: lowercase_words(form),
-                    written: word.written.trim().to_string(),
-                })
-            })
-            .filter(|phrase| !phrase.words.is_empty())
-            .collect();
-        phrases.sort_by_key(|phrase| std::cmp::Reverse(phrase.words.len()));
-        Vocabulary { phrases }
-    }
-
-    fn replace_line(&self, tokens: &[&str]) -> Vec<String> {
-        let mut kept = Vec::with_capacity(tokens.len());
-        let mut at = 0;
-        while at < tokens.len() {
-            match self.phrases.iter().find(|phrase| matches_at(tokens, at, &phrase.words)) {
-                Some(phrase) => {
-                    let last = at + phrase.words.len() - 1;
-                    let leading = Token::split(tokens[at]).leading;
-                    let trailing = Token::split(tokens[last]).trailing;
-                    kept.push(format!("{leading}{}{trailing}", phrase.written));
-                    at = last + 1;
-                }
-                None => {
-                    kept.push(tokens[at].to_string());
-                    at += 1;
+    pub fn new(terms: &[Term]) -> Vocabulary {
+        let mut phrases: Vec<Phrase> = Vec::new();
+        for term in terms.iter().rev().filter(|term| !term.written.trim().is_empty()) {
+            for form in forms_of(term) {
+                let parts: Vec<Part> = form.split_whitespace().map(Part::of).collect();
+                if !parts.is_empty() && !phrases.iter().any(|known| known.parts == parts) {
+                    phrases.push(Phrase {
+                        parts,
+                        written: term.written.trim().to_string(),
+                    });
                 }
             }
         }
-        kept
+        phrases.sort_by_key(|phrase| Reverse(phrase.parts.len()));
+        let mut by_first_word: HashMap<String, Vec<Phrase>> = HashMap::new();
+        for phrase in phrases {
+            by_first_word
+                .entry(phrase.parts[0].core.clone())
+                .or_default()
+                .push(phrase);
+        }
+        Vocabulary { by_first_word }
+    }
+
+    fn replacement_at(&self, said: &[Spoken<'_>]) -> Option<(usize, String)> {
+        let first = said.first()?;
+        let base = POSSESSIVES.iter().find_map(|suffix| first.core.strip_suffix(suffix));
+        let keys = std::iter::once(first.core.as_str()).chain(base);
+        keys.filter_map(|key| self.by_first_word.get(key))
+            .flatten()
+            .filter_map(|phrase| phrase.replacing(said).map(|text| (phrase.parts.len(), text)))
+            .min_by_key(|(length, _)| Reverse(*length))
     }
 }
 
 impl TextStage for Vocabulary {
     fn apply(&self, text: &str) -> String {
-        map_lines(text, |tokens| self.replace_line(tokens))
+        let said = spoken(text);
+        let mut written = String::with_capacity(text.len());
+        let (mut copied, mut at) = (0, 0);
+        while at < said.len() {
+            match self.replacement_at(&said[at..]) {
+                Some((length, replacement)) => {
+                    written.push_str(&text[copied..said[at].start]);
+                    written.push_str(&replacement);
+                    copied = said[at + length - 1].end;
+                    at += length;
+                }
+                None => at += 1,
+            }
+        }
+        written.push_str(&text[copied..]);
+        written
     }
 }
 
-fn lowercase_words(form: &str) -> Vec<String> {
-    form.split_whitespace()
-        .map(|token| Token::split(token).core.to_lowercase())
-        .filter(|core| !core.is_empty())
-        .collect()
+impl Part {
+    fn of(word: &str) -> Part {
+        let token = Token::split(word);
+        Part {
+            lead: token.leading.to_string(),
+            core: token.core.to_lowercase(),
+            trail: token.trailing.to_string(),
+        }
+    }
 }
 
-fn matches_at(tokens: &[&str], at: usize, words: &[String]) -> bool {
-    let window = tokens.get(at..at + words.len());
-    let inner_bare = |index: usize, token: &str| {
-        let part = Token::split(token);
-        let first = index == 0;
-        let last = index + 1 == words.len();
-        (first || part.leading.is_empty()) && (last || part.trailing.is_empty())
-    };
-    window.is_some_and(|window| {
-        window
-            .iter()
-            .zip(words)
-            .enumerate()
-            .all(|(index, (token, word))| Token::split(token).core.to_lowercase() == *word && inner_bare(index, token))
-    })
+impl Phrase {
+    fn replacing(&self, said: &[Spoken<'_>]) -> Option<String> {
+        let said = said.get(..self.parts.len())?;
+        let last = self.parts.len() - 1;
+        let mut possessive = "";
+        for (index, (part, word)) in self.parts.iter().zip(said).enumerate() {
+            if index > 0 && word.broken_before {
+                return None;
+            }
+            possessive = word.fits(part, index == 0, index == last)?;
+        }
+        let (opening, closing) = (&said[0].token, &said[last].token);
+        let lead = opening
+            .leading
+            .strip_suffix(&self.parts[0].lead)
+            .unwrap_or(opening.leading);
+        let trail = closing
+            .trailing
+            .strip_prefix(&self.parts[last].trail)
+            .unwrap_or(closing.trailing);
+        Some(format!("{lead}{}{possessive}{trail}", self.written))
+    }
+}
+
+impl Spoken<'_> {
+    fn fits(&self, part: &Part, first: bool, last: bool) -> Option<&'static str> {
+        let possessive = if self.core == part.core {
+            ""
+        } else if last {
+            POSSESSIVES
+                .into_iter()
+                .find(|suffix| self.core.strip_suffix(suffix) == Some(part.core.as_str()))?
+        } else {
+            return None;
+        };
+        let leading_fits =
+            if first { self.token.leading.ends_with(&part.lead) } else { self.token.leading == part.lead };
+        let trailing_fits =
+            if last { self.token.trailing.starts_with(&part.trail) } else { self.token.trailing == part.trail };
+        (leading_fits && trailing_fits).then_some(possessive)
+    }
+}
+
+fn forms_of(term: &Term) -> impl Iterator<Item = &String> {
+    let itself = matches_itself(&term.written).then_some(&term.written);
+    itself.into_iter().chain(&term.heard)
+}
+
+fn matches_itself(written: &str) -> bool {
+    let mut letters = written.trim().chars();
+    letters.next();
+    written.split_whitespace().count() > 1
+        || letters.any(char::is_uppercase)
+        || written.trim().chars().any(|c| !c.is_alphabetic())
+}
+
+fn spoken(text: &str) -> Vec<Spoken<'_>> {
+    let mut previous_end = 0;
+    text.split_whitespace()
+        .map(|word| {
+            let start = word.as_ptr().addr() - text.as_ptr().addr();
+            let broken_before = text[previous_end..start].contains(LINE_BREAKS);
+            previous_end = start + word.len();
+            let token = Token::split(word);
+            Spoken {
+                start,
+                end: previous_end,
+                core: token.core.to_lowercase(),
+                token,
+                broken_before,
+            }
+        })
+        .collect()
 }

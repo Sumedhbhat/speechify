@@ -1,4 +1,4 @@
-use speechify_core::{Settings, TextPipeline, Word};
+use speechify_core::{Term, TextPipeline};
 
 fn cleaned(text: &str) -> String {
     TextPipeline::rules().apply(text)
@@ -60,39 +60,80 @@ fn ordinary_sentences_and_line_breaks_are_left_alone() {
     );
 }
 
-fn with_words(text: &str, words: &[(&str, &[&str])]) -> String {
-    let words: Vec<Word> = words
+fn with_words(text: &str, terms: &[(&str, &[&str])], cleanup: bool) -> String {
+    let terms: Vec<Term> = terms
         .iter()
-        .map(|(written, heard)| Word {
+        .map(|(written, heard)| Term {
             written: (*written).into(),
             heard: heard.iter().map(|form| (*form).into()).collect(),
         })
         .collect();
-    let settings = Settings {
-        cleanup: false,
-        ..Settings::default()
-    };
-    TextPipeline::for_settings(&settings, &words).apply(text)
+    TextPipeline::for_dictation(cleanup, &terms).apply(text)
 }
 
 #[test]
-fn your_words_replace_what_was_misheard_and_fix_their_case() {
-    let words: &[(&str, &[&str])] = &[
-        ("Priya", &["pria", "pre ya"]),
+fn your_words_replace_what_was_misheard() {
+    let terms: &[(&str, &[&str])] = &[
+        ("Priya", &["pria", "pre ya", "priya"]),
         ("Kubernetes", &["cooper netties"]),
         ("PostgreSQL", &[]),
+        ("Pre-release", &["pre ya know"]),
     ];
+    let words = |text| with_words(text, terms, false);
     assert_eq!(
-        with_words("Ask pria about the cooper netties setup.", words),
+        words("Ask pria about the cooper netties setup."),
         "Ask Priya about the Kubernetes setup."
     );
     assert_eq!(
-        with_words("We moved to postgresql, (pre ya) said.", words),
+        words("We moved to postgresql, (pre ya) said."),
         "We moved to PostgreSQL, (Priya) said."
     );
     assert_eq!(
-        with_words("A priority prior to that.", words),
-        "A priority prior to that."
+        words("pria's laptop and priya’s desk"),
+        "Priya's laptop and Priya’s desk"
     );
-    assert_eq!(with_words("pre, ya know.", words), "pre, ya know.");
+    assert_eq!(words("pre ya know it"), "Pre-release it");
+    assert_eq!(words("A priority prior to that."), "A priority prior to that.");
+    assert_eq!(words("pre, ya know.\npre\nya"), "pre, ya know.\npre\nya");
+}
+
+#[test]
+fn terms_with_symbols_keep_their_own_spelling() {
+    let terms: &[(&str, &[&str])] = &[
+        ("C++", &["c plus plus"]),
+        (".NET", &["dot net"]),
+        ("Dr.", &[]),
+        ("R&D", &["r & d"]),
+        ("@priya", &[]),
+    ];
+    let words = |text| with_words(text, terms, false);
+    assert_eq!(
+        words("I wrote it in C++ and plan c failed."),
+        "I wrote it in C++ and plan c failed."
+    );
+    assert_eq!(words("c plus plus, dot net and .NET."), "C++, .NET and .NET.");
+    assert_eq!(words("Dr. Lee runs r & d."), "Dr. Lee runs R&D.");
+    assert_eq!(words("Ping @Priya now."), "Ping @priya now.");
+    assert_eq!(words("cafe\u{301} is not C"), "cafe\u{301} is not C");
+}
+
+#[test]
+fn ordinary_words_and_untouched_text_are_left_alone() {
+    let terms: &[(&str, &[&str])] = &[("Will", &[]), ("Priya", &["pria"]), ("Cafe\u{301}", &[])];
+    let words = |text| with_words(text, terms, false);
+    assert_eq!(words("I will call you."), "I will call you.");
+    assert_eq!(words("Wait ... what  ,  x"), "Wait ... what  ,  x");
+    assert_eq!(words("Hi  there ,\tfriend !\r\npria"), "Hi  there ,\tfriend !\r\nPriya");
+    assert_eq!(words("cafe\u{301} opens"), "Cafe\u{301} opens");
+}
+
+#[test]
+fn cleanup_cannot_break_your_words() {
+    let terms: &[(&str, &[&str])] = &[("Uber", &["uh ber"]), ("Bora Bora", &[])];
+    let words = |text| with_words(text, terms, true);
+    assert_eq!(words("call an uh ber now"), "Call an Uber now");
+    assert_eq!(
+        words("we flew to bora bora, uh, last year"),
+        "We flew to Bora Bora, last year"
+    );
 }

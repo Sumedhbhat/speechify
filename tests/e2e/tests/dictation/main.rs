@@ -3,7 +3,7 @@ mod replay;
 mod words;
 
 use replay::{Clip, Events, Replay, Step};
-use speechify_core::{Key, Library, Recognizer, Settings, TextPipeline, Trigger, dictate, run};
+use speechify_core::{Key, Library, Recognizer, Settings, Term, TextPipeline, Trigger, dictate, run};
 
 const MOST_WORDS_WRONG: f32 = 0.15;
 
@@ -75,12 +75,13 @@ fn double_tap(gap_millis: u64, between: Step) -> Vec<Step> {
     ]
 }
 
-fn hands_free_run(settings: Settings, steps: Vec<Step>) -> (Replay, Events, Clip) {
+fn hands_free_run(settings: Settings, terms: Vec<Term>, steps: Vec<Step>) -> (Replay, Events, Clip) {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hands-free");
     let _ = std::fs::remove_dir_all(&dir);
     let library = Library::open(&dir).unwrap();
     library.set_settings(settings).unwrap();
+    library.set_vocabulary(terms).unwrap();
     let clip = Clip::all().remove(0);
     let mut replay = Replay::new(Key::RightAlt, clip.samples(), steps);
     let mut events = Events::default();
@@ -98,7 +99,11 @@ fn hands_free(on: bool) -> Settings {
 
 #[test]
 fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
-    let (replay, events, clip) = hands_free_run(hands_free(true), double_tap(60, Step::WhileSpeaking { held: false }));
+    let (replay, events, clip) = hands_free_run(
+        hands_free(true),
+        Vec::new(),
+        double_tap(60, Step::WhileSpeaking { held: false }),
+    );
     assert_eq!(events.cancelled, 1, "the first tap is a short press");
     assert_eq!(
         replay.pasted.len(),
@@ -114,7 +119,7 @@ fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
 }
 
 #[test]
-fn a_tap_then_a_hold_dictates_while_held() {
+fn a_tap_then_a_hold_dictates_while_held_with_your_words() {
     let step = |held, millis| Step::For { held, millis };
     let steps = vec![
         step(false, 30),
@@ -123,7 +128,11 @@ fn a_tap_then_a_hold_dictates_while_held() {
         Step::WhileSpeaking { held: true },
         step(false, 200),
     ];
-    let (replay, _, clip) = hands_free_run(hands_free(true), steps);
+    let brand = Term {
+        written: "BRAND".into(),
+        heard: vec!["brand".into()],
+    };
+    let (replay, _, clip) = hands_free_run(hands_free(true), vec![brand], steps);
     assert_eq!(
         replay.pasted.len(),
         1,
@@ -131,6 +140,11 @@ fn a_tap_then_a_hold_dictates_while_held() {
         replay.pasted
     );
     assert!(words::error_rate(&clip.transcript, &replay.pasted[0]) <= MOST_WORDS_WRONG);
+    assert!(
+        replay.pasted[0].contains("BRAND"),
+        "your words apply: {}",
+        replay.pasted[0]
+    );
 }
 
 #[test]
@@ -140,7 +154,7 @@ fn a_double_tap_does_nothing_when_hands_free_is_off_or_the_taps_are_too_far_apar
             held: false,
             millis: 500,
         };
-        let (replay, _, _) = hands_free_run(settings, double_tap(gap, pause));
+        let (replay, _, _) = hands_free_run(settings, Vec::new(), double_tap(gap, pause));
         assert!(replay.pasted.is_empty(), "nothing is pasted: {:?}", replay.pasted);
     }
 }
