@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { Entry, Settings, SettingsChanges } from "./library.ts"
-import { Term } from "./text/terms.ts"
+import { Term, Vocabulary } from "./text/terms.ts"
 import { Transcript } from "./transcript.ts"
 
 export const Event = Schema.TaggedUnion({
@@ -12,7 +12,7 @@ export const Event = Schema.TaggedUnion({
   Cancelled: {},
   Failed: { message: Schema.String },
   SettingsChanged: { settings: Settings },
-  VocabularyChanged: { terms: Schema.Array(Term) },
+  VocabularyChanged: { terms: Vocabulary },
   HistorySaved: {}
 })
 export type Event = typeof Event.Type

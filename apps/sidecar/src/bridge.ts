@@ -39,19 +39,21 @@ export const makeBridge = Effect.gen(function*() {
   const answer = (id: string) => (error?: { readonly message: string }) =>
     send(error ? { _tag: "Answer", id, error: error.message } : { _tag: "Answer", id })
 
+  const withLibrary = Effect.provideService(Library, library)
+
   const editSettings = (id: string, changes: SettingsChanges) =>
     Effect.gen(function*() {
       const settings = yield* changeSettings(changes)
       yield* report({ _tag: "SettingsChanged", settings })
       yield* answer(id)()
-    }).pipe(Effect.provideService(Library, library), Effect.catch(answer(id)))
+    }).pipe(withLibrary, Effect.catch(answer(id)))
 
   const editVocabulary = (id: string, change: (terms: ReadonlyArray<Term>) => ReadonlyArray<Term>) =>
     Effect.gen(function*() {
       const terms = yield* changeVocabulary(change)
       yield* report({ _tag: "VocabularyChanged", terms })
       yield* answer(id)()
-    }).pipe(Effect.provideService(Library, library), Effect.catch(answer(id)))
+    }).pipe(withLibrary, Effect.catch(answer(id)))
 
   const handle = (command: Command) => {
     switch (command._tag) {

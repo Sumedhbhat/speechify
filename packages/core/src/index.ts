@@ -21,5 +21,5 @@ export { nothingRemembered, remember, type Remembered, snapshot } from "./replay
 export { run } from "./run.ts"
 export { start } from "./start.ts"
 export { rule, ruleStages, type TextChoices, TextPipeline, type TextStage } from "./text/pipeline.ts"
-export { addTerm, removeTerm, resolveTerms, Term } from "./text/terms.ts"
+export { addTerm, removeTerm, resolveTerms, Term, Vocabulary } from "./text/terms.ts"
 export { fullText, Transcript } from "./transcript.ts"
