@@ -1,4 +1,4 @@
-import { type Event, Feedback, Keys, Microphone, Paste, type ShortcutEvent } from "@speechify/core"
+import { type Event, Feedback, type Key, type KeyEvent, Keys, Microphone, Paste } from "@speechify/core"
 import { type Cause, Deferred, Effect, Layer, Queue, Stream } from "effect"
 import { type Clip, samples } from "./clips.ts"
 
@@ -23,13 +23,13 @@ const recordingOf = ({ audio, played }: Playing, stopped: Deferred.Deferred<void
   )
 
 export const makeReplay = Effect.gen(function*() {
-  const shortcuts = yield* Queue.unbounded<ShortcutEvent, Cause.Done>()
+  const keyEvents = yield* Queue.unbounded<KeyEvent, Cause.Done>()
   const nextAudio = yield* Queue.unbounded<Playing>()
   const events = yield* Queue.unbounded<Event>()
   const pastes = yield* Queue.unbounded<string>()
 
   const platform = Layer.mergeAll(
-    Layer.succeed(Keys, { shortcuts: Stream.fromQueue(shortcuts) }),
+    Layer.succeed(Keys, { events: Stream.fromQueue(keyEvents) }),
     Layer.succeed(Microphone, {
       open: Effect.gen(function*() {
         const playing = yield* Queue.take(nextAudio)
@@ -41,7 +41,7 @@ export const makeReplay = Effect.gen(function*() {
     Layer.succeed(Feedback, { report: (event: Event) => Queue.offer(events, event).pipe(Effect.asVoid) })
   )
 
-  const key = (phase: ShortcutEvent["phase"]) => Queue.offer(shortcuts, { shortcut: "dictate", phase })
+  const key = (phase: KeyEvent["phase"], which: Key = "RightShift") => Queue.offer(keyEvents, { key: which, phase })
 
   const hold = (audio: Float32Array) =>
     Effect.gen(function*() {
@@ -61,6 +61,20 @@ export const makeReplay = Effect.gen(function*() {
     yield* key("up")
   })
 
+  const handsFree = (clip: Clip, which: Key) =>
+    Effect.gen(function*() {
+      yield* Queue.offer(nextAudio, { audio: new Float32Array(), played: yield* Deferred.make<void>() })
+      yield* key("down", which)
+      yield* key("up", which)
+      const played = yield* Deferred.make<void>()
+      yield* Queue.offer(nextAudio, { audio: samples(clip), played })
+      yield* key("down", which)
+      yield* key("up", which)
+      yield* Deferred.await(played)
+      yield* key("down", which)
+      yield* key("up", which)
+    })
+
   const nextEvent = Queue.take(events).pipe(
     Effect.flatMap((event) => event._tag === "Failed" ? Effect.die(new Error(event.message)) : Effect.succeed(event))
   )
@@ -75,6 +89,7 @@ export const makeReplay = Effect.gen(function*() {
     platform,
     say: (clip: Clip) => hold(samples(clip)),
     tap,
+    handsFree,
     waitFor,
     nextPaste: Queue.take(pastes),
     pastesSoFar: Queue.clear(pastes)

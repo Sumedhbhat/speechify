@@ -3,14 +3,14 @@ import { TextPipeline } from "./cleanup/pipeline.ts"
 import { Feedback, Microphone, Paste, type Recording } from "./platform.ts"
 import { Recognizer } from "./recognizer.ts"
 import { fullText } from "./transcript.ts"
-
-const shortestPressMillis = 300
+import { shortestPressMillis } from "./trigger.ts"
 
 export interface Press {
   readonly pressedAt: number
   readonly released: Deferred.Deferred<number>
   readonly pasting: Semaphore.Semaphore
   readonly cleanup: boolean
+  readonly cancelsShortPress: boolean
 }
 
 const listen = (recording: Recording) =>
@@ -42,7 +42,7 @@ export const dictate = (press: Press) =>
     const listening = yield* Effect.forkScoped(listen(recording))
     const releasedAt = yield* Deferred.await(press.released)
     yield* recording.stop
-    if (releasedAt - press.pressedAt < shortestPressMillis) {
+    if (press.cancelsShortPress && releasedAt - press.pressedAt < shortestPressMillis) {
       yield* Fiber.interrupt(listening)
       return yield* feedback.report({ _tag: "Cancelled" })
     }

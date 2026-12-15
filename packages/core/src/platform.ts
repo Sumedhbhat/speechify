@@ -1,9 +1,10 @@
 import { Context, type Effect, type Scope, type Stream } from "effect"
 import type { PlatformError } from "./errors.ts"
 import type { Event } from "./events.ts"
+import type { Key } from "./library.ts"
 
-export interface ShortcutEvent {
-  readonly shortcut: "dictate"
+export interface KeyEvent {
+  readonly key: Key
   readonly phase: "down" | "up"
 }
 
@@ -13,7 +14,7 @@ export interface Recording {
 }
 
 export class Keys extends Context.Service<Keys, {
-  readonly shortcuts: Stream.Stream<ShortcutEvent, PlatformError>
+  readonly events: Stream.Stream<KeyEvent, PlatformError>
 }>()("@speechify/core/Keys") {}
 
 export class Microphone extends Context.Service<Microphone, {
