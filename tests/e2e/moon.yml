@@ -1,5 +1,5 @@
 language: rust
-layer: unknown
+layer: automation
 
 tasks:
   model:
@@ -10,7 +10,7 @@ tasks:
     options:
       cache: false
   test:
-    command: "cargo test --release --locked -- --nocapture"
+    command: "cargo test --release --locked -- --nocapture --test-threads=1"
     deps:
       - "~:model"
     inputs:

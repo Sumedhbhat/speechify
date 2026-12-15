@@ -30,8 +30,8 @@ A [moon](https://moonrepo.dev) workspace over a Cargo workspace:
 
 | Project | Directory | What it is |
 | --- | --- | --- |
-| `core` | `packages/core/` | The program: the recognizer and the dictation loop, plus the traits it needs from the computer |
-| `os` | `packages/os/` | The desktop's keys, microphone, clipboard and terminal |
+| `core` | `crates/core/` | The program: the recognizer and the dictation loop, plus the traits it needs from the computer |
+| `os` | `crates/os/` | The desktop's keys, microphone, clipboard and terminal |
 | `speechify` | `apps/speechify/` | Starts `core` with the desktop |
 | `e2e` | `tests/e2e/` | The scenario test with recorded clips |
 

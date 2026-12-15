@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use speechify_core::{Event, Platform, Recording, Result};
+use speechify_core::{Event, Feedback, Platform, Recording, Result};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -22,7 +22,7 @@ impl Clip {
         let mut reader = hound::WavReader::open(fixtures().join(&self.audio)).unwrap();
         reader
             .samples::<i16>()
-            .map(|sample| sample.unwrap() as f32 / 32_768.0)
+            .map(|sample| f32::from(sample.unwrap()) / 32_768.0)
             .collect()
     }
 }
@@ -33,19 +33,23 @@ fn fixtures() -> PathBuf {
 
 pub struct Replay {
     unheard: Rc<RefCell<Vec<f32>>>,
-    pasted: Vec<String>,
+    pub pasted: Vec<String>,
 }
 
 impl Replay {
     pub fn holding_key_through(clip: &Clip) -> Replay {
-        Replay {
-            unheard: Rc::new(RefCell::new(clip.samples())),
-            pasted: Vec::new(),
-        }
+        Replay::playing(clip.samples())
     }
 
-    pub fn pasted(&self) -> &[String] {
-        &self.pasted
+    pub fn tapping_key() -> Replay {
+        Replay::playing(Vec::new())
+    }
+
+    fn playing(audio: Vec<f32>) -> Replay {
+        Replay {
+            unheard: Rc::new(RefCell::new(audio)),
+            pasted: Vec::new(),
+        }
     }
 }
 
@@ -64,24 +68,37 @@ impl Platform for Replay {
         self.pasted.push(text.to_string());
         Ok(())
     }
-
-    fn report(&mut self, event: Event) {
-        if let Event::Failed(error) = event {
-            panic!("dictation failed: {error}");
-        }
-    }
 }
 
 pub struct Playback(Rc<RefCell<Vec<f32>>>);
 
 impl Recording for Playback {
-    fn take(&mut self) -> Vec<f32> {
+    fn take(&mut self) -> Result<Vec<f32>> {
         let mut unheard = self.0.borrow_mut();
         let end = unheard.len().min(CHUNK);
-        unheard.drain(..end).collect()
+        Ok(unheard.drain(..end).collect())
     }
 
-    fn stop(self) -> Vec<f32> {
-        self.0.borrow_mut().drain(..).collect()
+    fn stop(self) -> Result<Vec<f32>> {
+        Ok(self.0.borrow_mut().drain(..).collect())
+    }
+}
+
+#[derive(Default)]
+pub struct Events {
+    pub heard_before_finish: usize,
+    pub finished: Vec<String>,
+    pub cancelled: usize,
+}
+
+impl Feedback for Events {
+    fn report(&mut self, event: Event) {
+        match event {
+            Event::Heard(_) if self.finished.is_empty() => self.heard_before_finish += 1,
+            Event::Finished(text) => self.finished.push(text),
+            Event::Cancelled => self.cancelled += 1,
+            Event::Failed(error) => panic!("dictation failed: {error}"),
+            _ => {}
+        }
     }
 }

@@ -1,14 +1,17 @@
 [workspace]
-resolver = "2"
-members = ["packages/core", "packages/os", "apps/speechify", "tests/e2e"]
+resolver = "3"
+members = ["crates/core", "crates/os", "apps/speechify", "tests/e2e"]
 
 [workspace.package]
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 license = "MIT"
 repository = "https://github.com/Sumedhbhat/speechify"
+publish = false
 
 [workspace.dependencies]
+speechify-core = { path = "crates/core" }
+speechify-os = { path = "crates/os" }
 arboard = { version = "=3.7.0", default-features = false }
 cpal = "=0.18.2"
 device_query = "=4.0.1"
@@ -17,6 +20,19 @@ hound = "=3.5.1"
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.154"
 transcribe-cpp = { version = "=0.5.2", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+cast_lossless = "warn"
+manual_let_else = "warn"
+needless_pass_by_value = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+uninlined_format_args = "warn"
 
 [profile.release]
 lto = "thin"

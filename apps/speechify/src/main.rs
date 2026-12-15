@@ -1,5 +1,5 @@
 use speechify_core::{Recognizer, Result};
-use speechify_os::Desktop;
+use speechify_os::{Desktop, Terminal};
 
 fn main() {
     if let Err(error) = start() {
@@ -15,5 +15,5 @@ fn start() -> Result<()> {
         .ok_or("usage: speechify <streaming-model.gguf>, or set SPEECHIFY_MODEL")?;
     let mut recognizer = Recognizer::load(&path)?;
     let mut desktop = Desktop::new()?;
-    speechify_core::run(&mut recognizer, &mut desktop)
+    speechify_core::run(&mut recognizer, &mut desktop, &mut Terminal)
 }
