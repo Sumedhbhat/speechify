@@ -36,7 +36,11 @@ export const App = () => {
         ))}
       </nav>
       {page === "Status" && (
-        <Status status={status} dictationKey={status.settings?.key ?? "RightShift"} />
+        <Status
+          status={status}
+          dictationKey={status.settings?.key ?? "RightShift"}
+          handsFree={status.settings?.handsFree ?? false}
+        />
       )}
       {page === "History" && <History key={status.saved} />}
       {page === "Settings" && <Settings choices={status.settings} />}

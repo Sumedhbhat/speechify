@@ -2,7 +2,7 @@ import type { Key } from "@speechify/core";
 import { keyNames } from "../keys.ts";
 import type { Status as State } from "../status.ts";
 
-const headline = (phase: State["phase"], key: Key): string => {
+const headline = (phase: State["phase"], key: Key, handsFree: boolean): string => {
   switch (phase) {
     case "starting":
       return "Starting";
@@ -11,7 +11,9 @@ const headline = (phase: State["phase"], key: Key): string => {
     case "loading":
       return "Loading the speech model";
     case "ready":
-      return `Hold ${keyNames[key]} and speak`;
+      return handsFree
+        ? `Hold ${keyNames[key]} and speak, or tap it twice`
+        : `Hold ${keyNames[key]} and speak`;
     case "listening":
       return "Listening";
     case "failed":
@@ -30,15 +32,15 @@ const Download = ({ progress }: { readonly progress: number | undefined }) =>
     </progress>
   );
 
-export const Status = ({
-  status,
-  dictationKey,
-}: {
+interface Props {
   readonly status: State;
   readonly dictationKey: Key;
-}) => (
+  readonly handsFree: boolean;
+}
+
+export const Status = ({ status, dictationKey, handsFree }: Props) => (
   <section className="page">
-    <h1 aria-live="polite">{headline(status.phase, dictationKey)}</h1>
+    <h1 aria-live="polite">{headline(status.phase, dictationKey, handsFree)}</h1>
     {status.phase === "downloading" && <Download progress={status.progress} />}
     {status.live && (
       <p className="live" aria-label="Live text">

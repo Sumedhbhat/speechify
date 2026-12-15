@@ -105,7 +105,8 @@ test("a double tap with the chosen key keeps listening until the next tap", asyn
   await perform(
     library.setSettings({ cleanup: true, bar: true, key: "RightAlt", handsFree: true }),
   );
-  await perform(replay.handsFree(clip, "RightAlt"));
+  const waitedForRelease = await perform(replay.handsFree(clip, "RightAlt"));
+  assert.ok(waitedForRelease, "nothing is pasted while the closing key is still down");
   await perform(replay.waitFor("Finished"));
   const pasted = await perform(replay.nextPaste);
   assert.ok(errorRate(clip.transcript, pasted) <= mostWordsWrong, `pasted: ${pasted}`);

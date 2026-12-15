@@ -93,7 +93,11 @@ export const makeReplay = Effect.gen(function* () {
       yield* key("up", which);
       yield* Deferred.await(played);
       yield* key("down", which);
+      const pastedWhileHeld = yield* Queue.size(pastes);
+      yield* Effect.sleep("200 millis");
+      const stillNothing = (yield* Queue.size(pastes)) === pastedWhileHeld;
       yield* key("up", which);
+      return stillNothing;
     });
 
   const nextEvent = Queue.take(events).pipe(
