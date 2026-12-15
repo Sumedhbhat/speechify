@@ -14,7 +14,8 @@
     "apps/speechify/gen",
     "**/*.rs",
     "**/test-results",
-    "**/playwright-report"
+    "**/playwright-report",
+    "**/.fake"
   ],
   "indentWidth": 2,
   "lineWidth": 120,
