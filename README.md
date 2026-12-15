@@ -2,7 +2,7 @@
 
 Hold Right Shift and speak. A local streaming speech model writes the text while you talk, and when you let go it is pasted into the app you are in.
 
-For now it is a background program started from a terminal. [docs/design.md](docs/design.md) explains how it is built.
+[docs/design.md](docs/design.md) explains how it is built.
 
 ## Run it from source
 
@@ -12,12 +12,12 @@ For now it is a background program started from a terminal. [docs/design.md](doc
 
 A [moon](https://moonrepo.dev) workspace over a Cargo workspace:
 
-| Project | Directory | What it is |
-| --- | --- | --- |
-| `core` | `crates/core/` | The program: the recognizer and the dictation loop, plus the traits it needs from the computer |
-| `os` | `crates/os/` | The desktop's keys, microphone, clipboard and terminal |
-| `speechify` | `apps/speechify/` | Starts `core` with the desktop |
-| `e2e` | `tests/e2e/` | The scenario test with recorded clips |
+| Project     | Directory         | What it is                                                                                     |
+| ----------- | ----------------- | ---------------------------------------------------------------------------------------------- |
+| `core`      | `crates/core/`    | The program: the recognizer and the dictation loop, plus the traits it needs from the computer |
+| `os`        | `crates/os/`      | The desktop's keys, microphone, clipboard and terminal                                         |
+| `speechify` | `apps/speechify/` | Starts `core` with the desktop                                                                 |
+| `e2e`       | `tests/e2e/`      | The scenario test with recorded clips                                                          |
 
 ## Known gaps
 

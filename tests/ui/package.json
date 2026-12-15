@@ -1,0 +1,13 @@
+{
+  "name": "@speechify/ui-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@speechify/ui": "*",
+    "@types/node": "24.19.4"
+  }
+}

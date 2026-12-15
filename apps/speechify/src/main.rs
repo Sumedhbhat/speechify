@@ -1,19 +1,23 @@
-use speechify_core::{Recognizer, Result};
-use speechify_os::{Desktop, Terminal};
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod bridge;
+mod dictation;
+mod tray;
+mod window;
+
+use bridge::Bridge;
 
 fn main() {
-    if let Err(error) = start() {
-        eprintln!("speechify: {error}");
-        std::process::exit(1);
-    }
-}
-
-fn start() -> Result<()> {
-    let path = std::env::args()
-        .nth(1)
-        .or_else(|| std::env::var("SPEECHIFY_MODEL").ok())
-        .ok_or("usage: speechify <streaming-model.gguf>, or set SPEECHIFY_MODEL")?;
-    let mut recognizer = Recognizer::load(&path)?;
-    let mut desktop = Desktop::new()?;
-    speechify_core::run(&mut recognizer, &mut desktop, &mut Terminal)
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| window::show(app)))
+        .manage(Bridge::default())
+        .invoke_handler(tauri::generate_handler![bridge::replay])
+        .on_window_event(window::hide_instead_of_closing)
+        .setup(|app| {
+            tray::install(app.handle())?;
+            dictation::spawn(app.handle().clone());
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("Speechify could not start its window");
 }

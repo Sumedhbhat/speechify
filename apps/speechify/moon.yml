@@ -1,17 +1,24 @@
 language: rust
 layer: application
 
+dependsOn:
+  - core
+  - os
+  - ui
+
 tasks:
   build:
-    command: "cargo build --release --locked"
+    command: "npx tauri build --ci"
     inputs:
       - "**/*"
       - "group://rust"
     options:
       cache: false
-  run:
-    command: "cargo run --release --locked -p speechify --"
+  dev:
+    command: "npx tauri dev"
     options:
       cache: false
       interactive: true
-      runFromWorkspaceRoot: true
+  lint:
+    deps:
+      - "ui:build"
