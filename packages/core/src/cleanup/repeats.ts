@@ -1,6 +1,6 @@
 import { endsWithPunctuationOnly, isPlainWord, mapLines, opensWithQuoteOrNothing, splitWord } from "./words.ts"
 
-const meantTwice = new Set(["had", "that", "very", "really", "no", "bye", "ha", "so", "many"])
+const meantTwice = new Set(["had", "that", "very", "really", "no", "bye", "ha", "so", "many", "is"])
 
 const stutters = (previous: string, token: string) => {
   const first = splitWord(previous)
@@ -12,8 +12,8 @@ const stutters = (previous: string, token: string) => {
 }
 
 const merged = (previous: string, token: string) => {
-  const second = splitWord(token)
-  return splitWord(previous).leading + second.core + second.trailing
+  const first = splitWord(previous)
+  return first.leading + first.core + splitWord(token).trailing
 }
 
 const collapseLine = (tokens: ReadonlyArray<string>) => {

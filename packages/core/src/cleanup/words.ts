@@ -30,7 +30,16 @@ export const endsWithPunctuationOnly = ({ trailing }: Word) => /^[,;:.!?]*$/.tes
 
 export const endsSentence = (punctuation: string) => /[.!?]/.test(punctuation)
 
-const isStandalonePunctuation = (token: string) => /^[,.?!;:]+$/.test(token)
+export const isStandalonePunctuation = (token: string) => /^[,.?!;:]+$/.test(token)
+
+export const capitaliseIfPlain = (token: string) => {
+  const word = splitWord(token)
+  const plain = word.leading === "" && isPlainWord(word) && endsWithPunctuationOnly(word)
+    && word.core === word.core.toLowerCase()
+  if (!plain) return token
+  const [first = "", ...rest] = token
+  return first.toUpperCase() + rest.join("")
+}
 
 const tokensOf = (line: string) => {
   const tokens: Array<string> = []
