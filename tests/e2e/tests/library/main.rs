@@ -1,4 +1,4 @@
-use speechify_core::{Event, Feedback, Library, Remembering, Settings, TextPipeline};
+use speechify_core::{Event, Feedback, Library, Remembering, Settings, TextPipeline, Word};
 use std::path::PathBuf;
 
 struct Ignore;
@@ -42,7 +42,7 @@ fn settings_are_saved_and_turn_cleanup_off() {
     let reopened = Library::open(&dir).unwrap();
     assert!(!reopened.settings().cleanup);
     let raw = "Um, I I think so.";
-    assert_eq!(TextPipeline::for_settings(&reopened.settings()).apply(raw), raw);
+    assert_eq!(TextPipeline::for_settings(&reopened.settings(), &[]).apply(raw), raw);
 }
 
 #[test]
@@ -63,4 +63,21 @@ fn a_damaged_history_line_loses_only_itself() {
         .map(|entry| entry.text)
         .collect();
     assert_eq!(texts, ["After the crash.", "Before the crash."]);
+}
+
+#[test]
+fn vocabulary_is_saved_and_applied_after_the_rules() {
+    let (dir, library) = fresh_library("vocabulary");
+    let words = vec![Word {
+        written: "Priya".into(),
+        heard: vec!["pria".into(), "pre ya".into()],
+    }];
+    library.set_vocabulary(words.clone()).unwrap();
+    let reopened = Library::open(&dir).unwrap();
+    assert_eq!(reopened.vocabulary(), words);
+    let pipeline = TextPipeline::for_settings(&reopened.settings(), &reopened.vocabulary());
+    assert_eq!(
+        pipeline.apply("Um, send it to pre ya today."),
+        "Send it to Priya today."
+    );
 }

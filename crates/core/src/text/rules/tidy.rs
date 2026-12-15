@@ -1,5 +1,5 @@
-use super::TextStage;
 use super::words::{ATTACHING, capitalise_if_plain, map_lines};
+use crate::text::TextStage;
 
 pub struct Tidy;
 

@@ -30,7 +30,8 @@ export const openApp = async (
     speechifyHoldReplay: holdReplay,
     speechifyHistory: history,
     speechifySettings: settings,
-    speechifySavedSettings: []
+    speechifySavedSettings: [],
+    speechifyVocabulary: []
   })
   await page.addInitScript({ path: fakeTauriScript })
   await page.goto(path)
@@ -41,6 +42,7 @@ export const openApp = async (
     sayLate: (event: Event, at: number) =>
       page.evaluate((numbered) => window.speechifyEmit(numbered), { seq: at, event }),
     savedSettings: () => page.evaluate(() => window.speechifySavedSettings),
+    vocabulary: () => page.evaluate(() => window.speechifyVocabulary),
     releaseReplay: async () => {
       await page.evaluate(() => window.speechifyReleaseReplay())
       await connected()

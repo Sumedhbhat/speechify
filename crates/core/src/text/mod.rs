@@ -1,7 +1,7 @@
-mod fillers;
-mod repeats;
-mod tidy;
-mod words;
+mod rules;
+mod vocabulary;
+
+pub use vocabulary::{Vocabulary, Word};
 
 pub trait TextStage: Send {
     fn apply(&self, text: &str) -> String;
@@ -18,14 +18,21 @@ impl TextPipeline {
 
     pub fn rules() -> TextPipeline {
         TextPipeline::new(vec![
-            Box::new(fillers::Fillers),
-            Box::new(repeats::Repeats),
-            Box::new(tidy::Tidy),
+            Box::new(rules::Fillers),
+            Box::new(rules::Repeats),
+            Box::new(rules::Tidy),
         ])
     }
 
-    pub fn for_settings(settings: &crate::Settings) -> TextPipeline {
-        if settings.cleanup { TextPipeline::rules() } else { TextPipeline::none() }
+    pub fn for_settings(settings: &crate::Settings, vocabulary: &[Word]) -> TextPipeline {
+        let mut stages: Vec<Box<dyn TextStage>> = Vec::new();
+        if settings.cleanup {
+            stages.extend(TextPipeline::rules().stages);
+        }
+        if !vocabulary.is_empty() {
+            stages.push(Box::new(Vocabulary::new(vocabulary)));
+        }
+        TextPipeline::new(stages)
     }
 
     pub fn none() -> TextPipeline {

@@ -1,5 +1,5 @@
-use super::TextStage;
 use super::words::{Word, map_lines};
+use crate::text::TextStage;
 
 const MEANT_TWICE: [&str; 10] = ["had", "that", "very", "really", "no", "bye", "ha", "so", "many", "is"];
 
