@@ -180,9 +180,9 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model(
     assert_eq!(shouting.chats().len(), 1, "one dictation asks the model once");
     assert_eq!(timings.len(), 1, "one pasted dictation is timed once: {timings:?}");
     let timing = &timings[0];
-    assert!(timing.recognition_ms > 0, "{timing:?}");
+    assert!(timing.recognition_ms > 0.0, "{timing:?}");
     assert!(
-        timing.polish_ms >= 30,
+        timing.polish_ms >= 30.0,
         "the model's time is counted as polish: {timing:?}"
     );
     assert!(

@@ -16,15 +16,15 @@ const STAGE: &str = "stage";
 const PASTE: &str = "paste";
 const TARGET: &str = "speechify::timing";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Timing {
-    pub recognition_ms: u32,
-    pub cleanup_ms: u32,
-    pub polish_ms: u32,
-    pub paste_ms: u32,
-    pub total_ms: u32,
+    pub recognition_ms: f64,
+    pub cleanup_ms: f64,
+    pub polish_ms: f64,
+    pub paste_ms: f64,
+    pub total_ms: f64,
 }
 
 pub fn dictation_span() -> tracing::Span {
@@ -120,9 +120,9 @@ where
     fn on_close(&self, id: Id, context: Context<'_, S>) {
         let Some(span) = context.span(&id) else { return };
         let extensions = span.extensions();
-        let millis = extensions.get::<Started>().map_or(0, |started| {
-            u32::try_from(started.0.elapsed().as_millis()).unwrap_or(u32::MAX)
-        });
+        let millis = extensions
+            .get::<Started>()
+            .map_or(0.0, |started| started.0.elapsed().as_secs_f64() * 1000.0);
         if span.name() == DICTATION {
             drop(extensions);
             let collected = span.extensions_mut().remove::<Collected>();
