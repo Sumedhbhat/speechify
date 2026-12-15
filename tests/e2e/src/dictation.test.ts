@@ -1,4 +1,4 @@
-import { Library, run, TextPipeline } from "@speechify/core"
+import { defaultSettings, Library, run, type Settings, TextPipeline } from "@speechify/core"
 import { LibraryIn } from "@speechify/os/library"
 import * as TranscribeCpp from "@speechify/transcribe-cpp"
 import { Context, Effect, Exit, Layer, ManagedRuntime, Scope } from "effect"
@@ -81,13 +81,39 @@ test("a second press while the first is still finishing is not lost", async () =
   assert.ok(errorRate(second.transcript, pasted[1] ?? "") <= mostWordsWrong, `second paste: ${pasted[1]}`)
 })
 
-test("a double tap with the chosen key keeps listening until the next tap", async () => {
+const withSettings = (changes: Partial<Settings>, scenario: Effect.Effect<void, unknown>) =>
+  Effect.gen(function*() {
+    yield* library.setSettings({ ...defaultSettings, ...changes })
+    yield* scenario
+  }).pipe(Effect.ensuring(Effect.orDie(library.setSettings(defaultSettings))))
+
+const pastesClip = (clip: Clip) =>
+  Effect.gen(function*() {
+    yield* replay.waitFor("Finished")
+    const pasted = yield* replay.nextPaste
+    assert.ok(errorRate(clip.transcript, pasted) <= mostWordsWrong, `pasted: ${pasted}`)
+  })
+
+test("a double tap with the chosen key keeps listening until the next tap of that key", async () => {
   const [clip] = clips
   assert.ok(clip)
-  await perform(library.setSettings({ cleanup: true, bar: true, key: "RightAlt", handsFree: true }))
-  const waitedForRelease = await perform(replay.handsFree(clip, "RightAlt"))
-  assert.ok(waitedForRelease, "nothing is pasted while the closing key is still down")
-  await perform(replay.waitFor("Finished"))
-  const pasted = await perform(replay.nextPaste)
-  assert.ok(errorRate(clip.transcript, pasted) <= mostWordsWrong, `pasted: ${pasted}`)
+  await perform(withSettings(
+    { key: "RightAlt", handsFree: true },
+    Effect.gen(function*() {
+      yield* replay.doubleTap(clip, "RightAlt")
+      yield* replay.tapKey("RightShift")
+      yield* Effect.sleep("100 millis")
+      assert.deepEqual(yield* replay.finishedSoFar, [], "another key does not end hands-free dictation")
+      yield* replay.tapKey("RightAlt")
+      yield* pastesClip(clip)
+    })
+  ))
+})
+
+test("a tap followed by an ordinary hold ends when the key is released", async () => {
+  const [, clip] = clips
+  assert.ok(clip)
+  await perform(
+    withSettings({ handsFree: true }, Effect.andThen(replay.tapThenHold(clip, "RightShift"), pastesClip(clip)))
+  )
 })

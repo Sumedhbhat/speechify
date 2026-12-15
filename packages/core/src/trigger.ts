@@ -1,42 +1,62 @@
-import type { Settings } from "./library.ts"
+import { Data } from "effect"
+import type { Key, Settings } from "./library.ts"
+import type { KeyEvent } from "./platform.ts"
 
-const doubleTapMillis = 400
-const shortestPressMillis = 300
+export const doubleTapMillis = 400
+export const shortestPressMillis = 300
 
-export type Mode = "hold" | "untilNextTap"
+export type TriggerState = Data.TaggedEnum<{
+  Idle: { readonly lastTapAt?: number }
+  Holding: { readonly key: Key; readonly pressedAt: number }
+  Locked: { readonly key: Key; readonly pressedAt: number; readonly stage: "stillHeld" | "listening" | "closing" }
+}>
+export const TriggerState = Data.taggedEnum<TriggerState>()
 
-export interface TriggerState {
-  readonly holding?: { readonly pressedAt: number }
-  readonly locked: boolean
-  readonly closing: boolean
-  readonly ignoreNextRelease: boolean
-  readonly lastTapAt?: number
+export type Action = Data.TaggedEnum<{
+  Start: {}
+  Finish: {}
+  Cancel: {}
+  Nothing: {}
+}>
+export const Action = Data.taggedEnum<Action>()
+
+export const idle: TriggerState = TriggerState.Idle({})
+
+type Step = readonly [Action, TriggerState]
+
+const nothing = (state: TriggerState): Step => [Action.Nothing(), state]
+
+const finish: Step = [Action.Finish(), idle]
+
+const press = (state: TriggerState, settings: Settings, { key, at }: KeyEvent): Step => {
+  switch (state._tag) {
+    case "Idle": {
+      if (key !== settings.key) return nothing(state)
+      const secondTap = settings.handsFree && state.lastTapAt !== undefined && at - state.lastTapAt <= doubleTapMillis
+      const next = secondTap
+        ? TriggerState.Locked({ key, pressedAt: at, stage: "stillHeld" })
+        : TriggerState.Holding({ key, pressedAt: at })
+      return [Action.Start(), next]
+    }
+    case "Holding":
+      return nothing(state)
+    case "Locked":
+      return key === state.key && state.stage === "listening"
+        ? [Action.Nothing(), TriggerState.Locked({ ...state, stage: "closing" })]
+        : nothing(state)
+  }
 }
 
-export const idle: TriggerState = { locked: false, closing: false, ignoreNextRelease: false }
-
-export type Action =
-  | { readonly _tag: "Start"; readonly mode: Mode }
-  | { readonly _tag: "Stop" }
-  | { readonly _tag: "Nothing" }
-
-const nothing: Action = { _tag: "Nothing" }
-
-export const pressed = (state: TriggerState, settings: Settings, now: number): [TriggerState, Action] => {
-  if (state.locked) return [{ ...state, closing: true }, nothing]
-  if (state.holding) return [state, nothing]
-  const secondTap = settings.handsFree && state.lastTapAt !== undefined && now - state.lastTapAt <= doubleTapMillis
-  if (secondTap) return [{ ...idle, locked: true, ignoreNextRelease: true }, { _tag: "Start", mode: "untilNextTap" }]
-  return [{ ...state, holding: { pressedAt: now } }, { _tag: "Start", mode: "hold" }]
+const release = (state: TriggerState, { key, at }: KeyEvent): Step => {
+  if (state._tag === "Idle" || key !== state.key) return nothing(state)
+  const heldLong = at - state.pressedAt >= shortestPressMillis
+  if (state._tag === "Holding") return heldLong ? finish : [Action.Cancel(), TriggerState.Idle({ lastTapAt: at })]
+  if (state.stage === "listening") return nothing(state)
+  if (state.stage === "stillHeld" && !heldLong) {
+    return [Action.Nothing(), TriggerState.Locked({ ...state, stage: "listening" })]
+  }
+  return finish
 }
 
-export const released = (state: TriggerState, now: number): [TriggerState, Action] => {
-  if (state.closing) return [idle, { _tag: "Stop" }]
-  if (state.ignoreNextRelease) return [{ ...state, ignoreNextRelease: false }, nothing]
-  if (!state.holding) return [state, nothing]
-  const tapped = now - state.holding.pressedAt < shortestPressMillis
-  const next: TriggerState = tapped ? { ...idle, lastTapAt: now } : idle
-  return [next, { _tag: "Stop" }]
-}
-
-export { shortestPressMillis }
+export const step = (state: TriggerState, settings: Settings, event: KeyEvent): Step =>
+  event.phase === "down" ? press(state, settings, event) : release(state, event)

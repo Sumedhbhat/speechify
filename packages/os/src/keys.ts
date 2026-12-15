@@ -16,12 +16,12 @@ const listen = (queue: Queue.Queue<KeyEvent, Cause.Done>) => {
     const key = keyFor(event.keycode)
     if (key === undefined || held.has(key)) return
     held.add(key)
-    Queue.offerUnsafe(queue, { key, phase: "down" })
+    Queue.offerUnsafe(queue, { key, phase: "down", at: Date.now() })
   }
   const onUp = (event: UiohookKeyboardEvent) => {
     const key = keyFor(event.keycode)
     if (key === undefined || !held.delete(key)) return
-    Queue.offerUnsafe(queue, { key, phase: "up" })
+    Queue.offerUnsafe(queue, { key, phase: "up", at: Date.now() })
   }
   uIOhook.on("keydown", onDown).on("keyup", onUp)
   return { onDown, onUp }
