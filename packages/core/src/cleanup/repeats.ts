@@ -1,0 +1,35 @@
+import { endsWithPunctuationOnly, isPlainWord, mapLines, splitWord } from "./words.ts";
+
+const meantTwice = new Set(["had", "that", "very", "really", "no", "bye", "ha", "so", "many"]);
+
+const stutters = (previous: string, token: string) => {
+  const first = splitWord(previous);
+  const second = splitWord(token);
+  const repeated = first.core.toLowerCase();
+  return (
+    first.trailing === "" &&
+    second.leading === "" &&
+    endsWithPunctuationOnly(second) &&
+    isPlainWord(first) &&
+    repeated === second.core.toLowerCase() &&
+    !meantTwice.has(repeated)
+  );
+};
+
+const merged = (previous: string, token: string) => {
+  const second = splitWord(token);
+  return splitWord(previous).leading + second.core + second.trailing;
+};
+
+const collapseLine = (tokens: ReadonlyArray<string>) => {
+  const kept: Array<string> = [];
+  for (const token of tokens) {
+    const previous = kept.at(-1);
+    if (previous !== undefined && stutters(previous, token))
+      kept[kept.length - 1] = merged(previous, token);
+    else kept.push(token);
+  }
+  return kept;
+};
+
+export const collapseRepeats = (text: string) => mapLines(text, collapseLine);
