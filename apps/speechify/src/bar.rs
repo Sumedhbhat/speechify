@@ -14,7 +14,11 @@ pub fn prepare(app: &AppHandle) {
     let _ = app;
 }
 
-pub fn set_visible(app: &AppHandle, visible: bool) {
+pub fn set_visible(app: &AppHandle, wanted: bool) {
+    let allowed = app
+        .try_state::<speechify_core::Library>()
+        .is_none_or(|library| library.settings().bar);
+    let visible = wanted && allowed;
     let handle = app.clone();
     let change = move || match handle.get_webview_window(BAR) {
         Some(bar) if visible => show(&handle, &bar),

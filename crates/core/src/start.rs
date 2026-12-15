@@ -1,9 +1,14 @@
-use crate::{Event, Feedback, ModelFile, Platform, Recognizer, Result, TextPipeline, run};
+use crate::{Event, Feedback, Library, ModelFile, Platform, Recognizer, Remembering, Result, run};
 use std::path::Path;
 
 const UNKNOWN_SIZE_STEP: u64 = 8 << 20;
 
-pub fn start(models: &Path, platform: &mut impl Platform, feedback: &mut impl Feedback) -> Result<()> {
+pub fn start(
+    models: &Path,
+    library: &Library,
+    platform: &mut impl Platform,
+    feedback: &mut impl Feedback,
+) -> Result<()> {
     feedback.report(Event::Loading);
     let mut last_step = None;
     let path = ModelFile::reference().ensure(models, |received, total| {
@@ -20,5 +25,10 @@ pub fn start(models: &Path, platform: &mut impl Platform, feedback: &mut impl Fe
         feedback.report(Event::Loading);
     }
     let mut recognizer = Recognizer::load(path)?;
-    run(&mut recognizer, &TextPipeline::rules(), platform, feedback)
+    run(
+        &mut recognizer,
+        library,
+        platform,
+        &mut Remembering::new(library, feedback),
+    )
 }
