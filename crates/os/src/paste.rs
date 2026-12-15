@@ -26,13 +26,25 @@ impl Paster {
     pub fn paste(&mut self, text: &str) -> Result<()> {
         let previous = self.clipboard.get_text().ok();
         self.clipboard.set_text(text)?;
-        self.keyboard.key(PASTE_MODIFIER, Direction::Press)?;
-        self.keyboard.key(Key::Unicode('v'), Direction::Click)?;
-        self.keyboard.key(PASTE_MODIFIER, Direction::Release)?;
+        let pressed = self.press_paste();
         std::thread::sleep(SETTLE);
-        if let Some(previous) = previous {
-            self.clipboard.set_text(previous)?;
-        }
+        self.restore(text, previous);
+        pressed
+    }
+
+    fn press_paste(&mut self) -> Result<()> {
+        self.keyboard.key(PASTE_MODIFIER, Direction::Press)?;
+        let clicked = self.keyboard.key(Key::Unicode('v'), Direction::Click);
+        let released = self.keyboard.key(PASTE_MODIFIER, Direction::Release);
+        clicked?;
+        released?;
         Ok(())
+    }
+
+    fn restore(&mut self, pasted: &str, previous: Option<String>) {
+        let unchanged = self.clipboard.get_text().is_ok_and(|current| current == pasted);
+        if let (true, Some(previous)) = (unchanged, previous) {
+            let _ = self.clipboard.set_text(previous);
+        }
     }
 }

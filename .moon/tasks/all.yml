@@ -11,3 +11,5 @@ tasks:
     inputs:
       - "**/*"
       - "group://rust"
+    options:
+      cache: false

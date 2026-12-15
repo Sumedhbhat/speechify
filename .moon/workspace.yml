@@ -1,6 +1,6 @@
 projects:
-  core: packages/core
-  os: packages/os
+  core: crates/core
+  os: crates/os
   speechify: apps/speechify
   e2e: tests/e2e
 

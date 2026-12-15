@@ -7,6 +7,8 @@ tasks:
     inputs:
       - "**/*"
       - "group://rust"
+    options:
+      cache: false
   run:
     command: "cargo run --release --locked -p speechify --"
     options:

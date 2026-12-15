@@ -1,5 +1,5 @@
-use crate::{terminal, Keys, Microphone, Paster};
-use speechify_core::{Event, Platform, Result};
+use crate::{Keys, Microphone, Paster};
+use speechify_core::{Platform, Result};
 
 pub struct Desktop {
     keys: Keys,
@@ -9,7 +9,7 @@ pub struct Desktop {
 impl Desktop {
     pub fn new() -> Result<Desktop> {
         Ok(Desktop {
-            keys: Keys::default(),
+            keys: Keys::new()?,
             paster: Paster::new()?,
         })
     }
@@ -28,9 +28,5 @@ impl Platform for Desktop {
 
     fn paste(&mut self, text: &str) -> Result<()> {
         self.paster.paste(text)
-    }
-
-    fn report(&mut self, event: Event) {
-        terminal::show(event);
     }
 }

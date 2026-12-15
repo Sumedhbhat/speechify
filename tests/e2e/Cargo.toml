@@ -4,10 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+publish.workspace = true
 
 [dev-dependencies]
 hound = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-speechify-core = { path = "../../packages/core" }
+speechify-core = { workspace = true }
+
+[lints]
+workspace = true

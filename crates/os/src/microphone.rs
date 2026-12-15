@@ -1,11 +1,13 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig, SupportedStreamConfig};
 use speechify_core::{Recording, Result, SAMPLE_RATE};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+type Chunk = std::result::Result<Vec<f32>, String>;
 
 pub struct Microphone {
     stream: cpal::Stream,
-    audio: Receiver<Vec<f32>>,
+    audio: Receiver<Chunk>,
 }
 
 impl Microphone {
@@ -29,34 +31,44 @@ impl Microphone {
 }
 
 impl Recording for Microphone {
-    fn take(&mut self) -> Vec<f32> {
-        self.audio.try_iter().flatten().collect()
+    fn take(&mut self) -> Result<Vec<f32>> {
+        drain(&self.audio)
     }
 
-    fn stop(self) -> Vec<f32> {
-        drop(self.stream);
-        self.audio.try_iter().flatten().collect()
+    fn stop(self) -> Result<Vec<f32>> {
+        let Microphone { stream, audio } = self;
+        drop(stream);
+        drain(&audio)
     }
+}
+
+fn drain(audio: &Receiver<Chunk>) -> Result<Vec<f32>> {
+    let mut samples = Vec::new();
+    for chunk in audio.try_iter() {
+        samples.extend(chunk.map_err(|error| format!("the microphone failed: {error}"))?);
+    }
+    Ok(samples)
 }
 
 fn preferred_config(device: &cpal::Device) -> Result<SupportedStreamConfig> {
     let at_model_rate = device
         .supported_input_configs()?
         .filter_map(|range| range.try_with_sample_rate(SAMPLE_RATE))
-        .min_by_key(|config| config.channels());
+        .min_by_key(SupportedStreamConfig::channels);
     Ok(match at_model_rate {
         Some(config) => config,
         None => device.default_input_config()?,
     })
 }
 
-fn build<T>(device: &cpal::Device, config: StreamConfig, sender: Sender<Vec<f32>>) -> Result<cpal::Stream>
+fn build<T>(device: &cpal::Device, config: StreamConfig, sender: Sender<Chunk>) -> Result<cpal::Stream>
 where
     T: SizedSample,
     f32: FromSample<T>,
 {
     let channels = config.channels.max(1) as usize;
     let mut resampler = Resampler::new(config.sample_rate);
+    let failures = sender.clone();
     let stream = device.build_input_stream(
         config,
         move |data: &[T], _: &cpal::InputCallbackInfo| {
@@ -64,9 +76,11 @@ where
                 .chunks(channels)
                 .map(|frame| frame.iter().map(|&sample| f32::from_sample_(sample)).sum::<f32>() / frame.len() as f32)
                 .collect();
-            let _ = sender.send(resampler.push(&mono));
+            let _ = sender.send(Ok(resampler.push(&mono)));
         },
-        |error| eprintln!("\nspeechify: microphone error: {error}"),
+        move |error| {
+            let _ = failures.send(Err(error.to_string()));
+        },
         None,
     )?;
     Ok(stream)
@@ -81,7 +95,7 @@ pub struct Resampler {
 impl Resampler {
     pub fn new(input_rate: u32) -> Resampler {
         Resampler {
-            step: input_rate as f64 / SAMPLE_RATE as f64,
+            step: f64::from(input_rate) / f64::from(SAMPLE_RATE),
             position: 0.0,
             pending: Vec::new(),
         }

@@ -1,8 +1,8 @@
-use crate::Result;
+use crate::{Result, SAMPLE_RATE, Transcript};
 use std::path::Path;
-use transcribe_cpp::{Model, RunOptions, Session, Stream, StreamOptions, StreamText};
+use transcribe_cpp::{Model, RunOptions, Session, Stream, StreamOptions};
 
-const FEED_SAMPLES: usize = 1_600;
+const FEED_SAMPLES: usize = SAMPLE_RATE as usize / 10;
 
 pub struct Recognizer {
     session: Session,
@@ -39,14 +39,18 @@ pub struct Dictation<'a> {
 }
 
 impl Dictation<'_> {
-    pub fn feed(&mut self, audio: &[f32]) -> Result<Option<StreamText>> {
+    pub fn feed(&mut self, audio: &[f32]) -> Result<Option<Transcript>> {
         self.pending.extend_from_slice(audio);
         if self.pending.len() < FEED_SAMPLES {
             return Ok(None);
         }
         self.stream.feed(&self.pending)?;
         self.pending.clear();
-        Ok(Some(self.stream.text()))
+        let text = self.stream.text();
+        Ok(Some(Transcript {
+            committed: text.committed,
+            tentative: text.tentative,
+        }))
     }
 
     pub fn finish(mut self) -> Result<String> {
