@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 const WEAK_ENDINGS: [char; 3] = [',', ';', ':'];
 const OPENING_QUOTES: [&str; 8] = ["", "\"", "'", "“", "‘", "(", "[", "«"];
 pub const ATTACHING: [char; 6] = [',', '.', '?', '!', ';', ':'];
@@ -51,9 +53,13 @@ pub fn ends_sentence(punctuation: &str) -> bool {
     punctuation.contains(['.', '!', '?'])
 }
 
+pub const LINE_BREAKS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
+
+pub type Kept = HashSet<String>;
+
 pub fn map_lines(text: &str, line: impl Fn(&[&str]) -> Vec<String>) -> String {
     text.replace("\r\n", "\n")
-        .split(['\n', '\r', '\u{2028}', '\u{2029}'])
+        .split(LINE_BREAKS)
         .map(|each| line(&tokens_of(each).iter().map(String::as_str).collect::<Vec<_>>()).join(" "))
         .collect::<Vec<_>>()
         .join("\n")
@@ -71,9 +77,10 @@ fn tokens_of(line: &str) -> Vec<String> {
     tokens
 }
 
-pub fn capitalise_if_plain(token: &str) -> String {
+pub fn capitalise_if_plain(token: &str, kept: &Kept) -> String {
     let parts = Token::split(token);
     let plain = parts.leading.is_empty()
+        && !kept.contains(parts.core)
         && parts.is_plain_word()
         && parts.ends_with_punctuation_only()
         && parts.core.chars().all(|c| !c.is_uppercase());

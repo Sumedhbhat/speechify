@@ -119,21 +119,51 @@ fn terms_with_symbols_keep_their_own_spelling() {
 
 #[test]
 fn ordinary_words_and_untouched_text_are_left_alone() {
-    let terms: &[(&str, &[&str])] = &[("Will", &[]), ("Priya", &["pria"]), ("Cafe\u{301}", &[])];
+    let terms: &[(&str, &[&str])] = &[
+        ("Will", &[]),
+        ("IT", &[]),
+        ("US", &["u s"]),
+        ("Priya", &["pria"]),
+        ("Example", &["cafe"]),
+        ("Cr\u{e8}me br\u{fb}l\u{e9}e", &[]),
+    ];
     let words = |text| with_words(text, terms, false);
     assert_eq!(words("I will call you."), "I will call you.");
+    assert_eq!(
+        words("I think it is fine and it's done. Tell us."),
+        "I think it is fine and it's done. Tell us."
+    );
+    assert_eq!(words("made in the u s"), "made in the US");
     assert_eq!(words("Wait ... what  ,  x"), "Wait ... what  ,  x");
     assert_eq!(words("Hi  there ,\tfriend !\r\npria"), "Hi  there ,\tfriend !\r\nPriya");
-    assert_eq!(words("cafe\u{301} opens"), "Cafe\u{301} opens");
+    assert_eq!(words("cafe\u{301} opens"), "cafe\u{301} opens");
+    assert_eq!(
+        words("a cre\u{300}me bru\u{302}le\u{301}e please"),
+        "a Cr\u{e8}me br\u{fb}l\u{e9}e please"
+    );
 }
 
 #[test]
 fn cleanup_cannot_break_your_words() {
-    let terms: &[(&str, &[&str])] = &[("Uber", &["uh ber"]), ("Bora Bora", &[])];
+    let terms: &[(&str, &[&str])] = &[
+        ("Uber", &["uh ber"]),
+        ("Bora Bora", &[]),
+        ("kubectl", &["cube control"]),
+        ("npm", &[]),
+        ("UM", &[]),
+        ("Priya", &["pria"]),
+    ];
     let words = |text| with_words(text, terms, true);
     assert_eq!(words("call an uh ber now"), "Call an Uber now");
     assert_eq!(
         words("we flew to bora bora, uh, last year"),
         "We flew to Bora Bora, last year"
     );
+    assert_eq!(words("cube control get pods"), "kubectl get pods");
+    assert_eq!(words("um, npm install it"), "npm install it");
+    assert_eq!(
+        words("UM is a university, um, in Michigan."),
+        "UM is a university, in Michigan."
+    );
+    assert_eq!(words("the pria pria said"), "The Priya said");
 }

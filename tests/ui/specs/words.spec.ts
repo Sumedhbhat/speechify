@@ -25,3 +25,13 @@ test("words can be added and removed, and every save lands even across pages", a
   await expect(list.getByRole("listitem")).toHaveCount(2)
   await expect.poll(app.vocabulary).toHaveLength(2)
 })
+
+test("a word that could not be saved stays in the form", async ({ page }) => {
+  await openApp(page, { replayed: [{ kind: "Ready" }] })
+  await page.getByRole("button", { name: "Words" }).click()
+  await page.getByRole("textbox", { name: "Write it as" }).fill("Refused")
+  await page.getByRole("button", { name: "Add" }).click()
+  await expect(page.getByRole("alert")).toContainText("disk full")
+  await expect(page.getByRole("textbox", { name: "Write it as" })).toHaveValue("Refused")
+  await expect(page.getByRole("list", { name: "Your words" }).getByRole("listitem")).toHaveCount(0)
+})

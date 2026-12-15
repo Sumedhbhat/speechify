@@ -6,15 +6,20 @@ type Terms = ReadonlyArray<Term>
 
 const splitForms = (text: string) => text.split(",").map((form) => form.trim()).filter((form) => form !== "")
 
-const AddTerm = ({ onAdd }: { readonly onAdd: ((term: Term) => void) | undefined }) => {
+const AddTerm = ({ onAdd }: { readonly onAdd: ((term: Term) => Promise<boolean>) | undefined }) => {
   const [written, setWritten] = useState("")
   const [heard, setHeard] = useState("")
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!onAdd || written.trim() === "") return
-    onAdd({ written: written.trim(), heard: splitForms(heard) })
+    const draft = { written, heard }
     setWritten("")
     setHeard("")
+    void onAdd({ written: written.trim(), heard: splitForms(heard) }).then((saved) => {
+      if (saved) return
+      setWritten((now) => now === "" ? draft.written : now)
+      setHeard((now) => now === "" ? draft.heard : now)
+    })
   }
   return (
     <form className="add-word" onSubmit={submit}>

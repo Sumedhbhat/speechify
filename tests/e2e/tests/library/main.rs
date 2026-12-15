@@ -86,9 +86,16 @@ fn your_words_are_saved_with_the_latest_entry_winning() {
             term("Pria", &[]),
             term("Priya", &["pree", "Pree"]),
             term("IOS", &[]),
+            term("iPhone", &[]),
+            term("Apple", &["iphone"]),
         ])
         .unwrap();
-    let expected = vec![term("Pria", &[]), term("Priya", &["pre ya", "pree"]), term("IOS", &[])];
+    let expected = vec![
+        term("Pria", &[]),
+        term("Priya", &["pre ya", "pree"]),
+        term("IOS", &[]),
+        term("Apple", &["iphone"]),
+    ];
     assert_eq!(saved, expected);
     assert_eq!(Library::open(&dir).unwrap().vocabulary(), expected);
     let pipeline = TextPipeline::for_dictation(true, &saved);
