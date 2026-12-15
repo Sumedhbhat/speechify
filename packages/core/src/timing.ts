@@ -18,6 +18,7 @@ export const spans = {
 } as const
 
 export const stageAttribute = "speechify.stage"
+export const dictationAttribute = "speechify.dictation"
 export const polishStage = "polish"
 
 interface Collected {
@@ -56,13 +57,14 @@ const addTo = (collected: Collected, span: Tracer.NativeSpan, millis: number, ex
   }
 }
 
-export const timingTracer = (report: (timing: Timing) => void): Tracer.Tracer => {
+export const timingTracer = (report: (timing: Timing, dictation: number) => void): Tracer.Tracer => {
   const collecting = new Map<string, Collected>()
   const closed = (span: Tracer.NativeSpan, endTime: bigint, exit: Exit.Exit<unknown, unknown>) => {
     if (span.name === spans.dictation) {
       const collected = collecting.get(span.spanId)
       collecting.delete(span.spanId)
-      if (collected?.delivered) report(collected.timing)
+      const dictation = span.attributes.get(dictationAttribute)
+      if (collected?.delivered && typeof dictation === "number") report(collected.timing, dictation)
       return
     }
     const collected = collecting.get(dictationOf(span) ?? "")
@@ -73,6 +75,7 @@ export const timingTracer = (report: (timing: Timing) => void): Tracer.Tracer =>
       const span = new Tracer.NativeSpan(options)
       const end = span.end.bind(span)
       span.end = (endTime, exit) => {
+        if (span.status._tag === "Ended") return
         end(endTime, exit)
         closed(span, endTime, exit)
       }

@@ -1,4 +1,4 @@
-export { Chat, type ModelServer, refusalFor, serverAddress, speaksOpenAi } from "./chat.ts"
+export { Chat, type ModelServer, refusalFor, serverAddress, shownAddress, speaksOpenAi } from "./chat.ts"
 export { describe, type DictationError, PlatformError, RecognizerError, TextProblem } from "./errors.ts"
 export { Command, CommandLine, Event, Message, MessageLine } from "./events.ts"
 export {

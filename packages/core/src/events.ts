@@ -12,7 +12,7 @@ export const Event = Schema.TaggedUnion({
   Polishing: { dictation: Schema.Int },
   Finished: { text: Schema.String, dictation: Schema.Int },
   Unpolished: { reason: Schema.String, dictation: Schema.Int },
-  Timed: { timing: Timing },
+  Timed: { timing: Timing, dictation: Schema.Int },
   Cancelled: { dictation: Schema.Int },
   Failed: { message: Schema.String },
   SettingsChanged: { settings: Settings },

@@ -37,7 +37,9 @@ export const remember = (previous: Remembered, event: Event): Remembered => {
       return { ...rest, finished: event }
     }
     case "Timed":
-      return { ...remembered, timing: event }
+      return remembered.finished?._tag === "Finished" && remembered.finished.dictation === event.dictation
+        ? { ...remembered, timing: event }
+        : remembered
     case "Unpolished":
       return { ...remembered, notice: event }
     case "SettingsChanged":
