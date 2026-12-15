@@ -30,5 +30,6 @@ pub fn start(
         library,
         platform,
         &mut Remembering::new(library, feedback),
-    )
+    );
+    Ok(())
 }

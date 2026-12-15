@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { History } from "./pages/History.tsx"
 import { Settings } from "./pages/Settings.tsx"
 import { Status } from "./pages/Status.tsx"
+import { useSettings } from "./useSettings.ts"
 import { useStatus } from "./useStatus.ts"
 
 const pages = ["Status", "History", "Settings"] as const
@@ -20,6 +21,7 @@ export const App = () => {
   const { status, connected } = useStatus()
   const version = useVersion()
   const [page, setPage] = useState<Page>("Status")
+  const settings = useSettings()
 
   return (
     <main className="app" data-phase={status.phase} data-connected={connected}>
@@ -35,9 +37,15 @@ export const App = () => {
           </button>
         ))}
       </nav>
-      {page === "Status" && <Status status={status} />}
+      {page === "Status" && (
+        <Status
+          status={status}
+          dictationKey={settings.settings?.key ?? "RightShift"}
+          handsFree={settings.settings?.handsFree ?? false}
+        />
+      )}
       {page === "History" && <History key={status.finished} />}
-      {page === "Settings" && <Settings />}
+      {page === "Settings" && <Settings {...settings} />}
       {version && <footer className="version">Speechify {version}</footer>}
     </main>
   )
