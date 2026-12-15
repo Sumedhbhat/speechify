@@ -2,28 +2,26 @@
 
 Hold Right Shift and speak. A local streaming speech model transcribes while you talk, and the live text appears on one line in the terminal. Release the key and the text is pasted into the focused app.
 
-For now it is a background program started from a terminal. [docs/design.md](docs/design.md) explains how it is built.
+[docs/design.md](docs/design.md) explains how it is built.
 
 ## Run
 
-You need Node 24 and a streaming transcribe.cpp model, for example Parakeet Unified (`parakeet-unified-en-0.6b-Q8_0.gguf`).
+You need Node 24 and Rust. On Linux, also install the WebKitGTK 4.1, appindicator and librsvg development packages.
 
 ```sh
 npm ci
-npm start -- path/to/model.gguf     # or: SPEECHIFY_MODEL=path/to/model.gguf npm start
+npm run tauri dev
 ```
 
-Presses shorter than 300 ms are ignored. Ctrl+C quits.
+On first start the app downloads Parakeet Unified 0.6B (731 MB, English) and checks its hash. Presses shorter than 300 ms are ignored.
 
 ## Check
 
 ```sh
 npm run check     # typecheck every project
 npm run lint      # oxlint and dprint
-npm test          # downloads the test model once, then plays recorded speech through the program
+npm test          # dictation scenarios with the real model, and Playwright on the window
 ```
-
-The test holds a replayed key through eight recorded clips, feeds them to the real model, and checks the live text and the pasted text against the human transcripts.
 
 ## Layout
 

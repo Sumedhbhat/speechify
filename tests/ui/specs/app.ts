@@ -1,0 +1,28 @@
+import { expect, type Page } from "@playwright/test"
+import type { Event } from "@speechify/core"
+import { fakeTauriScript } from "../fake/build.ts"
+
+interface Options {
+  readonly replayed?: Array<Event>
+  readonly replayedUpTo?: number
+  readonly holdReplay?: boolean
+}
+
+export const openApp = async (page: Page, { replayed = [], replayedUpTo, holdReplay = false }: Options = {}) => {
+  let seq = replayedUpTo ?? replayed.length
+  await page.addInitScript((fake) => Object.assign(window, fake), {
+    speechifySnapshot: { _tag: "Snapshot", seq, events: replayed },
+    speechifyHoldReplay: holdReplay
+  })
+  await page.addInitScript({ path: fakeTauriScript })
+  await page.goto("/")
+  await expect(page.getByRole("main")).toHaveAttribute("data-connected", "true")
+  const sayAt = (event: Event, at: number) =>
+    page.evaluate((message) => window.speechifySay(message), { _tag: "Numbered" as const, seq: at, event })
+  return {
+    say: (event: Event) => sayAt(event, ++seq),
+    sayLate: sayAt,
+    releaseReplay: () => page.evaluate(() => window.speechifyReleaseReplay()),
+    exit: () => page.evaluate(() => window.speechifyExit())
+  }
+}

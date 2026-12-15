@@ -11,14 +11,16 @@
     "tests/*"
   ],
   "scripts": {
-    "start": "node apps/speechify/src/main.ts",
+    "start": "node apps/sidecar/src/main.ts",
     "check": "nx run-many -t typecheck",
     "lint": "oxlint && dprint check",
     "format": "oxlint --fix && dprint fmt",
-    "test": "nx run-many -t test"
+    "test": "nx run-many -t test",
+    "tauri": "tauri"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.5",
+    "@tauri-apps/cli": "2.13.0",
     "@types/node": "24.19.4",
     "dprint": "0.66.1",
     "nx": "24.1.0",

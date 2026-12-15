@@ -4,7 +4,8 @@
     "typescript",
     "import",
     "node",
-    "unicorn"
+    "unicorn",
+    "react"
   ],
   "categories": {
     "correctness": "error",
@@ -21,14 +22,21 @@
     ],
     "typescript/no-explicit-any": "error",
     "import/no-cycle": "error",
-    "no-underscore-dangle": "off"
+    "no-underscore-dangle": "off",
+    "import/no-unassigned-import": [
+      "error",
+      {
+        "allow": [
+          "**/*.css"
+        ]
+      }
+    ],
+    "react/react-in-jsx-scope": "off"
   },
   "overrides": [
     {
       "files": [
-        "tests/**",
-        "packages/os/src/terminal.ts",
-        "**/fetch-model.ts"
+        "tests/**"
       ],
       "rules": {
         "no-console": "off"
@@ -37,7 +45,12 @@
   ],
   "ignorePatterns": [
     "**/node_modules",
+    "**/dist",
     ".nx",
-    ".build"
+    ".build",
+    "target",
+    "apps/desktop/gen",
+    "**/test-results",
+    "**/playwright-report"
   ]
 }

@@ -62,7 +62,7 @@ export const makeReplay = Effect.gen(function*() {
   })
 
   const nextEvent = Queue.take(events).pipe(
-    Effect.flatMap((event) => event._tag === "Failed" ? Effect.die(event.error) : Effect.succeed(event))
+    Effect.flatMap((event) => event._tag === "Failed" ? Effect.die(new Error(event.message)) : Effect.succeed(event))
   )
 
   const waitFor = <Tag extends Event["_tag"]>(tag: Tag) =>
