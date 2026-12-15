@@ -104,10 +104,14 @@ impl Chat {
     }
 
     fn check_destination(&self) -> Result<()> {
+        let needs_scheme = || "the language model address needs http:// or https://".into();
         let Some((scheme, rest)) = self.url.split_once("://") else {
-            return Err(format!("the language model address {:?} needs http:// or https://", self.url).into());
+            return Err(needs_scheme());
         };
         let host = rest.split(['/', '?']).next().unwrap_or_default();
+        if host.contains('@') {
+            return Err("the language model address can't hold a user name or password".into());
+        }
         let host =
             host.rsplit_once(':').map_or(
                 host,
@@ -123,7 +127,7 @@ impl Chat {
                 "a language model on another machine needs an https:// address, so dictations aren't sent in the clear"
                     .into(),
             ),
-            _ => Err(format!("the language model address {:?} needs http:// or https://", self.url).into()),
+            _ => Err(needs_scheme()),
         }
     }
 }
