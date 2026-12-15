@@ -9,6 +9,10 @@ pub struct Fillers {
 }
 
 impl TextStage for Fillers {
+    fn name(&self) -> &'static str {
+        "fillers"
+    }
+
     fn apply(&self, text: &str) -> Result<String> {
         Ok(map_lines(text, |tokens| self.remove_fillers(tokens)))
     }

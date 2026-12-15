@@ -9,6 +9,10 @@ pub struct Repeats {
 }
 
 impl TextStage for Repeats {
+    fn name(&self) -> &'static str {
+        "repeats"
+    }
+
     fn apply(&self, text: &str) -> Result<String> {
         Ok(map_lines(text, |tokens| self.collapse(tokens)))
     }

@@ -6,7 +6,9 @@ mod replay;
 mod words;
 
 use replay::{Clip, Events, Replay, Step};
-use speechify_core::{Key, Library, Recognizer, Settings, Term, TextPipeline, Trigger, dictate, run};
+use speechify_core::{Key, Library, Recognizer, Settings, Term, TextPipeline, Timing, Timings, Trigger, dictate, run};
+use std::sync::{Arc, Mutex};
+use tracing_subscriber::layer::SubscriberExt;
 
 const MOST_WORDS_WRONG: f32 = 0.15;
 
@@ -78,7 +80,7 @@ fn double_tap(gap_millis: u64, between: Step) -> Vec<Step> {
     ]
 }
 
-fn hands_free_run(settings: Settings, terms: &[Term], steps: Vec<Step>) -> (Replay, Events, Clip) {
+fn hands_free_run(settings: Settings, terms: &[Term], steps: Vec<Step>) -> (Replay, Events, Clip, Vec<Timing>) {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hands-free");
     let _ = std::fs::remove_dir_all(&dir);
@@ -88,8 +90,14 @@ fn hands_free_run(settings: Settings, terms: &[Term], steps: Vec<Step>) -> (Repl
     let clip = Clip::all().remove(0);
     let mut replay = Replay::new(Key::RightAlt, clip.samples(), steps);
     let mut events = Events::default();
-    run(&mut recognizer, &library, &mut replay, &mut events);
-    (replay, events, clip)
+    let timings = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&timings);
+    let timed = Timings::new(move |timing| seen.lock().unwrap().push(timing));
+    tracing::subscriber::with_default(tracing_subscriber::registry().with(timed), || {
+        run(&mut recognizer, &library, &mut replay, &mut events);
+    });
+    let timings = timings.lock().unwrap().clone();
+    (replay, events, clip, timings)
 }
 
 fn hands_free(on: bool) -> Settings {
@@ -102,7 +110,7 @@ fn hands_free(on: bool) -> Settings {
 
 #[test]
 fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
-    let (replay, events, clip) = hands_free_run(
+    let (replay, events, clip, _) = hands_free_run(
         hands_free(true),
         &[],
         double_tap(60, Step::WhileSpeaking { held: false }),
@@ -135,13 +143,16 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model(
         written: "BRAND".into(),
         heard: vec!["brand".into()],
     };
-    let shouting = fake_chat::FakeChat::answering(str::to_uppercase);
+    let shouting = fake_chat::FakeChat::answering(|said| {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        said.to_uppercase()
+    });
     let settings = Settings {
         polish: true,
         polish_url: shouting.url.clone(),
         ..hands_free(true)
     };
-    let (replay, _, clip) = hands_free_run(settings, &[brand], steps);
+    let (replay, _, clip, timings) = hands_free_run(settings, &[brand], steps);
     assert_eq!(
         replay.pasted.len(),
         1,
@@ -167,6 +178,17 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model(
         .any(|request| request.path == "/api/generate");
     assert!(warmed, "the model is woken when the key goes down");
     assert_eq!(shouting.chats().len(), 1, "one dictation asks the model once");
+    assert_eq!(timings.len(), 1, "one pasted dictation is timed once: {timings:?}");
+    let timing = &timings[0];
+    assert!(timing.recognition_ms > 0.0, "{timing:?}");
+    assert!(
+        timing.polish_ms >= 30.0,
+        "the model's time is counted as polish: {timing:?}"
+    );
+    assert!(
+        timing.total_ms >= timing.recognition_ms + timing.cleanup_ms + timing.polish_ms + timing.paste_ms,
+        "the time after release covers every part: {timing:?}"
+    );
 }
 
 #[test]
@@ -176,7 +198,8 @@ fn a_double_tap_does_nothing_when_hands_free_is_off_or_the_taps_are_too_far_apar
             held: false,
             millis: 500,
         };
-        let (replay, _, _) = hands_free_run(settings, &[], double_tap(gap, pause));
+        let (replay, _, _, timings) = hands_free_run(settings, &[], double_tap(gap, pause));
+        assert!(timings.is_empty(), "nothing pasted, nothing timed: {timings:?}");
         assert!(replay.pasted.is_empty(), "nothing is pasted: {:?}", replay.pasted);
     }
 }

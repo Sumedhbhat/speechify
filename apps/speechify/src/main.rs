@@ -3,6 +3,7 @@
 mod bar;
 mod bridge;
 mod dictation;
+mod insight;
 mod library;
 mod tray;
 mod window;
@@ -35,8 +36,9 @@ fn main() {
         .setup(|app| {
             tray::install(app.handle())?;
             bar::prepare(app.handle());
-            let library =
-                speechify_core::Library::open(&app.path().app_data_dir()?).map_err(|error| error.to_string())?;
+            let data = app.path().app_data_dir()?;
+            let library = speechify_core::Library::open(&data).map_err(|error| error.to_string())?;
+            insight::install(app.handle(), &data).map_err(|error| error.to_string())?;
             app.manage(library.clone());
             dictation::spawn(app.handle().clone(), library);
             Ok(())
