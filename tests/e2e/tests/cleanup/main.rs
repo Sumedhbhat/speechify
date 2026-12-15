@@ -10,6 +10,15 @@ fn fillers_are_removed_and_the_sentence_still_reads() {
     assert_eq!(text, "So I think we should go with the second option.");
     assert_eq!(cleaned("Erm. Okay."), "Okay.");
     assert_eq!(cleaned("Uh, um."), "");
+    assert_eq!(cleaned("That is done, um."), "That is done.");
+    assert_eq!(cleaned("Hello\num next line"), "Hello\nNext line");
+}
+
+#[test]
+fn words_that_only_look_like_fillers_stay() {
+    assert_eq!(cleaned("Go to the ER."), "Go to the ER.");
+    assert_eq!(cleaned("Cut it to 5 mm."), "Cut it to 5 mm.");
+    assert_eq!(cleaned("Ah, I see."), "Ah, I see.");
 }
 
 #[test]
@@ -26,6 +35,16 @@ fn stutters_collapse_but_words_meant_twice_stay() {
         cleaned("We need to fix the login, the login page bug."),
         "We need to fix the login, the login page bug."
     );
+}
+
+#[test]
+fn names_paths_and_links_keep_their_shape() {
+    assert_eq!(cleaned("iPhone sales rose."), "iPhone sales rose.");
+    assert_eq!(
+        cleaned("open .env and https://example.com/a_b"),
+        "Open .env and https://example.com/a_b"
+    );
+    assert_eq!(cleaned("hello , world ."), "Hello, world.");
 }
 
 #[test]
