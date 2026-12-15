@@ -114,6 +114,26 @@ fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
 }
 
 #[test]
+fn a_tap_then_a_hold_dictates_while_held() {
+    let step = |held, millis| Step::For { held, millis };
+    let steps = vec![
+        step(false, 30),
+        step(true, 60),
+        step(false, 60),
+        Step::WhileSpeaking { held: true },
+        step(false, 200),
+    ];
+    let (replay, _, clip) = hands_free_run(hands_free(true), steps);
+    assert_eq!(
+        replay.pasted.len(),
+        1,
+        "the hold pastes on release: {:?}",
+        replay.pasted
+    );
+    assert!(words::error_rate(&clip.transcript, &replay.pasted[0]) <= MOST_WORDS_WRONG);
+}
+
+#[test]
 fn a_double_tap_does_nothing_when_hands_free_is_off_or_the_taps_are_too_far_apart() {
     for (settings, gap) in [(hands_free(false), 60), (hands_free(true), 600)] {
         let pause = Step::For {
