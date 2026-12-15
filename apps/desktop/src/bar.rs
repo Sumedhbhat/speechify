@@ -62,6 +62,7 @@ fn configured_size(app: &AppHandle) -> Option<(f64, f64)> {
 }
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri passes the app handle by value")]
 pub fn set_bar(app: AppHandle, visible: bool) {
     set_visible(&app, visible);
 }
