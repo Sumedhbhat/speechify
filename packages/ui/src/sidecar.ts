@@ -1,10 +1,18 @@
-import { type Command, CommandLine, type Event, type Message, MessageLine } from "@speechify/core";
+import {
+  type Command,
+  CommandLine,
+  describe,
+  type Event,
+  type Message,
+  MessageLine,
+} from "@speechify/core";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Schema } from "effect";
 
 const lineEvent = "sidecar://line";
 const exitEvent = "sidecar://exit";
+const replayDeadlineMillis = 5_000;
 
 const decodeLine = Schema.decodeUnknownOption(MessageLine);
 const encodeLine = Schema.encodeSync(CommandLine);
@@ -17,40 +25,49 @@ export interface Handlers {
   readonly onFailure: (message: string) => void;
 }
 
-const describe = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
-
-const merge = (onEvent: (event: Event) => void) => {
-  let caughtUp = false;
-  let after = 0;
+const catchUp = (id: string, onEvent: (event: Event) => void, onCaughtUp: () => void) => {
+  let after: number | undefined;
   const early: Array<Message> = [];
-  const apply = (message: Message) => {
+  const receive = (message: Message): void => {
     if (message._tag === "Snapshot") {
+      if (message.id !== id || after !== undefined) return;
       message.events.forEach(onEvent);
       after = message.seq;
-      caughtUp = true;
-      early.forEach(apply);
-    } else if (message.seq > after) onEvent(message.event);
+      onCaughtUp();
+      early.splice(0).forEach(receive);
+    } else if (after === undefined) early.push(message);
+    else if (message.seq > after) {
+      after = message.seq;
+      onEvent(message.event);
+    }
   };
-  return (message: Message) =>
-    caughtUp || message._tag === "Snapshot" ? apply(message) : early.push(message);
+  return receive;
 };
 
-export const connect = async ({ onEvent, onExit, onFailure }: Handlers) => {
-  const receive = merge(onEvent);
-  const stopLines = await listen<string>(lineEvent, ({ payload }) => {
-    const message = decodeLine(payload);
-    if (message._tag === "Some") receive(message.value);
-  });
-  const stopExit = await listen(exitEvent, onExit);
-  const disconnect = () => {
-    stopLines();
-    stopExit();
-  };
+const decoded = (receive: (message: Message) => void) => (line: string) => {
+  const message = decodeLine(line);
+  if (message._tag === "Some") receive(message.value);
+  else console.warn("speechify: ignoring a line that does not decode", line);
+};
+
+export const connect = async ({ onEvent, onExit, onFailure }: Handlers): Promise<UnlistenFn> => {
+  const id = crypto.randomUUID();
+  const stops: Array<UnlistenFn> = [];
+  const disconnect = () => stops.splice(0).forEach((stop) => stop());
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const receive = catchUp(id, onEvent, () => clearTimeout(deadline));
   try {
-    await send({ _tag: "Replay" });
+    stops.push(await listen<string>(lineEvent, ({ payload }) => decoded(receive)(payload)));
+    stops.push(await listen(exitEvent, onExit));
+    deadline = setTimeout(() => onFailure("Speechify is not answering."), replayDeadlineMillis);
+    await send({ _tag: "Replay", id });
   } catch (cause) {
+    clearTimeout(deadline);
     disconnect();
     onFailure(`The window could not reach Speechify: ${describe(cause)}`);
   }
-  return disconnect;
+  return () => {
+    clearTimeout(deadline);
+    disconnect();
+  };
 };

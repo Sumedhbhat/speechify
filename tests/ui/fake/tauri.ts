@@ -18,16 +18,17 @@ const replayReleased = new Promise<void>((release) => {
 
 const say = (message: Message) => emit("sidecar://line", JSON.stringify(message));
 
-const answerReplay = async () => {
+const answerReplay = async (id: string) => {
   if (window.speechifyHoldReplay) await replayReleased;
-  await say(window.speechifySnapshot);
+  await say({ ...window.speechifySnapshot, id } as Message);
 };
 
 mockIPC(
   (command, args) => {
     if (command !== "send") throw new Error(`the fake Tauri has no command ${command}`);
     const { line } = args as { line: string };
-    if (JSON.parse(line)._tag === "Replay") void answerReplay();
+    const sent = JSON.parse(line);
+    if (sent._tag === "Replay") void answerReplay(sent.id);
   },
   { shouldMockEvents: true },
 );

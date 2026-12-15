@@ -9,7 +9,7 @@
     "no-console": [
       "error",
       {
-        "allow": ["error"]
+        "allow": ["error", "warn"]
       }
     ],
     "typescript/no-explicit-any": "error",
@@ -39,6 +39,7 @@
     "target",
     "apps/desktop/gen",
     "**/test-results",
-    "**/playwright-report"
+    "**/playwright-report",
+    "**/.fake"
   ]
 }

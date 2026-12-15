@@ -6,3 +6,4 @@ target/
 apps/desktop/gen/
 test-results/
 playwright-report/
+.fake/

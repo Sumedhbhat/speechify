@@ -7,16 +7,19 @@ import {
   remember,
   snapshot,
 } from "@speechify/core";
-import { Effect, Ref, Schema, Semaphore } from "effect";
+import { Effect, Queue, Ref, Schema, Semaphore, Stdio, Stream } from "effect";
 
 const encodeLine = Schema.encodeSync(MessageLine);
-
-const send = (message: Message) =>
-  Effect.sync(() => process.stdout.write(`${encodeLine(message)}\n`));
+const outgoingCapacity = 1024;
 
 export const makeBridge = Effect.gen(function* () {
+  const stdio = yield* Stdio.Stdio;
+  const outgoing = yield* Queue.bounded<string>(outgoingCapacity);
+  yield* Stream.fromQueue(outgoing).pipe(Stream.run(stdio.stdout()), Effect.forkScoped);
+
   const remembered = yield* Ref.make(nothingRemembered);
   const inOrder = yield* Semaphore.make(1);
+  const send = (message: Message) => Queue.offer(outgoing, `${encodeLine(message)}\n`);
 
   const report = (event: Event) =>
     Effect.gen(function* () {
@@ -28,7 +31,7 @@ export const makeBridge = Effect.gen(function* () {
     switch (command._tag) {
       case "Replay":
         return Ref.get(remembered).pipe(
-          Effect.flatMap((state) => send(snapshot(state))),
+          Effect.flatMap((state) => send(snapshot(command.id, state))),
           inOrder.withPermits(1),
         );
     }
