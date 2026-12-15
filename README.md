@@ -4,7 +4,11 @@ Hold Right Shift and speak. A local streaming speech model transcribes while you
 
 [docs/design.md](docs/design.md) explains how it is built.
 
-## Run
+## Install
+
+Download the installer for your system from the [latest release](https://github.com/Sumedhbhat/speechify/releases/latest), or the newest nightly from the [releases page](https://github.com/Sumedhbhat/speechify/releases). [docs/releases.md](docs/releases.md) explains the channels.
+
+## Run from source
 
 You need Node 24 and Rust. On Linux, also install the WebKitGTK 4.1, appindicator and librsvg development packages.
 
