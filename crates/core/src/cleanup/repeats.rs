@@ -1,7 +1,7 @@
 use super::TextStage;
 use super::words::{Word, map_lines};
 
-const MEANT_TWICE: [&str; 9] = ["had", "that", "very", "really", "no", "bye", "ha", "so", "many"];
+const MEANT_TWICE: [&str; 10] = ["had", "that", "very", "really", "no", "bye", "ha", "so", "many", "is"];
 
 pub struct Repeats;
 
@@ -24,7 +24,7 @@ fn collapse(tokens: &[&str]) -> Vec<String> {
 
 fn merged(previous: &str, token: &str) -> String {
     let (first, second) = (Word::split(previous), Word::split(token));
-    format!("{}{}{}", first.leading, second.core, second.trailing)
+    format!("{}{}{}", first.leading, first.core, second.trailing)
 }
 
 fn stutters(previous: &str, token: &str) -> bool {
