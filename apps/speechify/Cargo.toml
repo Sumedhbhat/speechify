@@ -1,0 +1,10 @@
+[package]
+name = "speechify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+speechify-core = { path = "../../packages/core" }
+speechify-os = { path = "../../packages/os" }

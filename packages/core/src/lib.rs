@@ -1,26 +1,12 @@
-pub mod asr;
-pub mod audio;
-pub mod catalog;
-pub mod context;
-pub mod diff;
-pub mod format;
-pub mod http;
-pub mod job;
-pub mod learn;
-pub mod llm;
-pub mod native;
-pub mod pipeline;
-pub mod services;
-pub mod settings;
-pub mod store;
-pub mod teacher;
-pub mod trace;
+mod dictate;
+mod platform;
+mod recognizer;
 
-pub type Result<T> = std::result::Result<T, String>;
+pub use dictate::{dictate, run};
+pub use platform::{Event, Platform, Recording};
+pub use recognizer::{Dictation, Recognizer};
+pub use transcribe_cpp::StreamText;
 
-pub(crate) fn err(error: impl std::fmt::Display) -> String {
-    error.to_string()
-}
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-#[cfg(any(test, feature = "fakes"))]
-pub mod testing;
+pub const SAMPLE_RATE: u32 = 16_000;

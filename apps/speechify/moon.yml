@@ -1,0 +1,15 @@
+language: rust
+layer: application
+
+tasks:
+  build:
+    command: "cargo build --release --locked"
+    inputs:
+      - "**/*"
+      - "group://rust"
+  run:
+    command: "cargo run --release --locked -p speechify --"
+    options:
+      cache: false
+      interactive: true
+      runFromWorkspaceRoot: true

@@ -1,13 +1,10 @@
-#[cfg(windows)]
-mod com;
+mod desktop;
+mod keys;
+mod microphone;
+mod paste;
+mod terminal;
 
-pub mod capture;
-pub mod focus;
-pub mod keys;
-pub mod sound;
-pub mod typing;
-
-pub fn is_wayland() -> bool {
-    cfg!(target_os = "linux")
-        && std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind.eq_ignore_ascii_case("wayland"))
-}
+pub use desktop::Desktop;
+pub use keys::Keys;
+pub use microphone::{Microphone, Resampler};
+pub use paste::Paster;
