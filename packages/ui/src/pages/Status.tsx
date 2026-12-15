@@ -35,14 +35,14 @@ const seconds = (millis: number) => `${(millis / 1000).toFixed(1)} s`
 
 const Speed = ({ timing }: { readonly timing: Timing }) => {
   const parts = [
-    `recognition ${timing.recognitionMs} ms`,
-    `cleanup ${timing.cleanupMs} ms`,
-    ...(timing.polishMs > 0 ? [`polish ${timing.polishMs} ms`] : []),
-    `paste ${timing.pasteMs} ms`
+    `recognition ${Math.round(timing.recognitionMs)} ms`,
+    `cleanup ${Math.round(timing.cleanupMs)} ms`,
+    ...(timing.polishMs > 0 ? [`polish ${Math.round(timing.polishMs)} ms`] : []),
+    `paste ${Math.round(timing.pasteMs)} ms`
   ]
   return (
     <p className="speed" aria-label="Speed">
-      Pasted {seconds(timing.totalMs)} after you let go: {parts.join(", ")}
+      Pasted {seconds(timing.totalMs)} after you stopped dictating: {parts.join(", ")}
     </p>
   )
 }
