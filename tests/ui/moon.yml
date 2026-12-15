@@ -1,0 +1,12 @@
+language: typescript
+layer: automation
+
+tasks:
+  test:
+    command: "playwright test"
+    inputs:
+      - "specs/**/*"
+      - "playwright.config.ts"
+      - "/packages/ui/src/**/*"
+    options:
+      cache: false

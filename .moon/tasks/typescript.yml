@@ -1,0 +1,19 @@
+inheritedBy:
+  toolchains: ["typescript"]
+
+tasks:
+  lint:
+    command: "oxlint ."
+    inputs:
+      - "src/**/*"
+      - "/.oxlintrc.json"
+  format:
+    command: "dprint check"
+    inputs:
+      - "**/*.{ts,tsx,json,css,md}"
+      - "/dprint.json"
+  typecheck:
+    command: "tsc --noEmit -p ."
+    inputs:
+      - "**/*.{ts,tsx}"
+      - "tsconfig.json"

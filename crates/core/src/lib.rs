@@ -1,11 +1,17 @@
 mod dictate;
+mod event;
+mod models;
 mod platform;
 mod recognizer;
+mod start;
 mod transcript;
 
 pub use dictate::{dictate, run};
-pub use platform::{Event, Feedback, Platform, Recording};
+pub use event::Event;
+pub use models::ModelFile;
+pub use platform::{Feedback, Platform, Recording};
 pub use recognizer::{Dictation, Recognizer};
+pub use start::start;
 pub use transcript::Transcript;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;

@@ -1,0 +1,12 @@
+language: typescript
+layer: library
+
+tasks:
+  build:
+    command: "vite build"
+    inputs:
+      - "src/**/*"
+      - "index.html"
+      - "vite.config.ts"
+    outputs:
+      - "dist"
