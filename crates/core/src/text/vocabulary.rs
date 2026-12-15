@@ -1,10 +1,10 @@
 use super::TextStage;
 use super::terms::Term;
-use super::tokens::Token;
+use super::tokens::{LINE_BREAKS, Token};
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use unicode_normalization::UnicodeNormalization;
 
-const LINE_BREAKS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
 const POSSESSIVES: [&str; 2] = ["'s", "’s"];
 
 #[derive(PartialEq, Eq)]
@@ -17,6 +17,7 @@ struct Part {
 struct Phrase {
     parts: Vec<Part>,
     written: String,
+    heard: bool,
 }
 
 struct Spoken<'a> {
@@ -35,12 +36,13 @@ impl Vocabulary {
     pub fn new(terms: &[Term]) -> Vocabulary {
         let mut phrases: Vec<Phrase> = Vec::new();
         for term in terms.iter().rev().filter(|term| !term.written.trim().is_empty()) {
-            for form in forms_of(term) {
+            for (form, heard) in forms_of(term) {
                 let parts: Vec<Part> = form.split_whitespace().map(Part::of).collect();
                 if !parts.is_empty() && !phrases.iter().any(|known| known.parts == parts) {
                     phrases.push(Phrase {
                         parts,
                         written: term.written.trim().to_string(),
+                        heard,
                     });
                 }
             }
@@ -93,7 +95,7 @@ impl Part {
         let token = Token::split(word);
         Part {
             lead: token.leading.to_string(),
-            core: token.core.to_lowercase(),
+            core: comparable(token.core),
             trail: token.trailing.to_string(),
         }
     }
@@ -108,7 +110,7 @@ impl Phrase {
             if index > 0 && word.broken_before {
                 return None;
             }
-            possessive = word.fits(part, index == 0, index == last)?;
+            possessive = word.fits(part, index == 0, index == last && self.heard, index == last)?;
         }
         let (opening, closing) = (&said[0].token, &said[last].token);
         let lead = opening
@@ -124,10 +126,10 @@ impl Phrase {
 }
 
 impl Spoken<'_> {
-    fn fits(&self, part: &Part, first: bool, last: bool) -> Option<&'static str> {
+    fn fits(&self, part: &Part, first: bool, may_own: bool, last: bool) -> Option<&'static str> {
         let possessive = if self.core == part.core {
             ""
-        } else if last {
+        } else if may_own {
             POSSESSIVES
                 .into_iter()
                 .find(|suffix| self.core.strip_suffix(suffix) == Some(part.core.as_str()))?
@@ -142,17 +144,19 @@ impl Spoken<'_> {
     }
 }
 
-fn forms_of(term: &Term) -> impl Iterator<Item = &String> {
-    let itself = matches_itself(&term.written).then_some(&term.written);
-    itself.into_iter().chain(&term.heard)
+fn forms_of(term: &Term) -> impl Iterator<Item = (&String, bool)> {
+    let itself = spelled_unusually(&term.written).then_some((&term.written, false));
+    itself.into_iter().chain(term.heard.iter().map(|form| (form, true)))
 }
 
-fn matches_itself(written: &str) -> bool {
-    let mut letters = written.trim().chars();
-    letters.next();
-    written.split_whitespace().count() > 1
-        || letters.any(char::is_uppercase)
-        || written.trim().chars().any(|c| !c.is_alphabetic())
+fn spelled_unusually(written: &str) -> bool {
+    let written: String = written.trim().nfc().collect();
+    let mixed_case = written.chars().skip(1).any(char::is_uppercase) && written.chars().any(char::is_lowercase);
+    written.split_whitespace().count() > 1 || mixed_case || written.chars().any(|c| !c.is_alphabetic())
+}
+
+fn comparable(core: &str) -> String {
+    core.nfc().collect::<String>().to_lowercase()
 }
 
 fn spoken(text: &str) -> Vec<Spoken<'_>> {
@@ -166,7 +170,7 @@ fn spoken(text: &str) -> Vec<Spoken<'_>> {
             Spoken {
                 start,
                 end: previous_end,
-                core: token.core.to_lowercase(),
+                core: comparable(token.core),
                 token,
                 broken_before,
             }

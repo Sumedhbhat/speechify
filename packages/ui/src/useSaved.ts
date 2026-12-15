@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 export interface Saved<T> {
   readonly value: T | undefined
   readonly error: string | undefined
-  readonly update: (change: (current: T) => T) => void
+  readonly update: (change: (current: T) => T) => Promise<boolean>
 }
 
 export const useSaved = <T>(load: () => Promise<T>, save: (next: T) => Promise<T>): Saved<T> => {
@@ -25,27 +25,31 @@ export const useSaved = <T>(load: () => Promise<T>, save: (next: T) => Promise<T
   }, [load])
 
   const update = useCallback((change: (current: T) => T) => {
-    if (latest.current === undefined) return
+    if (latest.current === undefined) return Promise.resolve(false)
     const next = change(latest.current)
     latest.current = next
     setValue(next)
-    queue.current = queue.current.then(() =>
+    const saved = queue.current.then(() =>
       save(next).then(
         (stored) => {
           confirmed.current = stored
-          if (latest.current !== next) return
+          if (latest.current !== next) return true
           latest.current = stored
           setValue(stored)
           setError(undefined)
+          return true
         },
         (cause: unknown) => {
-          if (latest.current !== next) return
+          if (latest.current !== next) return false
           latest.current = confirmed.current
           setValue(confirmed.current)
           setError(`Could not save: ${String(cause)}`)
+          return false
         }
       )
     )
+    queue.current = saved
+    return saved
   }, [save])
 
   return { value, error, update }

@@ -48,7 +48,7 @@ impl Library {
         Ok(Library {
             dir: dir.to_path_buf(),
             settings: Arc::new(RwLock::new(files::load_or_default(&dir.join(SETTINGS))?)),
-            vocabulary: Arc::new(RwLock::new(files::load_or_default(&dir.join(VOCABULARY))?)),
+            vocabulary: Arc::new(RwLock::new(resolve(files::load_or_default(&dir.join(VOCABULARY))?))),
         })
     }
 

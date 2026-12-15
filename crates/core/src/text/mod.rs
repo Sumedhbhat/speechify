@@ -4,6 +4,7 @@ mod tokens;
 mod vocabulary;
 
 pub use terms::{Term, resolve};
+use tokens::Kept;
 use vocabulary::Vocabulary;
 
 pub trait TextStage: Send {
@@ -20,10 +21,14 @@ impl TextPipeline {
     }
 
     pub fn rules() -> TextPipeline {
+        TextPipeline::rules_keeping(&Kept::new())
+    }
+
+    fn rules_keeping(kept: &Kept) -> TextPipeline {
         TextPipeline::new(vec![
-            Box::new(rules::Fillers),
-            Box::new(rules::Repeats),
-            Box::new(rules::Tidy),
+            Box::new(rules::Fillers { kept: kept.clone() }),
+            Box::new(rules::Repeats { kept: kept.clone() }),
+            Box::new(rules::Tidy { kept: kept.clone() }),
         ])
     }
 
@@ -33,7 +38,7 @@ impl TextPipeline {
             stages.push(Box::new(Vocabulary::new(terms)));
         }
         if cleanup {
-            stages.extend(TextPipeline::rules().stages);
+            stages.extend(TextPipeline::rules_keeping(&terms::spellings(terms)).stages);
         }
         TextPipeline::new(stages)
     }

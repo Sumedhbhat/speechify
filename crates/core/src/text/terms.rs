@@ -1,5 +1,7 @@
+use super::tokens::Kept;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use unicode_normalization::UnicodeNormalization;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
@@ -20,9 +22,10 @@ pub fn resolve(terms: Vec<Term>) -> Vec<Term> {
         let mut heard = earlier.map(|at| kept.remove(at).heard).unwrap_or_default();
         heard.extend(term.heard.iter().map(|form| form.trim().to_string()));
         let heard = distinct_forms(&written, heard);
+        let claimed = |form: &str| same(form, &written) || heard.iter().any(|each| same(each, form));
+        kept.retain(|each| !claimed(&each.written));
         for each in &mut kept {
-            each.heard
-                .retain(|form| !same(form, &written) && !heard.iter().any(|claimed| same(claimed, form)));
+            each.heard.retain(|form| !claimed(form));
         }
         kept.push(Term { written, heard });
     }
@@ -45,5 +48,13 @@ fn same(first: &str, second: &str) -> bool {
 }
 
 fn normal(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    text.nfc()
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn spellings(terms: &[Term]) -> Kept {
+    terms.iter().map(|term| normal(&term.written)).collect()
 }

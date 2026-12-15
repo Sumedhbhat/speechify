@@ -30,12 +30,24 @@ const replay = async () => {
 
 const saveMillis = 150
 
-const slowly = <T>(save: () => T) => new Promise<T>((resolve) => setTimeout(() => resolve(save()), saveMillis))
+const slowly = <T>(save: () => T) =>
+  new Promise<T>((resolve, reject) =>
+    setTimeout(() => {
+      try {
+        resolve(save())
+      } catch (error) {
+        reject(error)
+      }
+    }, saveMillis)
+  )
 
 const slowSave = (settings: Settings) => slowly(() => void window.speechifySavedSettings.push(settings))
 
+const refusedWord = "Refused"
+
 const slowSaveTerms = (terms: Array<Term>) =>
   slowly(() => {
+    if (terms.some((term) => term.written === refusedWord)) throw new Error("disk full")
     window.speechifyVocabulary = terms
     return terms
   })
