@@ -1,12 +1,12 @@
-mod model;
+mod polish;
 mod rules;
 mod terms;
 mod tokens;
 mod vocabulary;
 
 use crate::Result;
-pub use model::Chat;
-use model::Polish;
+use polish::Polish;
+pub use polish::Rewriter;
 pub use terms::{Term, resolve};
 use tokens::Kept;
 use vocabulary::Vocabulary;
@@ -23,11 +23,19 @@ pub struct Cleaned {
 
 pub struct TextPipeline {
     stages: Vec<Box<dyn TextStage>>,
+    polishes: bool,
 }
 
 impl TextPipeline {
     pub fn new(stages: Vec<Box<dyn TextStage>>) -> TextPipeline {
-        TextPipeline { stages }
+        TextPipeline {
+            stages,
+            polishes: false,
+        }
+    }
+
+    pub fn polishes(&self) -> bool {
+        self.polishes
     }
 
     pub fn rules() -> TextPipeline {
@@ -42,7 +50,7 @@ impl TextPipeline {
         ])
     }
 
-    pub fn for_dictation(cleanup: bool, terms: &[Term], polish: Option<Chat>) -> TextPipeline {
+    pub fn for_dictation(cleanup: bool, terms: &[Term], polish: Option<Box<dyn Rewriter>>) -> TextPipeline {
         let mut stages: Vec<Box<dyn TextStage>> = Vec::new();
         if !terms.is_empty() {
             stages.push(Box::new(Vocabulary::new(terms)));
@@ -50,10 +58,11 @@ impl TextPipeline {
         if cleanup {
             stages.extend(TextPipeline::rules_keeping(&terms::spellings(terms)).stages);
         }
-        if let Some(chat) = polish {
-            stages.push(Box::new(Polish::new(chat, terms)));
+        let polishes = polish.is_some();
+        if let Some(rewriter) = polish {
+            stages.push(Box::new(Polish::new(rewriter, terms)));
         }
-        TextPipeline::new(stages)
+        TextPipeline { stages, polishes }
     }
 
     pub fn apply(&self, text: &str) -> Cleaned {

@@ -23,12 +23,12 @@ pub struct Settings {
     pub key: Key,
     pub hands_free: bool,
     pub polish: bool,
-    pub model_url: String,
-    pub model_name: String,
+    pub polish_url: String,
+    pub polish_model: String,
 }
 
-pub const LOCAL_MODEL_URL: &str = "http://127.0.0.1:11434";
-pub const LOCAL_MODEL_NAME: &str = "gemma3:4b";
+pub const OLLAMA_URL: &str = "http://127.0.0.1:11434";
+pub const OLLAMA_MODEL: &str = "gemma3:4b";
 
 impl Default for Settings {
     fn default() -> Settings {
@@ -38,8 +38,8 @@ impl Default for Settings {
             key: Key::RightShift,
             hands_free: false,
             polish: false,
-            model_url: LOCAL_MODEL_URL.to_string(),
-            model_name: LOCAL_MODEL_NAME.to_string(),
+            polish_url: OLLAMA_URL.to_string(),
+            polish_model: OLLAMA_MODEL.to_string(),
         }
     }
 }

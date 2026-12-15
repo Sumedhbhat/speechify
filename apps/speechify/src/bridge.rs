@@ -45,6 +45,7 @@ impl Remembered {
                 self.live = Some(event.clone());
             }
             Event::Cancelled => self.end_dictation(),
+            Event::Polishing | Event::Unpolished(_) => {}
             Event::Failed(_) if started => {
                 self.end_dictation();
                 self.failure = Some(event.clone());

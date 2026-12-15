@@ -1,4 +1,5 @@
 #[path = "../support/fake_chat.rs"]
+#[expect(dead_code, reason = "the polish tests use the fake's other replies")]
 mod fake_chat;
 mod model;
 mod replay;
@@ -137,7 +138,7 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model(
     let shouting = fake_chat::FakeChat::answering(str::to_uppercase);
     let settings = Settings {
         polish: true,
-        model_url: shouting.url.clone(),
+        polish_url: shouting.url.clone(),
         ..hands_free(true)
     };
     let (replay, _, clip) = hands_free_run(settings, &[brand], steps);

@@ -45,16 +45,16 @@ test("the language model can be switched on and pointed at a server", async ({ p
   const app = await openApp(page, { replayed: [{ kind: "Ready" }] })
   await page.getByRole("button", { name: "Settings" }).click()
   await page.getByRole("checkbox", { name: /Polish with a language model/ }).check()
-  const server = page.getByRole("textbox", { name: "Model server" })
+  const server = page.getByRole("textbox", { name: "Polishing server" })
   await server.fill("http://127.0.0.1:8080/v1")
   await server.press("Enter")
-  const model = page.getByRole("textbox", { name: "Model name" })
+  const model = page.getByRole("textbox", { name: "Polishing model" })
   await model.fill("qwen3:4b")
   await model.blur()
   await expect.poll(async () => (await app.savedSettings()).at(-1)).toEqual({
     ...defaultSettings,
     polish: true,
-    modelUrl: "http://127.0.0.1:8080/v1",
-    modelName: "qwen3:4b"
+    polishUrl: "http://127.0.0.1:8080/v1",
+    polishModel: "qwen3:4b"
   })
 })
