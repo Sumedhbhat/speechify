@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from "react"
+import { useEffect, useReducer, useState } from "react"
 import { connect } from "./bridge.ts"
 import { initial, next, type Status } from "./status.ts"
 
@@ -13,20 +13,34 @@ const headline: Record<Status["phase"], string> = {
 
 const percent = (progress = 0) => `${Math.floor(progress * 100)}%`
 
+const Download = ({ progress }: { readonly progress: number | undefined }) =>
+  progress === undefined
+    ? <progress aria-label="Download" />
+    : <progress aria-label="Download" max={1} value={progress}>{percent(progress)}</progress>
+
 export const App = () => {
   const [status, dispatch] = useReducer(next, initial)
+  const [connected, setConnected] = useState(false)
 
   useEffect(() => {
-    const unlisten = connect(dispatch)
-    return () => void unlisten.then((stop) => stop())
+    let active = true
+    const disconnect = connect({
+      onEvent: (event) => active && dispatch(event),
+      onFailure: (message) => active && dispatch({ kind: "Failed", data: message })
+    }).then((unlisten) => {
+      if (active) setConnected(true)
+      return unlisten
+    })
+    return () => {
+      active = false
+      void disconnect.then((unlisten) => unlisten())
+    }
   }, [])
 
   return (
-    <main className="app" data-phase={status.phase}>
+    <main className="app" data-phase={status.phase} data-connected={connected}>
       <h1 aria-live="polite">{headline[status.phase]}</h1>
-      {status.phase === "downloading" && (
-        <progress aria-label="Download" max={1} value={status.progress ?? 0}>{percent(status.progress)}</progress>
-      )}
+      {status.phase === "downloading" && <Download progress={status.progress} />}
       {status.live && (
         <p className="live" aria-label="Live text">
           {status.live.committed}

@@ -1,5 +1,5 @@
 use crate::window;
-use tauri::image::Image;
+use tauri::Wry;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Result};
@@ -15,8 +15,7 @@ pub fn install(app: &AppHandle) -> Result<()> {
             &MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?,
         ],
     )?;
-    TrayIconBuilder::new()
-        .icon_templated(Image::from_bytes(include_bytes!("../icons/tray-template.png"))?)
+    with_icon(app, TrayIconBuilder::new())?
         .tooltip("Speechify")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -26,4 +25,17 @@ pub fn install(app: &AppHandle) -> Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn with_icon(_: &AppHandle, builder: TrayIconBuilder<Wry>) -> Result<TrayIconBuilder<Wry>> {
+    Ok(builder.icon_templated(tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn with_icon(app: &AppHandle, builder: TrayIconBuilder<Wry>) -> Result<TrayIconBuilder<Wry>> {
+    Ok(match app.default_window_icon() {
+        Some(icon) => builder.icon(icon.clone()),
+        None => builder,
+    })
 }

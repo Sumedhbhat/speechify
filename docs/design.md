@@ -30,7 +30,7 @@ packages/ui ◀── tests/ui
 | `speechify` (`apps/speechify`) | The Tauri shell: the window, the tray, single-instance, and one thread that runs `core::start`. Its `Feedback` forwards every event to the window and remembers the latest status and dictation for a window that opens later. |
 | `ui` (`packages/ui`) | The window, in React. It replays what happened before it opened, then follows events. A reducer turns events into what to show. |
 | `e2e` (`tests/e2e`) | Implements `Platform` and `Feedback` with recorded clips: the "key" stays down until the clip has been played into the microphone, pastes are collected, and live updates are counted. |
-| `ui-e2e` (`tests/ui`) | Playwright against the window, with a small fake of Tauri's IPC that the test drives with events. |
+| `ui-e2e` (`tests/ui`) | Playwright against the window. Tauri's own `mockIPC` is bundled once and injected before the page loads; the test drives it with numbered events. |
 
 `core` uses no other project. `os` uses only `core`. Nothing uses the app.
 
@@ -38,10 +38,11 @@ packages/ui ◀── tests/ui
 
 - **Interfaces split by job.** `Platform` is what dictation drives (key, microphone, paste). `Feedback` is who listens. The window is the only listener today; the bar, history and timing will be more listeners rather than more methods on `Platform`.
 - **`core` owns its types.** `Transcript` and `Event` belong to `core`, and transcribe.cpp's own types stay inside `recognizer.rs`, so the rest of the program never depends on the speech library. Audio→audio stages will sit between the microphone and `Dictation::feed`, and text→text stages between `Dictation::finish` and the paste; each arrives with its first real use.
-- **Events are generated for TypeScript.** `Event` and `Transcript` derive serde and ts-rs. `moon run core:bindings` writes `packages/ui/src/bindings`, and CI fails if the committed files differ, so the window can't drift from `core`.
-- **The model is downloaded by `core`.** `ModelFile::ensure` streams the file, hashes it while writing, and only renames it into place once the hash matches, so a present file is a verified one. The app keeps models in its data directory; the tests keep them in `.build/models`. Both use the same code and the same `model.json`.
+- **Events are generated for TypeScript.** `Event` and `Transcript` in `core`, and the shell's `Numbered` and `Snapshot`, derive serde and ts-rs. `moon run speechify:bindings` writes `packages/ui/src/bindings`, and CI fails if the committed files differ or new ones appear, so the window can't drift from Rust. Typed commands (tauri-specta) can replace this once the window has more than one command.
+- **The model is downloaded by `core`.** `ModelFile::ensure` hashes the file it finds (about two seconds) and downloads again if the hash is wrong. A download hashes while it writes to a per-process temporary file, times out if the server stalls, and is renamed into place only once the hash matches. The app keeps models in its data directory; the tests keep them in `.build/models`. Both use the same code and the same `model.json`.
 - **Dictation runs on its own thread.** Tauri owns the main thread for the window and tray. `core::start` blocks on a plain thread and talks to the window only through `Feedback`, which emits Tauri events.
-- **The window is replaceable.** It can close and reopen at any time. The shell remembers the last status (downloading, loading, ready, or a failure while starting) and the last dictation, and the window asks for them before following live events. A failure after start is shown without stopping the app.
+- **The window is replaceable.** It can close and reopen at any time. The shell numbers every event and remembers the last status (downloading, loading, ready, or a failure while starting) and the last dictation, under one lock. A window that opens asks for that snapshot and its number, holds live events until it arrives, then applies only newer ones, so a live event is never lost or undone by the catch-up. A failure after start is shown without stopping the app.
+- **The window may only listen.** Its capability grants event listening and the app's own `replay` command, nothing else. Closing the main window hides it, and on macOS clicking the Dock icon shows it again.
 - **React and Vite, no framework on top.** The window is a reducer over events. Vite builds it into `packages/ui/dist`, which Tauri embeds. TypeScript is linted with oxlint and formatted with dprint.
 - **Errors are boxed and `Send + Sync`.** One error type is enough until a caller needs to react differently to different failures. Every failure (microphone, keys, clipboard, download) reaches `Feedback` as `Event::Failed`.
 - **Rust 2024 edition, with workspace lints.** Clippy's warnings are errors in CI, and the extra lints are set once in the root `Cargo.toml` so editors see the same rules.
@@ -56,7 +57,7 @@ packages/ui ◀── tests/ui
 ## Known gaps
 
 - Wayland: global keys and pasting into other apps don't work.
-- On macOS, keys and pasting run on the dictation thread rather than the main thread; this needs checking on a Mac.
+- On macOS, keys and pasting run on the dictation thread. Pasting presses the physical V key there, so it doesn't look up the keyboard layout, which macOS only allows on the main thread. This still needs checking on a Mac.
 - The microphone opens when the key goes down, so the first few milliseconds can be lost.
 - Only text is restored to the clipboard after pasting.
 - There are no installers or releases yet.

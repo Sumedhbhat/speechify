@@ -10,8 +10,8 @@ pub fn show(app: &AppHandle) {
     }
 }
 
-pub fn hide_instead_of_closing(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::CloseRequested { api, .. } = event {
+pub fn hide_main_instead_of_closing(window: &Window, event: &WindowEvent) {
+    if let (MAIN, WindowEvent::CloseRequested { api, .. }) = (window.label(), event) {
         api.prevent_close();
         let _ = window.hide();
     }

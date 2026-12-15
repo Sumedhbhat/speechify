@@ -7,6 +7,8 @@ use std::time::Duration;
 const PASTE_MODIFIER: Key = Key::Meta;
 #[cfg(not(target_os = "macos"))]
 const PASTE_MODIFIER: Key = Key::Control;
+#[cfg(target_os = "macos")]
+const MAC_V_KEY_CODE: u16 = 9;
 
 const SETTLE: Duration = Duration::from_millis(150);
 
@@ -34,11 +36,21 @@ impl Paster {
 
     fn press_paste(&mut self) -> Result<()> {
         self.keyboard.key(PASTE_MODIFIER, Direction::Press)?;
-        let clicked = self.keyboard.key(Key::Unicode('v'), Direction::Click);
+        let clicked = self.press_v();
         let released = self.keyboard.key(PASTE_MODIFIER, Direction::Release);
         clicked?;
         released?;
         Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn press_v(&mut self) -> enigo::InputResult<()> {
+        self.keyboard.raw(MAC_V_KEY_CODE, Direction::Click)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn press_v(&mut self) -> enigo::InputResult<()> {
+        self.keyboard.key(Key::Unicode('v'), Direction::Click)
     }
 
     fn restore(&mut self, pasted: &str, previous: Option<String>) {

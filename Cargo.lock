@@ -3271,11 +3271,13 @@ dependencies = [
 name = "speechify"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "speechify-core",
  "speechify-os",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+ "ts-rs",
 ]
 
 [[package]]

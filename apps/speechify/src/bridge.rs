@@ -1,50 +1,78 @@
+use serde::Serialize;
 use speechify_core::{Event, Feedback};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Emitter, Manager, State};
+use ts_rs::TS;
 
 pub const EVENT: &str = "speechify://event";
 
+#[derive(Clone, Serialize, TS)]
+#[ts(export)]
+pub struct Numbered {
+    #[ts(type = "number")]
+    pub seq: u64,
+    pub event: Event,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct Snapshot {
+    #[ts(type = "number")]
+    pub seq: u64,
+    pub events: Vec<Event>,
+}
+
 #[derive(Default)]
 pub struct Bridge {
-    remembered: Mutex<Remembered>,
+    state: Mutex<Remembered>,
 }
 
 #[derive(Default)]
 struct Remembered {
+    seq: u64,
     status: Option<Event>,
     finished: Option<Event>,
 }
 
-impl Bridge {
-    fn remember(&self, event: &Event) {
-        let mut remembered = self
-            .remembered
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let started = matches!(remembered.status, Some(Event::Ready));
+impl Remembered {
+    fn remember(&mut self, event: &Event) {
+        let started = matches!(self.status, Some(Event::Ready));
         match event {
             Event::Heard(_) | Event::Cancelled => {}
             Event::Failed(_) if started => {}
-            Event::Finished(_) => remembered.finished = Some(event.clone()),
-            _ => remembered.status = Some(event.clone()),
+            Event::Finished(_) => self.finished = Some(event.clone()),
+            _ => self.status = Some(event.clone()),
         }
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        let events = self.finished.iter().chain(&self.status).cloned().collect();
+        Snapshot { seq: self.seq, events }
+    }
+}
+
+impl Bridge {
+    fn lock(&self) -> MutexGuard<'_, Remembered> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 #[tauri::command]
-pub fn replay(bridge: State<'_, Bridge>) -> Vec<Event> {
-    let remembered = bridge
-        .remembered
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    remembered.finished.iter().chain(&remembered.status).cloned().collect()
+#[expect(clippy::needless_pass_by_value, reason = "Tauri passes managed state by value")]
+pub fn replay(bridge: State<'_, Bridge>) -> Snapshot {
+    bridge.lock().snapshot()
 }
 
 pub struct WindowFeedback(pub AppHandle);
 
 impl Feedback for WindowFeedback {
     fn report(&mut self, event: Event) {
-        self.0.state::<Bridge>().remember(&event);
-        let _ = self.0.emit(EVENT, &event);
+        let bridge = self.0.state::<Bridge>();
+        let mut state = bridge.lock();
+        state.seq += 1;
+        state.remember(&event);
+        if let Err(error) = self.0.emit(EVENT, Numbered { seq: state.seq, event }) {
+            eprintln!("speechify: the window missed an event: {error}");
+        }
     }
 }
