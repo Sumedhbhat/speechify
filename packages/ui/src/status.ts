@@ -18,8 +18,13 @@ const settledPhases: ReadonlyArray<Phase> = ["ready", "listening"]
 export const next = (status: Status, event: Event): Status => {
   const { live: _live, error: _error, ...rest } = status
   switch (event.kind) {
-    case "Downloading":
-      return { ...rest, phase: "downloading", progress: event.data.total ? event.data.received / event.data.total : 0 }
+    case "Downloading": {
+      const { progress: _progress, ...withoutProgress } = rest
+      const { received, total } = event.data
+      return total > 0
+        ? { ...withoutProgress, phase: "downloading", progress: received / total }
+        : { ...withoutProgress, phase: "downloading" }
+    }
     case "Loading":
       return { ...rest, phase: "loading" }
     case "Ready":

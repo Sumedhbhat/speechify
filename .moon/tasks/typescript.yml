@@ -1,19 +1,26 @@
 inheritedBy:
   toolchains: ["typescript"]
 
+fileGroups:
+  typescript:
+    - "**/*.{ts,tsx}"
+    - "tsconfig.json"
+    - "package.json"
+    - "/package-lock.json"
+
 tasks:
   lint:
     command: "oxlint ."
     inputs:
-      - "src/**/*"
+      - "group://typescript"
       - "/.oxlintrc.json"
   format:
     command: "dprint check"
     inputs:
-      - "**/*.{ts,tsx,json,css,md}"
+      - "**/*.{ts,tsx,json,css}"
       - "/dprint.json"
   typecheck:
     command: "tsc --noEmit -p ."
     inputs:
-      - "**/*.{ts,tsx}"
-      - "tsconfig.json"
+      - "group://typescript"
+      - "/packages/ui/src/bindings/**/*"

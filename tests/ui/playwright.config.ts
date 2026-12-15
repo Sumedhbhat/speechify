@@ -4,6 +4,7 @@ const url = "http://127.0.0.1:5173"
 
 export default defineConfig({
   testDir: "specs",
+  globalSetup: "./fake/build.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? "github" : "list",

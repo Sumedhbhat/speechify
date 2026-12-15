@@ -19,6 +19,7 @@
   },
   "include": [
     "specs",
+    "fake",
     "playwright.config.ts"
   ]
 }

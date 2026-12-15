@@ -22,3 +22,13 @@ tasks:
   lint:
     deps:
       - "ui:build"
+  bindings:
+    command: "cargo test --locked -p speechify-core -p speechify export_bindings"
+    deps:
+      - "ui:build"
+    inputs:
+      - "src/**/*"
+      - "/crates/core/src/**/*"
+      - "group://rust"
+    outputs:
+      - "/packages/ui/src/bindings"

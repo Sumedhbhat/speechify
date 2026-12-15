@@ -1,11 +1,2 @@
 language: rust
 layer: library
-
-tasks:
-  bindings:
-    command: "cargo test --locked -p speechify-core export_bindings"
-    inputs:
-      - "src/**/*"
-      - "group://rust"
-    outputs:
-      - "/packages/ui/src/bindings"
