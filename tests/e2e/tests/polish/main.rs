@@ -162,6 +162,13 @@ fn a_slow_or_missing_model_falls_back_and_says_where_it_looked() {
     );
     let remote = polished("http://192.0.2.1:11434", "send it to Priya");
     assert!(remote.problems[0].contains("https"), "{:?}", remote.problems);
+    let secret = polished("https://user:CANARY@localhost/v1", "send it to Priya");
+    assert!(
+        secret.problems[0].contains("user name or password"),
+        "{:?}",
+        secret.problems
+    );
+    assert!(!secret.problems[0].contains("CANARY"), "{:?}", secret.problems);
 }
 
 #[test]
