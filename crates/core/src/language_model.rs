@@ -1,20 +1,22 @@
 use crate::Result;
 use crate::text::Rewriter;
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashSet;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 const SHOWN_ERROR_CHARS: usize = 200;
 const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
 
-static WARMING: AtomicBool = AtomicBool::new(false);
+static WARMING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 #[derive(Clone)]
 pub struct Chat {
     url: String,
     model: String,
     agent: ureq::Agent,
+    timeout: Duration,
 }
 
 impl Chat {
@@ -33,6 +35,7 @@ impl Chat {
             url: url.trim().trim_end_matches('/').to_string(),
             model: model.trim().to_string(),
             agent,
+            timeout,
         }
     }
 
@@ -41,13 +44,17 @@ impl Chat {
     }
 
     pub fn warm_up(&self) {
-        if self.speaks_openai() || WARMING.swap(true, Ordering::AcqRel) {
+        let server = format!("{} {}", self.url, self.model);
+        let starting = |warming: &mut Option<HashSet<String>>| warming.get_or_insert_default().insert(server.clone());
+        if self.speaks_openai() || !starting(&mut WARMING.lock().unwrap_or_else(PoisonError::into_inner)) {
             return;
         }
         let chat = self.clone();
         std::thread::spawn(move || {
             let _ = chat.post("/api/generate", &json!({"model": chat.model}));
-            WARMING.store(false, Ordering::Release);
+            if let Some(warming) = WARMING.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+                warming.remove(&server);
+            }
         });
     }
 
@@ -74,7 +81,14 @@ impl Chat {
 
     fn post(&self, path: &str, body: &Value) -> Result<Value> {
         self.check_destination()?;
-        let unreachable = |error: ureq::Error| format!("couldn't reach the language model at {}: {error}", self.url);
+        let unreachable = |error: ureq::Error| match error {
+            ureq::Error::Timeout(_) => format!(
+                "the language model at {} took longer than {} seconds",
+                self.url,
+                self.timeout.as_secs_f32()
+            ),
+            other => format!("couldn't reach the language model at {}: {other}", self.url),
+        };
         let mut response = self
             .agent
             .post(&format!("{}{path}", self.url))

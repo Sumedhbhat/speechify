@@ -28,29 +28,26 @@ impl Polish {
     }
 
     fn restore_spellings(&self, said: &str, answer: &str) -> String {
-        let kept: Vec<&String> = self
-            .spellings
-            .iter()
-            .filter(|spelling| {
-                !spelling.contains(' ')
-                    && said
-                        .split_whitespace()
-                        .any(|word| Token::split(word).core == spelling.as_str())
-            })
-            .collect();
-        answer
-            .split_inclusive(char::is_whitespace)
-            .map(|piece| {
-                let word = Token::split(piece.trim_end());
-                match kept
-                    .iter()
-                    .find(|spelling| spelling.to_lowercase() == word.core.to_lowercase())
-                {
-                    Some(spelling) => piece.replacen(word.core, spelling, 1),
-                    None => piece.to_string(),
-                }
-            })
-            .collect()
+        let mut text = answer.to_string();
+        for spelling in self.spellings.iter().filter(|spelling| !spelling.contains(' ')) {
+            let core = Token::split(spelling).core.to_lowercase();
+            let spoken = cores_matching(said, &core);
+            if spoken.is_empty() || cores_matching(&text, &core).len() != spoken.len() {
+                continue;
+            }
+            let mut spoken = spoken.into_iter();
+            text = text
+                .split_inclusive(char::is_whitespace)
+                .map(|piece| {
+                    let word = Token::split(piece.trim_end());
+                    match (word.core.to_lowercase() == core).then(|| spoken.next()).flatten() {
+                        Some(original) => piece.replacen(word.core, &original, 1),
+                        None => piece.to_string(),
+                    }
+                })
+                .collect();
+        }
+        text
     }
 }
 
@@ -63,9 +60,16 @@ impl TextStage for Polish {
             .rewriter
             .rewrite(&self.system, &format!("<transcript>\n{text}\n</transcript>"))?;
         let vetted = vetting::vet(text, &answer, &self.spellings)
-            .map_err(|reason| format!("the language model's answer {reason}, so the cleaned text was pasted"))?;
+            .map_err(|reason| format!("the language model's answer {reason}"))?;
         Ok(self.restore_spellings(text, &vetted))
     }
+}
+
+fn cores_matching(text: &str, core: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|word| Token::split(word).core.to_string())
+        .filter(|each| !each.is_empty() && each.to_lowercase() == core)
+        .collect()
 }
 
 fn system_prompt(spellings: &[String]) -> String {
