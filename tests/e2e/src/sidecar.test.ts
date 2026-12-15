@@ -23,6 +23,12 @@ const readAllLines = async (sidecar: ChildProcessWithoutNullStreams, onMessage: 
   for await (const line of createInterface({ input: sidecar.stdout })) onMessage(decodeLine(line))
 }
 
+const exited = (sidecar: ChildProcessWithoutNullStreams) =>
+  new Promise<void>((resolve) => {
+    if (sidecar.exitCode !== null || sidecar.signalCode !== null) return resolve()
+    sidecar.once("exit", () => resolve())
+  })
+
 const withinDeadline = <A>(work: Promise<A>, sidecar: ChildProcessWithoutNullStreams) => {
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<never>((_, reject) => {
@@ -41,13 +47,11 @@ test("the sidecar speaks only protocol on stdout and exits when the window goes 
   const messages: Array<Message> = []
   try {
     sidecar.stdin.write(`${JSON.stringify({ _tag: "Replay", id: "test" })}\n`)
-    await withinDeadline(
-      readAllLines(sidecar, (message) => {
-        messages.push(message)
-        if (message._tag === "Snapshot") sidecar.stdin.end()
-      }),
-      sidecar
-    )
+    const reading = readAllLines(sidecar, (message) => {
+      messages.push(message)
+      if (message._tag === "Snapshot") sidecar.stdin.end()
+    })
+    await withinDeadline(Promise.all([reading, exited(sidecar)]), sidecar)
   } finally {
     sidecar.stdin.end()
     if (sidecar.exitCode === null && sidecar.signalCode === null) sidecar.kill("SIGKILL")
