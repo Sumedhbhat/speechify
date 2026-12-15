@@ -15,12 +15,7 @@ export const Settings = Schema.Struct({
 });
 export type Settings = typeof Settings.Type;
 
-export const defaultSettings: Settings = {
-  cleanup: true,
-  bar: true,
-  key: "RightShift",
-  handsFree: false,
-};
+export const defaultSettings: Settings = Schema.decodeSync(Settings)({});
 
 export const historyShown = 200;
 

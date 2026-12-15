@@ -6,6 +6,7 @@ import type { Key } from "./library.ts";
 export interface KeyEvent {
   readonly key: Key;
   readonly phase: "down" | "up";
+  readonly at: number;
 }
 
 export interface Recording {
