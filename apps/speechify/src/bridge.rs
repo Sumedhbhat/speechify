@@ -33,25 +33,37 @@ struct Remembered {
     status: Option<Event>,
     live: Option<Event>,
     finished: Option<Event>,
+    failure: Option<Event>,
 }
 
 impl Remembered {
     fn remember(&mut self, event: &Event) {
         let started = matches!(self.status, Some(Event::Ready));
         match event {
-            Event::Heard(_) => self.live = Some(event.clone()),
-            Event::Cancelled => self.live = None,
-            Event::Failed(_) if started => self.live = None,
+            Event::Heard(_) => {
+                self.end_dictation();
+                self.live = Some(event.clone());
+            }
+            Event::Cancelled => self.end_dictation(),
+            Event::Failed(_) if started => {
+                self.end_dictation();
+                self.failure = Some(event.clone());
+            }
             Event::Finished(_) => {
-                self.live = None;
+                self.end_dictation();
                 self.finished = Some(event.clone());
             }
             _ => self.status = Some(event.clone()),
         }
     }
 
+    fn end_dictation(&mut self) {
+        self.live = None;
+        self.failure = None;
+    }
+
     fn snapshot(&self) -> Snapshot {
-        let events = [&self.finished, &self.status, &self.live]
+        let events = [&self.finished, &self.status, &self.live, &self.failure]
             .into_iter()
             .flatten()
             .cloned()
