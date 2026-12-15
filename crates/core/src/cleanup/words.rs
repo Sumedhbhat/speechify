@@ -1,4 +1,6 @@
 const WEAK_ENDINGS: [char; 3] = [',', ';', ':'];
+const OPENING_QUOTES: [&str; 8] = ["", "\"", "'", "“", "‘", "(", "[", "«"];
+const ATTACHING: [char; 6] = [',', '.', '?', '!', ';', ':'];
 
 pub struct Word<'a> {
     pub leading: &'a str,
@@ -23,6 +25,14 @@ impl Word<'_> {
         !self.core.is_empty() && self.core.chars().all(|c| c.is_alphabetic() || c == '\'' || c == '’')
     }
 
+    pub fn opens_with_quote_or_nothing(&self) -> bool {
+        OPENING_QUOTES.contains(&self.leading)
+    }
+
+    pub fn ends_with_punctuation_only(&self) -> bool {
+        self.trailing.chars().all(|c| ATTACHING.contains(&c))
+    }
+
     pub fn ends_weakly(&self) -> bool {
         self.trailing.chars().all(|c| WEAK_ENDINGS.contains(&c))
     }
@@ -33,8 +43,21 @@ pub fn ends_sentence(punctuation: &str) -> bool {
 }
 
 pub fn map_lines(text: &str, line: impl Fn(&[&str]) -> Vec<String>) -> String {
-    text.lines()
-        .map(|each| line(&each.split_whitespace().collect::<Vec<_>>()).join(" "))
+    text.replace("\r\n", "\n")
+        .split(['\n', '\r', '\u{2028}', '\u{2029}'])
+        .map(|each| line(&tokens_of(each).iter().map(String::as_str).collect::<Vec<_>>()).join(" "))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn tokens_of(line: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    for token in line.split_whitespace() {
+        let standalone = token.chars().all(|c| ATTACHING.contains(&c));
+        match tokens.last_mut() {
+            Some(previous) if standalone => previous.push_str(token),
+            _ => tokens.push(token.to_string()),
+        }
+    }
+    tokens
 }

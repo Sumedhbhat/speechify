@@ -29,7 +29,10 @@ fn tidy_line(tokens: &[&str]) -> Vec<String> {
 
 fn capitalise_if_plain(token: &str) -> String {
     let word = Word::split(token);
-    let plain = word.leading.is_empty() && word.is_plain_word() && word.core.chars().all(|c| !c.is_uppercase());
+    let plain = word.leading.is_empty()
+        && word.is_plain_word()
+        && word.ends_with_punctuation_only()
+        && word.core.chars().all(|c| !c.is_uppercase());
     if !plain {
         return token.to_string();
     }
