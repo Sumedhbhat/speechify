@@ -26,6 +26,7 @@ fn main() {
         .on_window_event(window::hide_main_instead_of_closing)
         .setup(|app| {
             tray::install(app.handle())?;
+            bar::prepare(app.handle());
             dictation::spawn(app.handle().clone());
             Ok(())
         })
