@@ -62,33 +62,43 @@ fn a_short_tap_pastes_nothing() {
     assert!(replay.pasted.is_empty());
 }
 
-#[test]
-fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
+fn double_tap(gap_millis: u64, between: Step) -> Vec<Step> {
+    let step = |held, millis| Step::For { held, millis };
+    vec![
+        step(false, 30),
+        step(true, 60),
+        step(false, gap_millis),
+        step(true, 60),
+        between,
+        step(true, 60),
+        step(false, 100),
+    ]
+}
+
+fn hands_free_run(settings: Settings, steps: Vec<Step>) -> (Replay, Events, Clip) {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hands-free");
     let _ = std::fs::remove_dir_all(&dir);
     let library = Library::open(&dir).unwrap();
-    library
-        .set_settings(Settings {
-            key: Key::RightAlt,
-            hands_free: true,
-            ..Settings::default()
-        })
-        .unwrap();
-    let clip = &Clip::all()[0];
-    let tap = |held| Step::For { held, polls: 2 };
-    let steps = [
-        Step::For { held: false, polls: 1 },
-        tap(true),
-        tap(false),
-        tap(true),
-        Step::WhileSpeaking { held: false },
-        tap(true),
-        tap(false),
-    ];
+    library.set_settings(settings).unwrap();
+    let clip = Clip::all().remove(0);
     let mut replay = Replay::new(Key::RightAlt, clip.samples(), steps);
     let mut events = Events::default();
     run(&mut recognizer, &library, &mut replay, &mut events);
+    (replay, events, clip)
+}
+
+fn hands_free(on: bool) -> Settings {
+    Settings {
+        key: Key::RightAlt,
+        hands_free: on,
+        ..Settings::default()
+    }
+}
+
+#[test]
+fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
+    let (replay, events, clip) = hands_free_run(hands_free(true), double_tap(60, Step::WhileSpeaking { held: false }));
     assert_eq!(events.cancelled, 1, "the first tap is a short press");
     assert_eq!(
         replay.pasted.len(),
@@ -96,5 +106,21 @@ fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
         "one paste after the closing tap: {:?}",
         replay.pasted
     );
+    assert!(
+        !replay.pasted_with_key_down,
+        "the paste waits until the closing tap is released"
+    );
     assert!(words::error_rate(&clip.transcript, &replay.pasted[0]) <= MOST_WORDS_WRONG);
+}
+
+#[test]
+fn a_double_tap_does_nothing_when_hands_free_is_off_or_the_taps_are_too_far_apart() {
+    for (settings, gap) in [(hands_free(false), 60), (hands_free(true), 600)] {
+        let pause = Step::For {
+            held: false,
+            millis: 500,
+        };
+        let (replay, _, _) = hands_free_run(settings, double_tap(gap, pause));
+        assert!(replay.pasted.is_empty(), "nothing is pasted: {:?}", replay.pasted);
+    }
 }

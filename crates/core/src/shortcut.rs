@@ -1,9 +1,9 @@
 use crate::Platform;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::time::{Duration, Instant};
 use ts_rs::TS;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub enum Key {
     #[default]
@@ -12,23 +12,48 @@ pub enum Key {
     RightControl,
 }
 
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Key, D::Error> {
+        Ok(match String::deserialize(deserializer)?.as_str() {
+            "RightAlt" => Key::RightAlt,
+            "RightControl" => Key::RightControl,
+            _ => Key::RightShift,
+        })
+    }
+}
+
 pub enum Trigger {
     Hold(Key),
-    UntilNextTap { key: Key, released: bool },
+    UntilNextTap { key: Key, stage: TapStage },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TapStage {
+    StillHeld,
+    Listening,
+    Closing,
 }
 
 impl Trigger {
     pub fn until_next_tap(key: Key) -> Trigger {
-        Trigger::UntilNextTap { key, released: false }
+        Trigger::UntilNextTap {
+            key,
+            stage: TapStage::StillHeld,
+        }
     }
 
     pub fn still_on(&mut self, platform: &impl Platform) -> bool {
         match self {
             Trigger::Hold(key) => platform.key_held(*key),
-            Trigger::UntilNextTap { key, released } => {
+            Trigger::UntilNextTap { key, stage } => {
                 let held = platform.key_held(*key);
-                *released |= !held;
-                !(*released && held)
+                *stage = match (*stage, held) {
+                    (TapStage::StillHeld | TapStage::Listening, false) => TapStage::Listening,
+                    (TapStage::Listening | TapStage::Closing, true) => TapStage::Closing,
+                    (TapStage::Closing, false) => return false,
+                    (TapStage::StillHeld, true) => TapStage::StillHeld,
+                };
+                true
             }
         }
     }

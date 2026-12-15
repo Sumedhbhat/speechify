@@ -39,5 +39,5 @@ test("the chosen key is saved and named on the status page", async ({ page }) =>
     handsFree: true
   })
   await page.getByRole("button", { name: "Status" }).click()
-  await expect(page.getByRole("heading")).toHaveText("Hold Right Alt and speak")
+  await expect(page.getByRole("heading")).toHaveText("Hold Right Alt and speak, or tap it twice")
 })
