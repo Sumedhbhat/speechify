@@ -7,10 +7,20 @@
     "lint": "cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings"
   },
   "nx": {
+    "implicitDependencies": [
+      "@speechify/ui",
+      "@speechify/sidecar"
+    ],
     "targets": {
-      "lint": { "cache": false, "dependsOn": [{ "projects": ["@speechify/ui"], "target": "build" }] },
-      "dev": { "cache": false },
-      "build": { "cache": false }
+      "lint": {
+        "cache": false
+      },
+      "dev": {
+        "cache": false
+      },
+      "build": {
+        "cache": false
+      }
     }
   }
 }

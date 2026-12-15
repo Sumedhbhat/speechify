@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test"
-import type { Event } from "@speechify/core"
+import type { Event, Message } from "@speechify/core"
 import { fakeTauriScript } from "../fake/build.ts"
 
 interface Options {
@@ -11,7 +11,7 @@ interface Options {
 export const openApp = async (page: Page, { replayed = [], replayedUpTo, holdReplay = false }: Options = {}) => {
   let seq = replayedUpTo ?? replayed.length
   await page.addInitScript((fake) => Object.assign(window, fake), {
-    speechifySnapshot: { _tag: "Snapshot", seq, events: replayed },
+    speechifySnapshot: { _tag: "Snapshot", id: "", seq, events: replayed },
     speechifyHoldReplay: holdReplay
   })
   await page.addInitScript({ path: fakeTauriScript })
@@ -22,6 +22,7 @@ export const openApp = async (page: Page, { replayed = [], replayedUpTo, holdRep
   return {
     say: (event: Event) => sayAt(event, ++seq),
     sayLate: sayAt,
+    sayRaw: (message: Message) => page.evaluate((raw) => window.speechifySay(raw), message),
     releaseReplay: () => page.evaluate(() => window.speechifyReleaseReplay()),
     exit: () => page.evaluate(() => window.speechifyExit())
   }

@@ -29,9 +29,8 @@ pub fn install(app: &AppHandle) -> Result<()> {
 
 #[cfg(target_os = "macos")]
 fn with_icon(_: &AppHandle, builder: TrayIconBuilder<Wry>) -> Result<TrayIconBuilder<Wry>> {
-    Ok(builder.icon_templated(tauri::image::Image::from_bytes(include_bytes!(
-        "../icons/tray-template.png"
-    ))?))
+    const TEMPLATE: &[u8] = include_bytes!("../icons/tray-template.png");
+    Ok(builder.icon_templated(tauri::image::Image::from_bytes(TEMPLATE)?))
 }
 
 #[cfg(not(target_os = "macos"))]

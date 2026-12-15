@@ -16,7 +16,8 @@
       "error",
       {
         "allow": [
-          "error"
+          "error",
+          "warn"
         ]
       }
     ],
@@ -51,6 +52,7 @@
     "target",
     "apps/desktop/gen",
     "**/test-results",
-    "**/playwright-report"
+    "**/playwright-report",
+    "**/.fake"
   ]
 }

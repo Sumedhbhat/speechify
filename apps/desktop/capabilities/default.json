@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The main window may send lines to the sidecar and listen to its events, and nothing else.",
   "windows": ["main"],
-  "permissions": ["core:event:default"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

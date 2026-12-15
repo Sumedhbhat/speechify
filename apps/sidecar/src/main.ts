@@ -1,8 +1,9 @@
+import { NodeStdio } from "@effect/platform-node-shared"
 import { runMain } from "@effect/platform-node-shared/NodeRuntime"
 import { describe, Feedback, start } from "@speechify/core"
 import { Desktop, ModelsIn } from "@speechify/os"
 import * as TranscribeCpp from "@speechify/transcribe-cpp"
-import { Config, Effect, Layer, Stream } from "effect"
+import { Config, Effect, Layer, References, Runtime, Stream } from "effect"
 import { makeBridge } from "./bridge.ts"
 import { commands } from "./commands.ts"
 
@@ -17,6 +18,19 @@ const program = Effect.gen(function*() {
   )
   const serveCommands = Stream.runForEach(commands, bridge.handle)
   yield* Effect.raceFirst(serveCommands, dictation)
-})
+}).pipe(Effect.scoped)
 
-runMain(program)
+const exitEvenWithNativeHandlesOpen: Runtime.Teardown = (exit, onExit) =>
+  Runtime.defaultTeardown(exit, (code) => {
+    onExit(code)
+    process.exit(code)
+  })
+
+runMain(
+  program.pipe(
+    Effect.tapCause(Effect.logError),
+    Effect.provide(NodeStdio.layer),
+    Effect.provideService(References.LogToStderr, true)
+  ),
+  { disableErrorReporting: true, teardown: exitEvenWithNativeHandlesOpen }
+)

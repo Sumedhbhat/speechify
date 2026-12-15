@@ -1,25 +1,19 @@
-import { CommandLine, describe } from "@speechify/core"
-import { Effect, Schema, Stream } from "effect"
-import { createInterface } from "node:readline"
+import { CommandLine } from "@speechify/core"
+import { Effect, Schema, Stdio, Stream } from "effect"
 
 const decodeLine = Schema.decodeUnknownEffect(CommandLine)
 
-const lines = Stream.fromAsyncIterable(
-  createInterface({ input: process.stdin, crlfDelay: Infinity }),
-  (cause) => new Error(`reading commands: ${describe(cause)}`)
-)
+const ignoreBadLine = (error: Schema.SchemaError) =>
+  Effect.logWarning("ignoring a command that does not decode", error.message).pipe(Effect.as([]))
 
-export const commands = lines.pipe(
-  Stream.mapEffect((line) =>
-    decodeLine(line).pipe(
-      Effect.map((command) => [command]),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          console.error(`speechify: ignoring a command that does not decode: ${error.message}`)
-          return []
-        })
-      )
-    )
-  ),
+const stdin = Stream.unwrap(Effect.gen(function*() {
+  const stdio = yield* Stdio.Stdio
+  return stdio.stdin
+}))
+
+export const commands = stdin.pipe(
+  Stream.decodeText(),
+  Stream.splitLines,
+  Stream.mapEffect((line) => decodeLine(line).pipe(Effect.map((command) => [command]), Effect.catch(ignoreBadLine))),
   Stream.flattenIterable
 )

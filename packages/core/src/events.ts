@@ -13,13 +13,13 @@ export const Event = Schema.TaggedUnion({
 export type Event = typeof Event.Type
 
 export const Command = Schema.TaggedUnion({
-  Replay: {}
+  Replay: { id: Schema.String }
 })
 export type Command = typeof Command.Type
 
 export const Message = Schema.TaggedUnion({
-  Numbered: { seq: Schema.Number, event: Event },
-  Snapshot: { seq: Schema.Number, events: Schema.Array(Event) }
+  Numbered: { seq: Schema.Int, event: Event },
+  Snapshot: { id: Schema.String, seq: Schema.Int, events: Schema.Array(Event) }
 })
 export type Message = typeof Message.Type
 
