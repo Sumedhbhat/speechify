@@ -1,6 +1,6 @@
 import type { Settings as Choices } from "@speechify/core"
 import { useState } from "react"
-import { saveSettings } from "../library.ts"
+import { changeSettings } from "../library.ts"
 
 const switches: ReadonlyArray<{ readonly key: keyof Choices; readonly label: string; readonly hint: string }> = [
   { key: "cleanup", label: "Clean up text", hint: "Remove fillers like “um” and repeated words before pasting." },
@@ -10,10 +10,11 @@ const switches: ReadonlyArray<{ readonly key: keyof Choices; readonly label: str
 export const Settings = ({ choices }: { readonly choices: Choices | undefined }) => {
   const [error, setError] = useState<string>()
 
-  const change = (key: keyof Choices, value: boolean) => {
-    if (!choices) return
-    saveSettings({ ...choices, [key]: value }).catch((cause: unknown) => setError(String(cause)))
-  }
+  const change = (key: keyof Choices, value: boolean) =>
+    changeSettings({ [key]: value }).then(
+      () => setError(undefined),
+      (cause: unknown) => setError(`Could not save: ${cause instanceof Error ? cause.message : String(cause)}`)
+    )
 
   return (
     <section className="page">

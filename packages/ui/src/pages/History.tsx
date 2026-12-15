@@ -1,10 +1,8 @@
-import type { Entry } from "@speechify/core"
+import { type Entry, historyShown } from "@speechify/core"
 import { useEffect, useState } from "react"
 import { EvenGrid } from "../EvenGrid.tsx"
 import { loadHistory } from "../library.ts"
 import { tilesFor } from "../tiles.ts"
-
-const historyShown = 200
 
 const timeOf = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 
