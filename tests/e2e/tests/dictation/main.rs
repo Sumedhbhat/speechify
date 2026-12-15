@@ -75,7 +75,7 @@ fn double_tap(gap_millis: u64, between: Step) -> Vec<Step> {
     ]
 }
 
-fn hands_free_run(settings: Settings, terms: Vec<Term>, steps: Vec<Step>) -> (Replay, Events, Clip) {
+fn hands_free_run(settings: Settings, terms: &[Term], steps: Vec<Step>) -> (Replay, Events, Clip) {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hands-free");
     let _ = std::fs::remove_dir_all(&dir);
@@ -101,7 +101,7 @@ fn hands_free(on: bool) -> Settings {
 fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
     let (replay, events, clip) = hands_free_run(
         hands_free(true),
-        Vec::new(),
+        &[],
         double_tap(60, Step::WhileSpeaking { held: false }),
     );
     assert_eq!(events.cancelled, 1, "the first tap is a short press");
@@ -132,7 +132,7 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words() {
         written: "BRAND".into(),
         heard: vec!["brand".into()],
     };
-    let (replay, _, clip) = hands_free_run(hands_free(true), vec![brand], steps);
+    let (replay, _, clip) = hands_free_run(hands_free(true), &[brand], steps);
     assert_eq!(
         replay.pasted.len(),
         1,
@@ -154,7 +154,7 @@ fn a_double_tap_does_nothing_when_hands_free_is_off_or_the_taps_are_too_far_apar
             held: false,
             millis: 500,
         };
-        let (replay, _, _) = hands_free_run(settings, Vec::new(), double_tap(gap, pause));
+        let (replay, _, _) = hands_free_run(settings, &[], double_tap(gap, pause));
         assert!(replay.pasted.is_empty(), "nothing is pasted: {:?}", replay.pasted);
     }
 }

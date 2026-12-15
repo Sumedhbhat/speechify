@@ -79,7 +79,7 @@ fn term(written: &str, heard: &[&str]) -> Term {
 fn your_words_are_saved_with_the_latest_entry_winning() {
     let (dir, library) = fresh_library("vocabulary");
     let saved = library
-        .set_vocabulary(vec![
+        .set_vocabulary(&[
             term("Priya", &["pria", "pre ya"]),
             term("iOS", &[]),
             term(" ", &["nothing"]),
@@ -108,7 +108,7 @@ fn your_words_are_saved_with_the_latest_entry_winning() {
 #[test]
 fn a_damaged_word_list_is_kept_aside() {
     let (dir, library) = fresh_library("damaged-vocabulary");
-    library.set_vocabulary(vec![term("Priya", &[])]).unwrap();
+    library.set_vocabulary(&[term("Priya", &[])]).unwrap();
     std::fs::write(dir.join("vocabulary.json"), "[{\"written\": ").unwrap();
     let reopened = Library::open(&dir).unwrap();
     assert!(reopened.vocabulary().is_empty());

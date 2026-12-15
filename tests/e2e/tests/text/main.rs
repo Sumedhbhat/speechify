@@ -167,3 +167,31 @@ fn cleanup_cannot_break_your_words() {
     );
     assert_eq!(words("the pria pria said"), "The Priya said");
 }
+
+#[test]
+fn a_looser_alias_never_eats_a_terms_symbols() {
+    let terms: &[(&str, &[&str])] = &[
+        ("C++", &[]),
+        ("See", &["c"]),
+        (".NET", &[]),
+        ("Network", &["net"]),
+        ("Dr.", &["doctor"]),
+        ("iPhone", &["eye phone"]),
+        ("Hello", &["pre ya"]),
+        ("\u{85}", &["hi"]),
+    ];
+    let words = |text| with_words(text, terms, false);
+    assert_eq!(words("c++ and C# and c."), "C++ and C# and See.");
+    assert_eq!(words("use .net on the net"), "use .NET on the Network");
+    assert_eq!(words("Ask the doctor."), "Ask the Dr.");
+    assert_eq!(words("EYE PHONE\u{2019}S screen"), "iPhone\u{2019}S screen");
+    assert_eq!(words("pre\u{85}ya hi"), "pre\u{85}ya hi");
+}
+
+#[test]
+fn cleanup_keeps_names_you_saved_even_when_they_look_like_fillers_or_stutters() {
+    let terms: &[(&str, &[&str])] = &[("Um", &["eom"]), ("foo foo", &["fufu"])];
+    let words = |text| with_words(text, terms, true);
+    assert_eq!(words("call eom tomorrow"), "Call Um tomorrow");
+    assert_eq!(words("fufu"), "foo foo");
+}

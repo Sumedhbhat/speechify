@@ -1,13 +1,23 @@
 use super::TextStage;
 use super::terms::Term;
 use super::tokens::{LINE_BREAKS, Token};
-use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 
 const POSSESSIVES: [&str; 2] = ["'s", "’s"];
 
-#[derive(PartialEq, Eq)]
+fn opens_sentence(c: char) -> bool {
+    matches!(c, '"' | '\'' | '(' | '[' | '{' | '«' | '‹' | '“' | '‘' | '¿' | '¡')
+}
+
+fn closes_sentence(c: char) -> bool {
+    matches!(
+        c,
+        '"' | '\'' | ')' | ']' | '}' | '»' | '›' | '”' | '’' | '.' | ',' | ';' | ':' | '!' | '?' | '…'
+    )
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct Part {
     lead: String,
     core: String,
@@ -35,19 +45,23 @@ pub struct Vocabulary {
 impl Vocabulary {
     pub fn new(terms: &[Term]) -> Vocabulary {
         let mut phrases: Vec<Phrase> = Vec::new();
-        for term in terms.iter().rev().filter(|term| !term.written.trim().is_empty()) {
+        let mut known: HashSet<Vec<Part>> = HashSet::new();
+        for term in terms.iter().rev() {
+            let written = term.written.split_whitespace().collect::<Vec<_>>().join(" ");
+            if written.is_empty() {
+                continue;
+            }
             for (form, heard) in forms_of(term) {
                 let parts: Vec<Part> = form.split_whitespace().map(Part::of).collect();
-                if !parts.is_empty() && !phrases.iter().any(|known| known.parts == parts) {
+                if !parts.is_empty() && known.insert(parts.clone()) {
                     phrases.push(Phrase {
                         parts,
-                        written: term.written.trim().to_string(),
+                        written: written.clone(),
                         heard,
                     });
                 }
             }
         }
-        phrases.sort_by_key(|phrase| Reverse(phrase.parts.len()));
         let mut by_first_word: HashMap<String, Vec<Phrase>> = HashMap::new();
         for phrase in phrases {
             by_first_word
@@ -64,8 +78,9 @@ impl Vocabulary {
         let keys = std::iter::once(first.core.as_str()).chain(base);
         keys.filter_map(|key| self.by_first_word.get(key))
             .flatten()
-            .filter_map(|phrase| phrase.replacing(said).map(|text| (phrase.parts.len(), text)))
-            .min_by_key(|(length, _)| Reverse(*length))
+            .filter_map(|phrase| phrase.replacing(said).map(|text| (phrase.rank(), text)))
+            .max_by_key(|(rank, _)| *rank)
+            .map(|((length, _), text)| (length, text))
     }
 }
 
@@ -102,6 +117,11 @@ impl Part {
 }
 
 impl Phrase {
+    fn rank(&self) -> (usize, usize) {
+        let own = self.parts.iter().map(|part| part.lead.len() + part.trail.len()).sum();
+        (self.parts.len(), own)
+    }
+
     fn replacing(&self, said: &[Spoken<'_>]) -> Option<String> {
         let said = said.get(..self.parts.len())?;
         let last = self.parts.len() - 1;
@@ -112,35 +132,39 @@ impl Phrase {
             }
             possessive = word.fits(part, index == 0, index == last && self.heard, index == last)?;
         }
-        let (opening, closing) = (&said[0].token, &said[last].token);
-        let lead = opening
-            .leading
-            .strip_suffix(&self.parts[0].lead)
-            .unwrap_or(opening.leading);
-        let trail = closing
-            .trailing
-            .strip_prefix(&self.parts[last].trail)
-            .unwrap_or(closing.trailing);
+        let lead = said[0].outside_before(&self.parts[0])?;
+        let after = said[last].outside_after(&self.parts[last])?;
+        let doubled = possessive.is_empty() && self.written.ends_with('.') && after.starts_with('.');
+        let trail = if doubled { &after[1..] } else { after };
         Some(format!("{lead}{}{possessive}{trail}", self.written))
     }
 }
 
-impl Spoken<'_> {
-    fn fits(&self, part: &Part, first: bool, may_own: bool, last: bool) -> Option<&'static str> {
+impl<'a> Spoken<'a> {
+    fn fits(&self, part: &Part, first: bool, may_own: bool, last: bool) -> Option<&'a str> {
         let possessive = if self.core == part.core {
             ""
         } else if may_own {
-            POSSESSIVES
+            let suffix = POSSESSIVES
                 .into_iter()
-                .find(|suffix| self.core.strip_suffix(suffix) == Some(part.core.as_str()))?
+                .find(|suffix| self.core.strip_suffix(suffix) == Some(part.core.as_str()))?;
+            &self.token.core[self.token.core.len() - suffix.len()..]
         } else {
             return None;
         };
-        let leading_fits =
-            if first { self.token.leading.ends_with(&part.lead) } else { self.token.leading == part.lead };
-        let trailing_fits =
-            if last { self.token.trailing.starts_with(&part.trail) } else { self.token.trailing == part.trail };
+        let leading_fits = if first { self.outside_before(part).is_some() } else { self.token.leading == part.lead };
+        let trailing_fits = if last { self.outside_after(part).is_some() } else { self.token.trailing == part.trail };
         (leading_fits && trailing_fits).then_some(possessive)
+    }
+
+    fn outside_before(&self, part: &Part) -> Option<&'a str> {
+        let outside = self.token.leading.strip_suffix(part.lead.as_str())?;
+        outside.chars().all(opens_sentence).then_some(outside)
+    }
+
+    fn outside_after(&self, part: &Part) -> Option<&'a str> {
+        let outside = self.token.trailing.strip_prefix(part.trail.as_str())?;
+        outside.chars().all(closes_sentence).then_some(outside)
     }
 }
 
