@@ -4,7 +4,7 @@ This document describes how Speechify is put together and why. Every feature pul
 
 ## What exists
 
-Speechify is a desktop app with a tray icon and a small status window. On first start it downloads the speech model and checks its hash. Then you hold Right Shift and speak: the microphone feeds a streaming speech model while the key is held, the window shows the words as they are recognised, and when you let go the final text is pasted into the app you are in. Presses shorter than 300 ms are cancelled. Closing the window hides it; the tray menu shows it again or quits.
+Speechify is a desktop app with a tray icon, a small status window, and a bar that floats near the bottom of the screen while you dictate. On first start it downloads the speech model and checks its hash. Then you hold Right Shift and speak: the microphone feeds a streaming speech model while the key is held, the bar and the window show the words as they are recognised, and when you let go the final text is pasted into the app you are in. Presses shorter than 300 ms are cancelled. Closing the window hides it; the tray menu shows it again or quits.
 
 ## Principles
 
@@ -28,7 +28,7 @@ packages/ui ◀── tests/ui
 | `core` (`crates/core`) | The product. `start` downloads the reference model if needed (`ModelFile`), loads it, and runs dictation forever. `Recognizer` loads a streaming model; a `Dictation` takes audio as it arrives and gives back a `Transcript`, then the final text. `dictate` runs one key press from start to paste. `Platform` and `Recording` are the traits `core` needs from the computer, and `Feedback` is where it reports each `Event`. |
 | `os` (`crates/os`) | The desktop's side. `Desktop` implements `Platform` with `Keys` (is Right Shift down), `Microphone` (default input, mixed to mono, resampled to 16 kHz) and `Paster` (clipboard plus Ctrl+V or Cmd+V, then the old text back if nothing else was copied meanwhile). |
 | `speechify` (`apps/speechify`) | The Tauri shell: the window, the tray, single-instance, and one thread that runs `core::start`. Its `Feedback` forwards every event to the window and remembers the latest status and dictation for a window that opens later. |
-| `ui` (`packages/ui`) | The window, in React. It replays what happened before it opened, then follows events. A reducer turns events into what to show. |
+| `ui` (`packages/ui`) | The window and the bar, in React: two pages of one Vite build. Both use `useStatus`, which replays what happened before the page opened, then follows events through one reducer. |
 | `e2e` (`tests/e2e`) | Implements `Platform` and `Feedback` with recorded clips: the "key" stays down until the clip has been played into the microphone, pastes are collected, and live updates are counted. |
 | `ui-e2e` (`tests/ui`) | Playwright against the window. Tauri's own `mockIPC` is bundled once and injected before the page loads; the test drives it with numbered events. |
 
@@ -44,6 +44,7 @@ packages/ui ◀── tests/ui
 - **The window is replaceable.** It can close and reopen at any time. The shell numbers every event and remembers the last status (downloading, loading, ready, or a failure while starting), the dictation in progress, the last finished one and a failure since then (such as a failed paste), under one lock. A window that opens asks for that snapshot and its number, holds live events until it arrives, then applies only newer ones, so a live event is never lost or undone by the catch-up. A failure after start is shown without stopping the app.
 - **The window may only listen.** Its capability grants listening and unlistening to events, the app's own `replay` command, and reading the app version, nothing else. Closing the main window hides it, and on macOS clicking the Dock icon shows it again.
 - **Releases come from CI only.** `.github/workflows/release.yml` builds a `.deb`, a signed macOS disk image and a Windows installer on every pull request, and publishes them as a nightly prerelease from `main` or a stable release from `release/X.Y`. The version is written once, in `Cargo.toml`. [releases.md](releases.md) covers channels, signing and why Alchemy isn't used.
+- **The bar is a second window that the shell moves.** It is transparent, undecorated, always on top, out of the taskbar, can't take focus and lets clicks through, so it never takes the cursor or keyboard from the app you are dictating into. The bar is shown exactly while the shell remembers a dictation in progress: when that changes under the shell's lock, the event is sent first and then one show or hide is queued on the main thread (`bar.rs`), so the dictation thread never waits on the window and the bar can't disagree with a window's catch-up. It appears at the bottom centre of the screen under the cursor, placed in that screen's own pixels, so mixed-DPI setups work. On X11 it is told not to take focus when mapped. The page only draws the end of the live text, anchored to the right so the newest words are always visible.
 - **React and Vite, no framework on top.** The window is a reducer over events. Vite builds it into `packages/ui/dist`, which Tauri embeds. TypeScript is linted with oxlint and formatted with dprint.
 - **Errors are boxed and `Send + Sync`.** One error type is enough until a caller needs to react differently to different failures. Every failure (microphone, keys, clipboard, download) reaches `Feedback` as `Event::Failed`.
 - **Rust 2024 edition, with workspace lints.** Clippy's warnings are errors in CI, and the extra lints are set once in the root `Cargo.toml` so editors see the same rules.
@@ -61,5 +62,6 @@ packages/ui ◀── tests/ui
 - On macOS, keys and pasting run on the dictation thread. Pasting presses the physical V key there, so it doesn't look up the keyboard layout, which macOS only allows on the main thread. This still needs checking on a Mac.
 - The microphone opens when the key goes down, so the first few milliseconds can be lost.
 - Only text is restored to the clipboard after pasting.
+- On macOS, showing the bar may still bring Speechify to the front; a non-activating panel (as Handy uses) would fix that. On Wayland the bar's position is up to the compositor.
 - Windows installers are not signed, and macOS builds are signed with a self-signed certificate rather than notarized.
 - There is no in-app updater yet; installing a newer version over the old one keeps the downloaded model.
