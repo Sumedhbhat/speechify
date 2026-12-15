@@ -91,9 +91,23 @@ fn command(app: &AppHandle) -> tauri::Result<Command> {
         .parent()
         .ok_or_else(|| std::io::Error::other("the app has no folder"))?;
     let mut command = Command::new(beside.join(format!("speechify-node{}", std::env::consts::EXE_SUFFIX)));
-    command.arg(app.path().resource_dir()?.join("sidecar").join("main.mjs"));
+    command
+        .arg(app.path().resource_dir()?.join("sidecar").join("main.mjs"))
+        .env_remove("NODE_OPTIONS")
+        .env_remove("NODE_PATH");
+    without_console(&mut command);
     Ok(command)
 }
+
+#[cfg(all(not(debug_assertions), windows))]
+fn without_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(all(not(debug_assertions), not(windows)))]
+fn without_console(_: &mut Command) {}
 
 #[tauri::command]
 #[expect(clippy::needless_pass_by_value, reason = "Tauri passes managed state by value")]

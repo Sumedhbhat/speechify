@@ -25,15 +25,35 @@ const packageDir = (name: string, from: string): string | undefined => {
   return parent === from ? undefined : packageDir(name, parent);
 };
 
-const copyWithDependencies = (name: string, from: string, copied: Set<string>) => {
+const copyWithDependencies = (
+  name: string,
+  from: string,
+  copied: Set<string>,
+  required: boolean,
+) => {
   if (copied.has(name)) return;
   const dir = packageDir(name, from);
-  if (!dir) return;
+  if (!dir) {
+    if (required)
+      throw new Error(`${name} is needed by the sidecar but is not installed; run bun install`);
+    return;
+  }
   copied.add(name);
   cpSync(dir, join(out, "node_modules", name), { recursive: true, dereference: true });
   const manifest: Manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const wanted = { ...manifest.optionalDependencies, ...manifest.dependencies };
-  for (const dependency of Object.keys(wanted)) copyWithDependencies(dependency, dir, copied);
+  for (const dependency of Object.keys(manifest.dependencies ?? {}))
+    copyWithDependencies(dependency, dir, copied, true);
+  for (const dependency of Object.keys(manifest.optionalDependencies ?? {})) {
+    copyWithDependencies(dependency, dir, copied, false);
+  }
+};
+
+const requireOneOf = (copied: Set<string>, prefix: string) => {
+  if (![...copied].some((name) => name.startsWith(prefix))) {
+    throw new Error(
+      `no ${prefix}* package for ${process.platform}-${process.arch} was installed; run bun install on this machine`,
+    );
+  }
 };
 
 const hostTriple = () => {
@@ -59,12 +79,15 @@ await build({
   logLevel: "warning",
 });
 const copied = new Set<string>();
-for (const name of nativePackages) copyWithDependencies(name, root, copied);
+for (const [name, owner] of Object.entries(nativePackages))
+  copyWithDependencies(name, owner, copied, true);
+requireOneOf(copied, "@transcribe-cpp/");
+requireOneOf(copied, "@koromix/koffi-");
 
 mkdirSync(binaries, { recursive: true });
 const extension = process.platform === "win32" ? ".exe" : "";
 const node = join(binaries, `speechify-node-${hostTriple()}${extension}`);
-if (!existsSync(node)) cpSync(process.execPath, node);
+cpSync(process.execPath, node);
 console.error(
   `bundled the sidecar with ${[...copied].toSorted().join(", ")} and ${process.execPath}`,
 );
