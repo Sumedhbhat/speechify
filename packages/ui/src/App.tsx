@@ -35,7 +35,13 @@ export const App = () => {
           </button>
         ))}
       </nav>
-      {page === "Status" && <Status status={status} dictationKey={status.settings?.key ?? "RightShift"} />}
+      {page === "Status" && (
+        <Status
+          status={status}
+          dictationKey={status.settings?.key ?? "RightShift"}
+          handsFree={status.settings?.handsFree ?? false}
+        />
+      )}
       {page === "History" && <History key={status.saved} />}
       {page === "Settings" && <Settings choices={status.settings} />}
       {version && <footer className="version">Speechify {version}</footer>}
