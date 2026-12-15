@@ -1,6 +1,7 @@
 use serde::Deserialize;
-use speechify_core::{Event, Feedback, Platform, Recording, Result};
+use speechify_core::{Event, Feedback, Key, Platform, Recording, Result};
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -18,7 +19,7 @@ impl Clip {
         serde_json::from_str(&list).unwrap()
     }
 
-    fn samples(&self) -> Vec<f32> {
+    pub fn samples(&self) -> Vec<f32> {
         let mut reader = hound::WavReader::open(fixtures().join(&self.audio)).unwrap();
         reader
             .samples::<i16>()
@@ -31,56 +32,105 @@ fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures")
 }
 
+#[derive(Clone, Copy)]
+pub enum Step {
+    For { held: bool, polls: u32 },
+    WhileSpeaking { held: bool },
+}
+
+struct Script {
+    steps: VecDeque<Step>,
+    unheard: Vec<f32>,
+}
+
+impl Script {
+    fn key_held(&mut self) -> Option<bool> {
+        loop {
+            match self.steps.front_mut()? {
+                Step::For { polls: 0, .. } => {
+                    self.steps.pop_front();
+                }
+                Step::For { held, polls } => {
+                    *polls -= 1;
+                    return Some(*held);
+                }
+                Step::WhileSpeaking { held } if !self.unheard.is_empty() => return Some(*held),
+                Step::WhileSpeaking { .. } => {
+                    self.steps.pop_front();
+                }
+            }
+        }
+    }
+
+    fn speaking(&self) -> bool {
+        matches!(self.steps.front(), Some(Step::WhileSpeaking { .. }))
+    }
+}
+
 pub struct Replay {
-    unheard: Rc<RefCell<Vec<f32>>>,
+    key: Key,
+    script: Rc<RefCell<Script>>,
     pub pasted: Vec<String>,
 }
 
 impl Replay {
+    pub fn new(key: Key, audio: Vec<f32>, steps: impl IntoIterator<Item = Step>) -> Replay {
+        let script = Script {
+            steps: steps.into_iter().collect(),
+            unheard: audio,
+        };
+        Replay {
+            key,
+            script: Rc::new(RefCell::new(script)),
+            pasted: Vec::new(),
+        }
+    }
+
     pub fn holding_key_through(clip: &Clip) -> Replay {
-        Replay::playing(clip.samples())
+        Replay::new(Key::RightShift, clip.samples(), [Step::WhileSpeaking { held: true }])
     }
 
     pub fn tapping_key() -> Replay {
-        Replay::playing(Vec::new())
-    }
-
-    fn playing(audio: Vec<f32>) -> Replay {
-        Replay {
-            unheard: Rc::new(RefCell::new(audio)),
-            pasted: Vec::new(),
-        }
+        Replay::new(Key::RightShift, Vec::new(), [Step::For { held: true, polls: 1 }])
     }
 }
 
 impl Platform for Replay {
     type Recording = Playback;
 
-    fn key_held(&self) -> bool {
-        !self.unheard.borrow().is_empty()
+    fn key_held(&self, key: Key) -> bool {
+        key == self.key && self.script.borrow_mut().key_held().unwrap_or(false)
     }
 
     fn record(&mut self) -> Result<Playback> {
-        Ok(Playback(self.unheard.clone()))
+        Ok(Playback(self.script.clone()))
     }
 
     fn paste(&mut self, text: &str) -> Result<()> {
         self.pasted.push(text.to_string());
         Ok(())
     }
+
+    fn running(&self) -> bool {
+        !self.script.borrow().steps.is_empty()
+    }
 }
 
-pub struct Playback(Rc<RefCell<Vec<f32>>>);
+pub struct Playback(Rc<RefCell<Script>>);
 
 impl Recording for Playback {
     fn take(&mut self) -> Result<Vec<f32>> {
-        let mut unheard = self.0.borrow_mut();
-        let end = unheard.len().min(CHUNK);
-        Ok(unheard.drain(..end).collect())
+        let mut script = self.0.borrow_mut();
+        if !script.speaking() {
+            return Ok(Vec::new());
+        }
+        let end = script.unheard.len().min(CHUNK);
+        Ok(script.unheard.drain(..end).collect())
     }
 
     fn stop(self) -> Result<Vec<f32>> {
-        Ok(self.0.borrow_mut().drain(..).collect())
+        let mut script = self.0.borrow_mut();
+        Ok(if script.speaking() { std::mem::take(&mut script.unheard) } else { Vec::new() })
     }
 }
 

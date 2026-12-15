@@ -1,5 +1,5 @@
 use device_query::{DeviceQuery, DeviceState, Keycode};
-use speechify_core::Result;
+use speechify_core::{Key, Result};
 
 pub struct Keys {
     device: DeviceState,
@@ -12,7 +12,15 @@ impl Keys {
         Ok(Keys { device })
     }
 
-    pub fn held(&self) -> bool {
-        self.device.get_keys().contains(&Keycode::RShift)
+    pub fn held(&self, key: Key) -> bool {
+        self.device.get_keys().contains(&keycode(key))
+    }
+}
+
+fn keycode(key: Key) -> Keycode {
+    match key {
+        Key::RightShift => Keycode::RShift,
+        Key::RightAlt => Keycode::RAlt,
+        Key::RightControl => Keycode::RControl,
     }
 }

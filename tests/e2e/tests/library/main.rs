@@ -32,17 +32,11 @@ fn finished_dictations_are_kept_newest_first() {
 #[test]
 fn settings_are_saved_and_turn_cleanup_off() {
     let (dir, library) = fresh_library("settings");
-    assert_eq!(
-        library.settings(),
-        Settings {
-            cleanup: true,
-            bar: true
-        }
-    );
+    assert_eq!(library.settings(), Settings::default());
     library
         .set_settings(Settings {
             cleanup: false,
-            bar: true,
+            ..Settings::default()
         })
         .unwrap();
     let reopened = Library::open(&dir).unwrap();

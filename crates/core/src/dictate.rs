@@ -1,33 +1,50 @@
-use crate::{Dictation, Event, Feedback, Library, Platform, Recognizer, Recording, Result, TextPipeline};
+use crate::shortcut::{Trigger, pressed_within};
+use crate::{Dictation, Event, Feedback, Key, Library, Platform, Recognizer, Recording, Result, TextPipeline};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 const SHORTEST_PRESS: Duration = Duration::from_millis(300);
+const DOUBLE_TAP: Duration = Duration::from_millis(400);
 const POLL: Duration = Duration::from_millis(15);
 
-pub fn run(
-    recognizer: &mut Recognizer,
-    library: &Library,
-    platform: &mut impl Platform,
-    feedback: &mut impl Feedback,
-) -> ! {
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Cancelled,
+    Delivered,
+}
+
+pub fn run(recognizer: &mut Recognizer, library: &Library, platform: &mut impl Platform, feedback: &mut impl Feedback) {
     feedback.report(Event::Ready);
-    loop {
-        wait_for_press(platform);
-        let cleanup = TextPipeline::for_settings(&library.settings());
-        if let Err(error) = dictate(recognizer, &cleanup, platform, feedback) {
+    while wait_for_press(platform, library.settings().key) {
+        let settings = library.settings();
+        let cleanup = TextPipeline::for_settings(&settings);
+        let first = dictate(recognizer, &cleanup, platform, feedback, Trigger::Hold(settings.key));
+        let tapped = matches!(first, Ok(Outcome::Cancelled));
+        let result = if tapped && settings.hands_free && pressed_within(platform, settings.key, DOUBLE_TAP, POLL) {
+            dictate(
+                recognizer,
+                &cleanup,
+                platform,
+                feedback,
+                Trigger::until_next_tap(settings.key),
+            )
+        } else {
+            first
+        };
+        if let Err(error) = result {
             feedback.report(Event::Failed(error.to_string()));
         }
     }
 }
 
-fn wait_for_press(platform: &impl Platform) {
-    while platform.key_held() {
+fn wait_for_press(platform: &impl Platform, key: Key) -> bool {
+    while platform.running() && platform.key_held(key) {
         sleep(POLL);
     }
-    while !platform.key_held() {
+    while platform.running() && !platform.key_held(key) {
         sleep(POLL);
     }
+    platform.running()
 }
 
 pub fn dictate(
@@ -35,16 +52,17 @@ pub fn dictate(
     cleanup: &TextPipeline,
     platform: &mut impl Platform,
     feedback: &mut impl Feedback,
-) -> Result<()> {
+    mut trigger: Trigger,
+) -> Result<Outcome> {
     let pressed = Instant::now();
     let mut recording = platform.record()?;
     let mut dictation = recognizer.dictation()?;
-    stream_while_held(platform, &mut recording, &mut dictation, feedback)?;
+    stream_while_on(platform, &mut trigger, &mut recording, &mut dictation, feedback)?;
     let held = pressed.elapsed();
     let tail = recording.stop()?;
-    if held < SHORTEST_PRESS {
+    if trigger.cancels_short_presses() && held < SHORTEST_PRESS {
         feedback.report(Event::Cancelled);
-        return Ok(());
+        return Ok(Outcome::Cancelled);
     }
     dictation.feed(&tail)?;
     let text = cleanup.apply(&dictation.finish()?);
@@ -52,16 +70,17 @@ pub fn dictate(
     if !text.is_empty() {
         platform.paste(&text)?;
     }
-    Ok(())
+    Ok(Outcome::Delivered)
 }
 
-fn stream_while_held<P: Platform>(
+fn stream_while_on<P: Platform>(
     platform: &P,
+    trigger: &mut Trigger,
     recording: &mut P::Recording,
     dictation: &mut Dictation<'_>,
     feedback: &mut impl Feedback,
 ) -> Result<()> {
-    while platform.key_held() {
+    while trigger.still_on(platform) {
         if let Some(text) = dictation.feed(&recording.take()?)? {
             feedback.report(Event::Heard(text));
         }

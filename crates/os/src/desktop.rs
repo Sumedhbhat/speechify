@@ -1,5 +1,5 @@
 use crate::{Keys, Microphone, Paster};
-use speechify_core::{Platform, Result};
+use speechify_core::{Key, Platform, Result};
 
 pub struct Desktop {
     keys: Keys,
@@ -18,8 +18,8 @@ impl Desktop {
 impl Platform for Desktop {
     type Recording = Microphone;
 
-    fn key_held(&self) -> bool {
-        self.keys.held()
+    fn key_held(&self, key: Key) -> bool {
+        self.keys.held(key)
     }
 
     fn record(&mut self) -> Result<Microphone> {

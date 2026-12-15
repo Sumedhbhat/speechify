@@ -1,57 +1,48 @@
-import { useEffect, useRef, useState } from "react"
+import type { Key } from "../bindings/Key.ts"
 import type { Settings as Choices } from "../bindings/Settings.ts"
-import { loadSettings, saveSettings } from "../library.ts"
+import { keyNames, keys } from "../keys.ts"
 
-const switches: ReadonlyArray<{ readonly key: keyof Choices; readonly label: string; readonly hint: string }> = [
+type Switch = "cleanup" | "bar" | "handsFree"
+
+const switches: ReadonlyArray<{ readonly key: Switch; readonly label: string; readonly hint: string }> = [
   { key: "cleanup", label: "Clean up text", hint: "Remove fillers like “um” and repeated words before pasting." },
-  { key: "bar", label: "Show the bar", hint: "Show the live text near the bottom of the screen while dictating." }
+  { key: "bar", label: "Show the bar", hint: "Show the live text near the bottom of the screen while dictating." },
+  { key: "handsFree", label: "Hands-free", hint: "Tap the key twice to keep listening; tap it once more to paste." }
 ]
 
-export const Settings = () => {
-  const [choices, setChoices] = useState<Choices>()
-  const [error, setError] = useState<string>()
-  const saved = useRef<Choices | undefined>(undefined)
-
-  useEffect(() => {
-    loadSettings().then(
-      (loaded) => {
-        saved.current = loaded
-        setChoices(loaded)
-      },
-      (cause: unknown) => setError(String(cause))
-    )
-  }, [])
-
-  const change = (key: keyof Choices, value: boolean) => {
-    if (!choices) return
-    const next = { ...choices, [key]: value }
-    setChoices(next)
-    saveSettings(next).then(
-      () => {
-        saved.current = next
-        setError(undefined)
-      },
-      (cause: unknown) => {
-        setChoices(saved.current)
-        setError(`Could not save: ${String(cause)}`)
-      }
-    )
-  }
-
-  return (
-    <section className="page">
-      <h1>Settings</h1>
-      {choices && switches.map(({ key, label, hint }) => (
-        <label className="switch" key={key}>
-          <input type="checkbox" checked={choices[key]} onChange={(event) => change(key, event.target.checked)} />
-          <span>
-            <strong>{label}</strong>
-            <small>{hint}</small>
-          </span>
-        </label>
-      ))}
-      <p className="last">Changes apply from the next dictation.</p>
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
-  )
+interface Props {
+  readonly settings: Choices | undefined
+  readonly error: string | undefined
+  readonly change: (changes: Partial<Choices>) => void
 }
+
+export const Settings = ({ settings, error, change }: Props) => (
+  <section className="page">
+    <h1>Settings</h1>
+    {settings && (
+      <>
+        <label className="choice">
+          <strong>Dictation key</strong>
+          <select value={settings.key} onChange={(event) => change({ key: event.target.value as Key })}>
+            {keys.map((key) => <option key={key} value={key}>{keyNames[key]}</option>)}
+          </select>
+        </label>
+        {switches.map(({ key, label, hint }) => (
+          <label className="switch" key={key}>
+            <input
+              type="checkbox"
+              checked={settings[key]}
+              onChange={(event) => change({ [key]: event.target.checked })}
+            />
+            <span>
+              <strong>{label}</strong>
+              <small>{hint}</small>
+            </span>
+          </label>
+        ))}
+      </>
+    )}
+    <p className="last">Changes apply from the next dictation.</p>
+    {error && <p className="error" role="alert">{error}</p>}
+  </section>
+)
