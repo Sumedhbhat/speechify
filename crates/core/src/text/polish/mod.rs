@@ -52,6 +52,10 @@ impl Polish {
 }
 
 impl TextStage for Polish {
+    fn name(&self) -> &'static str {
+        "polish"
+    }
+
     fn apply(&self, text: &str) -> Result<String> {
         if text.trim().is_empty() {
             return Ok(text.to_string());

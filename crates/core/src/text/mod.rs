@@ -12,6 +12,7 @@ use tokens::Kept;
 use vocabulary::Vocabulary;
 
 pub trait TextStage: Send {
+    fn name(&self) -> &'static str;
     fn apply(&self, text: &str) -> Result<String>;
 }
 
@@ -71,6 +72,7 @@ impl TextPipeline {
             problems: Vec::new(),
         };
         for stage in &self.stages {
+            let _timed = crate::insight::stage_span(stage.name()).entered();
             match stage.apply(&cleaned.text) {
                 Ok(text) => cleaned.text = text,
                 Err(problem) => cleaned.problems.push(problem.to_string()),

@@ -33,6 +33,7 @@ struct Remembered {
     status: Option<Event>,
     live: Option<Event>,
     finished: Option<Event>,
+    timing: Option<Event>,
     polishing: Option<Event>,
     notice: Option<Event>,
     failure: Option<Event>,
@@ -50,6 +51,7 @@ impl Remembered {
             Event::Cancelled => self.end_dictation(),
             Event::Polishing => self.polishing = Some(event.clone()),
             Event::Unpolished(_) => self.notice = Some(event.clone()),
+            Event::Timed(_) => self.timing = Some(event.clone()),
             Event::Failed(_) if started => {
                 self.end_dictation();
                 self.failure = Some(event.clone());
@@ -72,6 +74,7 @@ impl Remembered {
         let events = [
             &self.finished,
             &self.notice,
+            &self.timing,
             &self.status,
             &self.live,
             &self.polishing,
@@ -107,7 +110,7 @@ impl Feedback for WindowFeedback {
         state.seq += 1;
         state.remember(&event);
         if let Err(error) = self.0.emit(EVENT, Numbered { seq: state.seq, event }) {
-            eprintln!("speechify: the window missed an event: {error}");
+            tracing::warn!(%error, "the window missed an event");
         }
         if state.live.is_some() != was_dictating {
             crate::bar::set_visible(&self.0, !was_dictating);

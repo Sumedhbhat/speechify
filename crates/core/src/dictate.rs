@@ -1,3 +1,4 @@
+use crate::insight;
 use crate::shortcut::{Trigger, pressed_within};
 use crate::{
     Chat, Dictation, Event, Feedback, Library, Platform, Recognizer, Recording, Result, Rewriter, Settings,
@@ -35,6 +36,7 @@ pub fn run(recognizer: &mut Recognizer, library: &Library, platform: &mut impl P
             first
         };
         if let Err(error) = result {
+            tracing::error!(%error, "dictation failed");
             feedback.report(Event::Failed(error.to_string()));
         }
     }
@@ -66,6 +68,7 @@ pub fn dictate(
     feedback: &mut impl Feedback,
     mut trigger: Trigger,
 ) -> Result<Outcome> {
+    let _timed = insight::dictation_span().entered();
     let pressed = Instant::now();
     let mut recording = platform.record()?;
     let mut dictation = recognizer.dictation()?;
@@ -80,16 +83,22 @@ pub fn dictate(
         feedback.report(Event::Cancelled);
         return Ok(Outcome::Cancelled);
     }
-    dictation.feed(&tail)?;
+    let heard = {
+        let _timed = insight::finish_span().entered();
+        dictation.feed(&tail)?;
+        dictation.finish()?
+    };
     if pipeline.polishes() {
         feedback.report(Event::Polishing);
     }
-    let cleaned = pipeline.apply(&dictation.finish()?);
+    let cleaned = pipeline.apply(&heard);
     feedback.report(Event::Finished(cleaned.text.clone()));
     for problem in cleaned.problems {
+        tracing::warn!(%problem, "pasted without polishing");
         feedback.report(Event::Unpolished(problem));
     }
     if !cleaned.text.is_empty() {
+        let _timed = insight::paste_span().entered();
         platform.paste(&cleaned.text)?;
     }
     Ok(Outcome::Delivered)

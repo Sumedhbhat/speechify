@@ -1,4 +1,5 @@
 import type { Event } from "./bindings/Event.ts"
+import type { Timing } from "./bindings/Timing.ts"
 import type { Transcript } from "./bindings/Transcript.ts"
 
 export type Phase = "starting" | "downloading" | "loading" | "ready" | "listening" | "polishing" | "failed"
@@ -10,6 +11,7 @@ export interface Status {
   readonly last?: string
   readonly error?: string
   readonly notice?: string
+  readonly timing?: Timing
   readonly finished: number
 }
 
@@ -37,6 +39,8 @@ export const next = (status: Status, event: Event): Status => {
       return { ...status, phase: "polishing" }
     case "Unpolished":
       return { ...status, notice: event.data }
+    case "Timed":
+      return { ...status, timing: event.data }
     case "Finished":
       return { ...rest, phase: "ready", last: event.data, finished: status.finished + (event.data === "" ? 0 : 1) }
     case "Cancelled":

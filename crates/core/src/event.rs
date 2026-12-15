@@ -1,4 +1,4 @@
-use crate::Transcript;
+use crate::{Timing, Transcript};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -18,6 +18,7 @@ pub enum Event {
     Polishing,
     Finished(String),
     Unpolished(String),
+    Timed(Timing),
     Cancelled,
     Failed(String),
 }
