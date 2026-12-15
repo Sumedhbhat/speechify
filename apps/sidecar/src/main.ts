@@ -33,7 +33,7 @@ const program = Effect.gen(function*() {
     Layer.catchCause((cause) =>
       Layer.unwrap(
         Effect.as(
-          Effect.logWarning("the data folder could not be used, so settings and history are not kept", cause),
+          Effect.logWarning("the data folder could not be used, so settings, words and history are not kept", cause),
           inMemoryLibrary
         )
       )

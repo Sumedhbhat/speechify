@@ -1,26 +1,17 @@
 import type { Term } from "./terms.ts"
-import { splitToken, type Token } from "./tokens.ts"
+import { lineBreak, splitToken, type Token, wordPattern, wordsOf } from "./tokens.ts"
 
-const wordPattern = /[^\p{White_Space}]+/gu
-const lineBreak = new RegExp("[\\n\\r\\u2028\\u2029]")
 const possessives = ["'s", "’s"]
 
-interface Part {
-  readonly lead: string
-  readonly core: string
-  readonly trail: string
-}
-
 interface Phrase {
-  readonly parts: ReadonlyArray<Part>
+  readonly parts: ReadonlyArray<Token>
   readonly written: string
+  readonly heard: boolean
 }
 
-interface Spoken {
+interface Spoken extends Token {
   readonly start: number
   readonly end: number
-  readonly token: Token
-  readonly core: string
   readonly brokenBefore: boolean
 }
 
@@ -29,35 +20,33 @@ interface Replacement {
   readonly text: string
 }
 
-const wordsOf = (text: string) => text.match(wordPattern) ?? []
+const comparable = (token: Token): Token => ({ ...token, core: token.core.normalize("NFC").toLowerCase() })
 
-const partOf = (word: string): Part => {
-  const token = splitToken(word)
-  return { lead: token.leading, core: token.core.toLowerCase(), trail: token.trailing }
-}
-
-const sameParts = (first: ReadonlyArray<Part>, second: ReadonlyArray<Part>) =>
+const sameParts = (first: ReadonlyArray<Token>, second: ReadonlyArray<Token>) =>
   first.length === second.length && first.every((part, index) => {
     const other = second[index]
-    return other !== undefined && part.lead === other.lead && part.core === other.core && part.trail === other.trail
+    return other !== undefined && part.leading === other.leading && part.core === other.core
+      && part.trailing === other.trailing
   })
 
-const matchesItself = (written: string) => {
-  const trimmed = written.trim()
-  const [, ...afterFirst] = trimmed
-  return wordsOf(trimmed).length > 1 || afterFirst.some((character) => /\p{Lu}/u.test(character))
-    || /\P{L}/u.test(trimmed)
+const spelledUnusually = (written: string) => {
+  const [first = "", ...rest] = written.normalize("NFC").trim()
+  const mixedCase = rest.some((character) => /\p{Lu}/u.test(character)) && /\p{Ll}/u.test(first + rest.join(""))
+  return wordsOf(written).length > 1 || mixedCase || /\P{L}/u.test(first + rest.join(""))
 }
 
-const formsOf = (term: Term) => [...(matchesItself(term.written) ? [term.written] : []), ...term.heard]
+const formsOf = (term: Term) => [
+  ...(spelledUnusually(term.written) ? [{ form: term.written, heard: false }] : []),
+  ...term.heard.map((form) => ({ form, heard: true }))
+]
 
 const phrasesByFirstWord = (terms: ReadonlyArray<Term>) => {
   const phrases: Array<Phrase> = []
   for (const term of terms.toReversed().filter((each) => each.written.trim() !== "")) {
-    for (const form of formsOf(term)) {
-      const parts = wordsOf(form).map(partOf)
+    for (const { form, heard } of formsOf(term)) {
+      const parts = wordsOf(form).map((word) => comparable(splitToken(word)))
       const known = phrases.some((phrase) => sameParts(phrase.parts, parts))
-      if (parts.length > 0 && !known) phrases.push({ parts, written: term.written.trim() })
+      if (parts.length > 0 && !known) phrases.push({ parts, written: term.written.trim(), heard })
     }
   }
   const byFirstWord = new Map<string, Array<Phrase>>()
@@ -75,19 +64,18 @@ const spokenWords = (text: string): ReadonlyArray<Spoken> => {
     const end = start + match[0].length
     const brokenBefore = lineBreak.test(text.slice(previousEnd, start))
     previousEnd = end
-    const token = splitToken(match[0])
-    return { start, end, token, core: token.core.toLowerCase(), brokenBefore }
+    return { ...comparable(splitToken(match[0])), start, end, brokenBefore }
   })
 }
 
-const fits = (word: Spoken, part: Part, first: boolean, last: boolean) => {
+const fits = (word: Spoken, part: Token, first: boolean, last: boolean, heard: boolean) => {
   const possessive = word.core === part.core
     ? ""
-    : last
+    : last && heard
     ? possessives.find((suffix) => word.core === part.core + suffix)
     : undefined
-  const leadingFits = first ? word.token.leading.endsWith(part.lead) : word.token.leading === part.lead
-  const trailingFits = last ? word.token.trailing.startsWith(part.trail) : word.token.trailing === part.trail
+  const leadingFits = first ? word.leading.endsWith(part.leading) : word.leading === part.leading
+  const trailingFits = last ? word.trailing.startsWith(part.trailing) : word.trailing === part.trailing
   return leadingFits && trailingFits ? possessive : undefined
 }
 
@@ -97,20 +85,19 @@ const replacing = (phrase: Phrase, said: ReadonlyArray<Spoken>, at: number): str
   for (const [index, part] of phrase.parts.entries()) {
     const word = said[at + index]
     if (word === undefined || (index > 0 && word.brokenBefore)) return undefined
-    const fit = fits(word, part, index === 0, index === last)
+    const fit = fits(word, part, index === 0, index === last, phrase.heard)
     if (fit === undefined) return undefined
     possessive = fit
   }
-  const opening = said[at]?.token
-  const closing = said[at + last]?.token
+  const [opening, closing] = [said[at], said[at + last]]
   const [firstPart, lastPart] = [phrase.parts[0], phrase.parts[last]]
   if (!opening || !closing || !firstPart || !lastPart) return undefined
-  const lead = opening.leading.slice(0, opening.leading.length - firstPart.lead.length)
-  const trail = closing.trailing.slice(lastPart.trail.length)
+  const lead = opening.leading.slice(0, opening.leading.length - firstPart.leading.length)
+  const trail = closing.trailing.slice(lastPart.trailing.length)
   return `${lead}${phrase.written}${possessive}${trail}`
 }
 
-export const vocabulary = (terms: ReadonlyArray<Term>) => {
+export const respell = (terms: ReadonlyArray<Term>) => {
   const byFirstWord = phrasesByFirstWord(terms)
 
   const replacementAt = (said: ReadonlyArray<Spoken>, at: number): Replacement | undefined => {

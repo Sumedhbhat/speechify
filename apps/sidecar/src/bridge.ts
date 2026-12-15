@@ -1,4 +1,6 @@
 import {
+  addTerm,
+  changeSettings,
   changeVocabulary,
   type Command,
   type Event,
@@ -8,6 +10,7 @@ import {
   MessageLine,
   nothingRemembered,
   remember,
+  removeTerm,
   type SettingsChanges,
   snapshot,
   type Term
@@ -36,13 +39,12 @@ export const makeBridge = Effect.gen(function*() {
   const answer = (id: string) => (error?: { readonly message: string }) =>
     send(error ? { _tag: "Answer", id, error: error.message } : { _tag: "Answer", id })
 
-  const changeSettings = (id: string, changes: SettingsChanges) =>
+  const editSettings = (id: string, changes: SettingsChanges) =>
     Effect.gen(function*() {
-      const settings = { ...(yield* library.settings), ...changes }
-      yield* library.setSettings(settings)
+      const settings = yield* changeSettings(changes)
       yield* report({ _tag: "SettingsChanged", settings })
       yield* answer(id)()
-    }).pipe(Effect.catch(answer(id)))
+    }).pipe(Effect.provideService(Library, library), Effect.catch(answer(id)))
 
   const editVocabulary = (id: string, change: (terms: ReadonlyArray<Term>) => ReadonlyArray<Term>) =>
     Effect.gen(function*() {
@@ -64,11 +66,11 @@ export const makeBridge = Effect.gen(function*() {
           Effect.catch(answer(command.id))
         )
       case "ChangeSettings":
-        return changeSettings(command.id, command.changes)
+        return editSettings(command.id, command.changes)
       case "AddTerm":
-        return editVocabulary(command.id, (terms) => [...terms, command.term])
+        return editVocabulary(command.id, (terms) => addTerm(terms, command.term))
       case "RemoveTerm":
-        return editVocabulary(command.id, (terms) => terms.filter((term) => term.written !== command.written))
+        return editVocabulary(command.id, (terms) => removeTerm(terms, command.written))
     }
   }
 

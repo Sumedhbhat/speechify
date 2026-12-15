@@ -6,15 +6,25 @@ const splitForms = (text: string) => text.split(",").map((form) => form.trim()).
 
 const describeFailure = (cause: unknown) => `Could not save: ${cause instanceof Error ? cause.message : String(cause)}`
 
-const AddTerm = ({ ready, onAdd }: { readonly ready: boolean; readonly onAdd: (term: Term) => void }) => {
+interface AddTermProps {
+  readonly ready: boolean
+  readonly onAdd: (term: Term) => Promise<boolean>
+}
+
+const AddTerm = ({ ready, onAdd }: AddTermProps) => {
   const [written, setWritten] = useState("")
   const [heard, setHeard] = useState("")
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!ready || written.trim() === "") return
-    onAdd({ written: written.trim(), heard: splitForms(heard) })
+    const draft = { written, heard }
     setWritten("")
     setHeard("")
+    void onAdd({ written: written.trim(), heard: splitForms(heard) }).then((saved) => {
+      if (saved) return
+      setWritten((now) => now === "" ? draft.written : now)
+      setHeard((now) => now === "" ? draft.heard : now)
+    })
   }
   return (
     <form className="add-word" onSubmit={submit}>
@@ -34,7 +44,16 @@ const AddTerm = ({ ready, onAdd }: { readonly ready: boolean; readonly onAdd: (t
 export const Words = ({ terms }: { readonly terms: ReadonlyArray<Term> | undefined }) => {
   const [error, setError] = useState<string>()
   const save = (saving: Promise<void>) =>
-    saving.then(() => setError(undefined), (cause: unknown) => setError(describeFailure(cause)))
+    saving.then(
+      () => {
+        setError(undefined)
+        return true
+      },
+      (cause: unknown) => {
+        setError(describeFailure(cause))
+        return false
+      }
+    )
   return (
     <section className="page">
       <h1>Your words</h1>
@@ -43,7 +62,7 @@ export const Words = ({ terms }: { readonly terms: ReadonlyArray<Term> | undefin
         changed where it is heard as one of the forms you give; a spelling like iPhone, C++ or New York also fixes its
         own case. Adding a word again adds to its forms.
       </p>
-      <AddTerm ready={terms !== undefined} onAdd={(term) => void save(addTerm(term))} />
+      <AddTerm ready={terms !== undefined} onAdd={(term) => save(addTerm(term))} />
       {terms && terms.length === 0 && <p className="last">No words yet.</p>}
       <ul className="words" aria-label="Your words">
         {terms?.map((term) => (

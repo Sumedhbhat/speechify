@@ -42,16 +42,17 @@ const withinDeadline = <A>(work: Promise<A>, sidecar: ChildProcessWithoutNullStr
   return Promise.race([work, deadline]).finally(() => clearTimeout(timer))
 }
 
-test("the sidecar speaks only protocol on stdout and exits when the window goes away", {
+test("the sidecar speaks only protocol, saves a word and exits when the window goes away", {
   skip: process.platform !== "linux" && "needs a Linux machine without a display"
 }, async () => {
   const sidecar = startSidecar()
   const messages: Array<Message> = []
   try {
-    sidecar.stdin.write(`${JSON.stringify({ _tag: "Replay", id: "test" })}\n`)
+    const add = { _tag: "AddTerm", id: "add", term: { written: "Priya", heard: ["pria", " Pria "] } }
+    sidecar.stdin.write(`${JSON.stringify({ _tag: "Replay", id: "test" })}\n${JSON.stringify(add)}\n`)
     const reading = readAllLines(sidecar, (message) => {
       messages.push(message)
-      if (message._tag === "Snapshot") sidecar.stdin.end()
+      if (message._tag === "Answer" && message.id === "add") sidecar.stdin.end()
     })
     await withinDeadline(Promise.all([reading, exited(sidecar)]), sidecar)
   } finally {
@@ -64,4 +65,9 @@ test("the sidecar speaks only protocol on stdout and exits when the window goes 
     messages.some((message) => message._tag === "Numbered" && message.event._tag === "Failed"),
     "without a display the sidecar reports that it cannot read keys"
   )
+  const announced = messages.flatMap((message) =>
+    message._tag === "Numbered" && message.event._tag === "VocabularyChanged" ? [message.event.terms] : []
+  )
+  assert.deepEqual(announced, [[], [{ written: "Priya", heard: ["pria"] }]])
+  assert.deepEqual(messages.find((message) => message._tag === "Answer"), { _tag: "Answer", id: "add" })
 })

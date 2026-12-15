@@ -1,4 +1,4 @@
-import { defaultSettings, describe, Entry, Library, PlatformError, Settings, Term } from "@speechify/core"
+import { defaultSettings, describe, Entry, Library, PlatformError, resolveTerms, Settings, Term } from "@speechify/core"
 import { Effect, Layer, Option, Ref, Schema } from "effect"
 import { appendFile, mkdir, open, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -63,7 +63,7 @@ export const LibraryIn = (dir: string) =>
     Effect.gen(function*() {
       yield* attempt(`creating ${dir}`, () => mkdir(dir, { recursive: true }))
       const settings = yield* Ref.make(yield* loadOrDefault(join(dir, settingsFile), Settings, defaultSettings))
-      const vocabulary = yield* Ref.make(yield* loadOrDefault(join(dir, vocabularyFile), Vocabulary, []))
+      const vocabulary = yield* Ref.make(resolveTerms(yield* loadOrDefault(join(dir, vocabularyFile), Vocabulary, [])))
       return {
         settings: Ref.get(settings),
         setSettings: (next: Settings) =>

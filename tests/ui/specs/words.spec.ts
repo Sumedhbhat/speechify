@@ -29,3 +29,12 @@ test("the word form waits until the list has arrived", async ({ page }) => {
   await page.getByRole("button", { name: "Words" }).click()
   await expect(page.getByRole("button", { name: "Add" })).toBeDisabled()
 })
+
+test("a word that could not be saved stays in the form", async ({ page }) => {
+  await openApp(page, { replayed: [{ _tag: "VocabularyChanged", terms: [] }, { _tag: "Ready" }] })
+  await page.getByRole("button", { name: "Words" }).click()
+  await page.getByRole("textbox", { name: "Write it as" }).fill("Refused")
+  await page.getByRole("button", { name: "Add" }).click()
+  await expect(page.getByRole("alert")).toHaveText("Could not save: disk full")
+  await expect(page.getByRole("textbox", { name: "Write it as" })).toHaveValue("Refused")
+})

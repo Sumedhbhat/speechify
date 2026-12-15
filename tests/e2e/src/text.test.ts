@@ -97,15 +97,36 @@ test("terms with symbols keep their own spelling", async () => {
 })
 
 test("ordinary words and untouched text are left alone", async () => {
-  const words = withTerms([["Will", []], ["Priya", ["pria"]], ["Cafe\u0301", []], ["Example", ["cafe"]]])
+  const words = withTerms([
+    ["Will", []],
+    ["IT", []],
+    ["US", ["u s"]],
+    ["Priya", ["pria"]],
+    ["Example", ["cafe"]],
+    ["Cr\u00e8me br\u00fbl\u00e9e", []]
+  ])
   assert.equal(await words("I will call you."), "I will call you.")
+  assert.equal(await words("I think it is fine and it's done. Tell us."), "I think it is fine and it's done. Tell us.")
+  assert.equal(await words("made in the u s"), "made in the US")
   assert.equal(await words("Wait ... what  ,  x"), "Wait ... what  ,  x")
   assert.equal(await words("Hi  there ,\tfriend !\r\npria"), "Hi  there ,\tfriend !\r\nPriya")
-  assert.equal(await words("cafe\u0301 opens"), "Cafe\u0301 opens")
+  assert.equal(await words("cafe\u0301 opens"), "cafe\u0301 opens")
+  assert.equal(await words("a cre\u0300me bru\u0302le\u0301e please"), "a Cr\u00e8me br\u00fbl\u00e9e please")
 })
 
 test("cleanup cannot break your words", async () => {
-  const words = withTerms([["Uber", ["uh ber"]], ["Bora Bora", []]], true)
+  const words = withTerms([
+    ["Uber", ["uh ber"]],
+    ["Bora Bora", []],
+    ["kubectl", ["cube control"]],
+    ["npm", []],
+    ["UM", []],
+    ["Priya", ["pria"]]
+  ], true)
   assert.equal(await words("call an uh ber now"), "Call an Uber now")
+  assert.equal(await words("cube control get pods"), "kubectl get pods")
+  assert.equal(await words("um, npm install it"), "npm install it")
+  assert.equal(await words("UM is a university, um, in Michigan."), "UM is a university, in Michigan.")
+  assert.equal(await words("the pria pria said"), "The Priya said")
   assert.equal(await words("we flew to bora bora, uh, last year"), "We flew to Bora Bora, last year")
 })

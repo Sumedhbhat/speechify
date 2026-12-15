@@ -34,10 +34,18 @@ export const endsSentence = (punctuation: string) => /[.!?]/.test(punctuation)
 
 export const isStandalonePunctuation = (token: string) => /^[,.?!;:]+$/.test(token)
 
-export const capitaliseIfPlain = (token: string) => {
+export const wordPattern = /[^\p{White_Space}]+/gu
+
+export const wordsOf = (text: string): ReadonlyArray<string> => text.match(wordPattern) ?? []
+
+export type Kept = ReadonlySet<string>
+
+export const nothingKept: Kept = new Set()
+
+export const capitaliseIfPlain = (token: string, kept: Kept) => {
   const word = splitToken(token)
   const plain = word.leading === "" && isPlainWord(word) && endsWithPunctuationOnly(word)
-    && word.core === word.core.toLowerCase()
+    && word.core === word.core.toLowerCase() && !kept.has(word.core)
   if (!plain) return token
   const [first = "", ...rest] = token
   return first.toUpperCase() + rest.join("")
@@ -45,14 +53,15 @@ export const capitaliseIfPlain = (token: string) => {
 
 const tokensOf = (line: string) => {
   const tokens: Array<string> = []
-  for (const token of line.split(/\p{White_Space}+/u)) {
-    if (token === "") continue
+  for (const token of wordsOf(line)) {
     const previous = tokens.at(-1)
     if (previous !== undefined && isStandalonePunctuation(token)) tokens[tokens.length - 1] = previous + token
     else tokens.push(token)
   }
   return tokens
 }
+
+export const lineBreak = new RegExp("[\\n\\r\\u2028\\u2029]")
 
 const lineBreaks = new RegExp("\\r\\n|[\\n\\r\\u2028\\u2029]")
 

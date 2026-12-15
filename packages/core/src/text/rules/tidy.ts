@@ -1,11 +1,11 @@
-import { capitaliseIfPlain, isStandalonePunctuation, mapLines } from "../tokens.ts"
+import { capitaliseIfPlain, isStandalonePunctuation, type Kept, mapLines } from "../tokens.ts"
 
 const isDangling = (token: string) => isStandalonePunctuation(token) && !/[.?!]/.test(token)
 
-const tidyLine = (tokens: ReadonlyArray<string>) => {
+const tidyLine = (kept: Kept) => (tokens: ReadonlyArray<string>) => {
   const start = tokens.findIndex((token) => !isDangling(token))
   const [first, ...rest] = start === -1 ? [] : tokens.slice(start)
-  return first === undefined ? [] : [capitaliseIfPlain(first), ...rest]
+  return first === undefined ? [] : [capitaliseIfPlain(first, kept), ...rest]
 }
 
-export const tidy = (text: string) => mapLines(text, tidyLine).trim()
+export const tidy = (text: string, kept: Kept) => mapLines(text, tidyLine(kept)).trim()

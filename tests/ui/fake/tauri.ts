@@ -1,9 +1,10 @@
 import {
+  addTerm,
   defaultSettings,
   type Entry,
   type Event,
   type Message,
-  resolveTerms,
+  removeTerm,
   type Settings,
   type Term
 } from "@speechify/core"
@@ -45,6 +46,7 @@ const answerReplay = async (id: string) => {
 let currentSettings: Settings = defaultSettings
 let nextSeq = 1_000
 const saveMillis = 150
+const refusedWord = "Refused"
 let saving = Promise.resolve()
 
 const announce = async (id: string, event: Event) => {
@@ -61,7 +63,7 @@ const saveChanges = async (id: string, changes: Partial<Settings>) => {
 const editVocabulary = (id: string, change: (terms: ReadonlyArray<Term>) => ReadonlyArray<Term>) => {
   saving = saving.then(async () => {
     await new Promise((resolve) => setTimeout(resolve, saveMillis))
-    window.speechifyVocabulary = resolveTerms(change(window.speechifyVocabulary))
+    window.speechifyVocabulary = change(window.speechifyVocabulary)
     await announce(id, { _tag: "VocabularyChanged", terms: window.speechifyVocabulary })
   })
 }
@@ -77,10 +79,10 @@ mockIPC((command, args) => {
   if (sent._tag === "Replay") void answerReplay(sent.id)
   if (sent._tag === "History") void say({ _tag: "History", id: sent.id, entries: window.speechifyHistory })
   if (sent._tag === "ChangeSettings") void saveChanges(sent.id, sent.changes)
-  if (sent._tag === "AddTerm") editVocabulary(sent.id, (terms) => [...terms, sent.term])
-  if (sent._tag === "RemoveTerm") {
-    editVocabulary(sent.id, (terms) => terms.filter((term: Term) => term.written !== sent.written))
-  }
+  if (sent._tag === "AddTerm" && sent.term.written === refusedWord) {
+    void say({ _tag: "Answer", id: sent.id, error: "disk full" })
+  } else if (sent._tag === "AddTerm") editVocabulary(sent.id, (terms) => addTerm(terms, sent.term))
+  if (sent._tag === "RemoveTerm") editVocabulary(sent.id, (terms) => removeTerm(terms, sent.written))
 }, { shouldMockEvents: true })
 
 window.speechifySay = say
