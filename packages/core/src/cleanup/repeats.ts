@@ -1,4 +1,10 @@
-import { endsWithPunctuationOnly, isPlainWord, mapLines, splitWord } from "./words.ts";
+import {
+  endsWithPunctuationOnly,
+  isPlainWord,
+  mapLines,
+  opensWithQuoteOrNothing,
+  splitWord,
+} from "./words.ts";
 
 const meantTwice = new Set(["had", "that", "very", "really", "no", "bye", "ha", "so", "many"]);
 
@@ -8,6 +14,7 @@ const stutters = (previous: string, token: string) => {
   const repeated = first.core.toLowerCase();
   return (
     first.trailing === "" &&
+    opensWithQuoteOrNothing(first) &&
     second.leading === "" &&
     endsWithPunctuationOnly(second) &&
     isPlainWord(first) &&
