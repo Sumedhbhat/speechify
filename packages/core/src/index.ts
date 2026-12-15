@@ -1,4 +1,11 @@
-export { Chat, type ModelServer, refusalFor, serverAddress, speaksOpenAi } from "./chat.ts";
+export {
+  Chat,
+  type ModelServer,
+  refusalFor,
+  serverAddress,
+  shownAddress,
+  speaksOpenAi,
+} from "./chat.ts";
 export {
   describe,
   type DictationError,

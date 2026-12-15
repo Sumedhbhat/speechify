@@ -18,6 +18,7 @@ export interface Status {
   readonly error?: string;
   readonly notice?: string;
   readonly timing?: Timing;
+  readonly finishedDictation?: number;
   readonly settings?: Settings;
   readonly terms?: ReadonlyArray<Term>;
   readonly saved: number;
@@ -50,7 +51,11 @@ export const next = (status: Status, event: Event): Status => {
   if (event._tag === "Polishing")
     return later(status, event.dictation) ? status : { ...status, phase: "polishing" };
   if (event._tag === "Unpolished") return { ...status, notice: event.reason };
-  if (event._tag === "Timed") return { ...status, timing: event.timing };
+  if (event._tag === "Timed") {
+    return event.dictation === status.finishedDictation
+      ? { ...status, timing: event.timing }
+      : status;
+  }
   switch (event._tag) {
     case "Downloading": {
       const { progress: _progress, ...withoutProgress } = rest;
@@ -66,7 +71,7 @@ export const next = (status: Status, event: Event): Status => {
       return heard(status, event);
     case "Finished": {
       const { timing: _timing, ...untimed } = ended(status, event.dictation);
-      return { ...untimed, last: event.text };
+      return { ...untimed, last: event.text, finishedDictation: event.dictation };
     }
     case "Cancelled":
       return ended(status, event.dictation);

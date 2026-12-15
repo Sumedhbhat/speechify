@@ -19,14 +19,48 @@ const LOG: &str = "speechify.log";
 const OLD_LOG: &str = "speechify.old.log";
 const LOG_LIMIT: u64 = 1_000_000;
 
-fn log_file(data: &std::path::Path) -> Stdio {
-    let log = data.join(LOG);
-    if std::fs::metadata(&log).is_ok_and(|file| file.len() > LOG_LIMIT) {
-        let _ = std::fs::rename(&log, data.join(OLD_LOG));
+struct Log {
+    dir: std::path::PathBuf,
+    file: Option<std::fs::File>,
+    written: u64,
+}
+
+impl Log {
+    fn open(dir: &std::path::Path) -> Log {
+        let path = dir.join(LOG);
+        let written = std::fs::metadata(&path).map_or(0, |file| file.len());
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(&path).ok();
+        Log {
+            dir: dir.to_path_buf(),
+            file,
+            written,
+        }
     }
-    let opened =
-        std::fs::create_dir_all(data).and_then(|()| std::fs::OpenOptions::new().create(true).append(true).open(&log));
-    opened.map_or_else(|_| Stdio::inherit(), Stdio::from)
+
+    fn write(&mut self, line: &str) {
+        use std::io::Write;
+        if self.written > LOG_LIMIT {
+            let _ = std::fs::rename(self.dir.join(LOG), self.dir.join(OLD_LOG));
+            *self = Log::open(&self.dir);
+        }
+        let written = self.file.as_mut().is_some_and(|file| writeln!(file, "{line}").is_ok());
+        if written {
+            self.written += line.len() as u64 + 1;
+        } else {
+            eprintln!("{line}");
+        }
+    }
+}
+
+fn keep_log(stderr: std::process::ChildStderr, dir: &std::path::Path) {
+    use std::io::BufRead;
+    let mut log = Log::open(dir);
+    for line in std::io::BufReader::new(stderr)
+        .lines()
+        .map_while(std::result::Result::ok)
+    {
+        log.write(&line);
+    }
 }
 
 pub fn spawn(app: &AppHandle) -> tauri::Result<()> {
@@ -37,11 +71,13 @@ pub fn spawn(app: &AppHandle) -> tauri::Result<()> {
         .env("SPEECHIFY_DATA", &data)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(log_file(&data))
+        .stderr(Stdio::piped())
         .spawn()?;
     let missing = |pipe| std::io::Error::other(format!("the sidecar has no {pipe}"));
     let stdout = child.stdout.take().ok_or_else(|| missing("stdout"))?;
     let stdin = child.stdin.take().ok_or_else(|| missing("stdin"))?;
+    let stderr = child.stderr.take().ok_or_else(|| missing("stderr"))?;
+    std::thread::spawn(move || keep_log(stderr, &data));
     let child = Arc::new(Mutex::new(child));
     app.manage(Sidecar {
         stdin: Mutex::new(Some(stdin)),

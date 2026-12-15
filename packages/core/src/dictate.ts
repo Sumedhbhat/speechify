@@ -2,7 +2,7 @@ import { Deferred, Effect, Fiber, Option, Stream } from "effect";
 import { Feedback, Microphone, Paste, type Recording } from "./platform.ts";
 import { Recognizer } from "./recognizer.ts";
 import { type TextChoices, TextPipeline } from "./text/pipeline.ts";
-import { spans } from "./timing.ts";
+import { dictationAttribute, spans } from "./timing.ts";
 import { fullText } from "./transcript.ts";
 
 export type Ending = "finish" | "cancel";
@@ -64,6 +64,8 @@ export const dictate = (press: Press) =>
     }).pipe(Effect.withSpan(spans.released));
   }).pipe(
     Effect.scoped,
-    Effect.withSpan(spans.dictation),
-    Effect.ensuring(Deferred.succeed(press.turn, undefined)),
+    Effect.withSpan(spans.dictation, { attributes: { [dictationAttribute]: press.dictation } }),
+    Effect.ensuring(
+      Effect.andThen(Deferred.await(press.before), Deferred.succeed(press.turn, undefined)),
+    ),
   );

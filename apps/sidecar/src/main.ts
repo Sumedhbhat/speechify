@@ -28,13 +28,15 @@ const serve = Effect.gen(function* () {
     TextPipeline.layer.pipe(Layer.provideMerge(ChatLive)),
     Layer.succeed(Feedback, yield* makeRemembering(library, { report: bridge.report })),
   );
-  const timings = yield* Queue.unbounded<Timing>();
-  const tracer = timingTracer((timing) => Queue.offerUnsafe(timings, timing));
+  const timings = yield* Queue.unbounded<{ readonly timing: Timing; readonly dictation: number }>();
+  const tracer = timingTracer((timing, dictation) =>
+    Queue.offerUnsafe(timings, { timing, dictation }),
+  );
   yield* Stream.fromQueue(timings).pipe(
-    Stream.runForEach((timing) =>
+    Stream.runForEach(({ timing, dictation }) =>
       Effect.andThen(
         Effect.logInfo("dictation timed", timing),
-        bridge.report({ _tag: "Timed", timing }),
+        bridge.report({ _tag: "Timed", timing, dictation }),
       ),
     ),
     Effect.forkScoped,
