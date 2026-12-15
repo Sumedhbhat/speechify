@@ -1,3 +1,4 @@
+export { Chat, type ModelServer, refusalFor, serverAddress, speaksOpenAi } from "./chat.ts";
 export {
   describe,
   type DictationError,
@@ -34,6 +35,5 @@ export {
   TextPipeline,
   type TextStage,
 } from "./text/pipeline.ts";
-export { Chat, ModelServer } from "./text/polish/chat.ts";
 export { addTerm, removeTerm, resolveTerms, Term, Vocabulary } from "./text/terms.ts";
 export { fullText, Transcript } from "./transcript.ts";

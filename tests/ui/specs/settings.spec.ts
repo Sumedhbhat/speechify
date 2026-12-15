@@ -47,7 +47,7 @@ test("switching the bar off hides it during a dictation", async ({ page }) => {
     windowLabel: "bar",
     replayed: [{ _tag: "SettingsChanged", settings: defaultSettings }, { _tag: "Ready" }],
   });
-  await app.say({ _tag: "Heard", text: { committed: "Quietly ", tentative: "now" } });
+  await app.say({ _tag: "Heard", dictation: 1, text: { committed: "Quietly ", tentative: "now" } });
   await expect.poll(async () => (await app.barRequests()).at(-1)).toBe(true);
   await app.say({
     _tag: "SettingsChanged",
@@ -64,7 +64,7 @@ test("the same text dictated twice shows up twice in history", async ({ page }) 
     await page.evaluate(() =>
       window.speechifyHistory.unshift({ text: "Same again.", at: Date.now(), words: 2 }),
     );
-    await app.say({ _tag: "Finished", text: "Same again." });
+    await app.say({ _tag: "Finished", dictation: 1, text: "Same again." });
     await app.say({ _tag: "HistorySaved" });
     await expect(items).toHaveCount(count);
   }

@@ -15,7 +15,7 @@ const polished = (
     Effect.gen(function* () {
       const pipeline = yield* TextPipeline;
       return yield* pipeline.clean(text, { cleanup, terms, polish: { url, model: "test-model" } });
-    }).pipe(Effect.provide(TextPipeline.rules.pipe(Layer.provide(ChatLive)))),
+    }).pipe(Effect.provide(TextPipeline.layer.pipe(Layer.provide(ChatLive)))),
   );
 
 const answered = async (answer: string, said: string) => {
@@ -61,6 +61,11 @@ test("ordinary cleanups are accepted", async () => {
     ["Buy first milk second eggs third bread", "Buy:\n1. Milk\n2. Eggs\n3. Bread"],
     ["send the deck comma then call me", "Cleaned text: Send the deck, then call me."],
     ["Okay.", "</think>Okay."],
+    ["Meet at 2, no, make that 3.", "Meet at 3."],
+    ["Buy five apples.", "Buy 5 apples."],
+    ["Don't forget the milk.", "Do not forget the milk."],
+    ["I am ready.", "I'm ready."],
+    ["Hi comma new line thanks", "Hi,\nThanks."],
   ];
   for (const [said, answer] of cases) {
     assert.deepEqual((await answered(answer, said)).problems, [], `${said} -> ${answer}`);
@@ -94,6 +99,13 @@ test("answers that change what was said are not pasted", async () => {
     ["send it to Priya on Friday", "Sure! Here is an email to Priya about Friday."],
     ["milk and eggs", "1. Milk\n2. Eggs"],
     ["Mm hmm.", "EMPTY"],
+    ["I wouldn't approve the transfer.", "I would approve the transfer."],
+    ["I paid $1.50.", "I paid $50."],
+    ["Set it to -5 degrees.", "Set it to 5 degrees."],
+    ["Send $50 to Sam and $500 to Alex.", "Send $500 to Sam and $50 to Alex."],
+    ["Please cancel my appointment.", "Please."],
+    ["Remind me to read.", "..."],
+    ["What time is the meeting?", "What time is the meeting? The meeting is at noon."],
   ];
   for (const [said, answer] of cases) {
     const cleaned = await answered(answer, said);
@@ -143,4 +155,23 @@ test("your spellings survive the model and OpenAI-style servers work", async () 
     await fake.close();
   }
   assert.equal((await answered("EMPTY.", "um, uh.")).text, "");
+});
+
+test("what the speaker said is kept as said", async () => {
+  const echo = await fakeChat((said) => said);
+  try {
+    const terms = [
+      { written: "US", heard: [] },
+      { written: "Will", heard: [] },
+    ];
+    const cleaned = await polished(echo.url, "The US told us Will will call.", false, terms);
+    assert.equal(cleaned.text, "The US told us Will will call.");
+    assert.equal(
+      (await polished(echo.url, "Result: the build passed.")).text,
+      "Result: the build passed.",
+    );
+    assert.equal((await polished(echo.url, '"Ship it."')).text, '"Ship it."');
+  } finally {
+    await echo.close();
+  }
 });
