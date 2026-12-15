@@ -6,16 +6,22 @@ interface Options {
   readonly replayed?: Array<Event>
   readonly replayedUpTo?: number
   readonly holdReplay?: boolean
+  readonly path?: string
+  readonly windowLabel?: string
 }
 
-export const openApp = async (page: Page, { replayed = [], replayedUpTo, holdReplay = false }: Options = {}) => {
+export const openApp = async (
+  page: Page,
+  { replayed = [], replayedUpTo, holdReplay = false, path = "/", windowLabel = "main" }: Options = {}
+) => {
   let seq = replayedUpTo ?? replayed.length
   await page.addInitScript((fake) => Object.assign(window, fake), {
     speechifySnapshot: { _tag: "Snapshot", id: "", seq, events: replayed },
-    speechifyHoldReplay: holdReplay
+    speechifyHoldReplay: holdReplay,
+    speechifyWindow: windowLabel
   })
   await page.addInitScript({ path: fakeTauriScript })
-  await page.goto("/")
+  await page.goto(path)
   await expect(page.getByRole("main")).toHaveAttribute("data-connected", "true")
   const sayAt = (event: Event, at: number) =>
     page.evaluate((message) => window.speechifySay(message), { _tag: "Numbered" as const, seq: at, event })
@@ -24,6 +30,7 @@ export const openApp = async (page: Page, { replayed = [], replayedUpTo, holdRep
     sayLate: sayAt,
     sayRaw: (message: Message) => page.evaluate((raw) => window.speechifySay(raw), message),
     releaseReplay: () => page.evaluate(() => window.speechifyReleaseReplay()),
-    exit: () => page.evaluate(() => window.speechifyExit())
+    exit: () => page.evaluate(() => window.speechifyExit()),
+    windowCalls: () => page.evaluate(() => window.speechifyWindowCalls)
   }
 }
