@@ -1,6 +1,6 @@
 import { NodeStdio } from "@effect/platform-node-shared"
 import { runMain } from "@effect/platform-node-shared/NodeRuntime"
-import { describe, Feedback, start } from "@speechify/core"
+import { describe, Feedback, start, TextPipeline } from "@speechify/core"
 import { Desktop, ModelsIn } from "@speechify/os"
 import * as TranscribeCpp from "@speechify/transcribe-cpp"
 import { Config, Effect, Layer, References, Runtime, Stream } from "effect"
@@ -10,7 +10,12 @@ import { commands } from "./commands.ts"
 const program = Effect.gen(function*() {
   const bridge = yield* makeBridge
   const modelsDir = yield* Config.NonEmptyString("SPEECHIFY_MODELS")
-  const platform = Layer.mergeAll(Desktop, ModelsIn(modelsDir), Layer.succeed(Feedback, { report: bridge.report }))
+  const platform = Layer.mergeAll(
+    Desktop,
+    ModelsIn(modelsDir),
+    TextPipeline.rules,
+    Layer.succeed(Feedback, { report: bridge.report })
+  )
   const dictation = start(TranscribeCpp.layer).pipe(
     Effect.provide(platform),
     Effect.catch((error) => bridge.report({ _tag: "Failed", message: describe(error) })),
