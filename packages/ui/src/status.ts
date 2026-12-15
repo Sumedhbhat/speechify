@@ -33,7 +33,7 @@ export const next = (status: Status, event: Event): Status => {
     case "Heard":
       return { ...rest, phase: "listening", live: event.data }
     case "Finished":
-      return { ...rest, phase: "ready", last: event.data, finished: status.finished + 1 }
+      return { ...rest, phase: "ready", last: event.data, finished: status.finished + (event.data === "" ? 0 : 1) }
     case "Cancelled":
       return { ...rest, phase: "ready" }
     case "Failed":

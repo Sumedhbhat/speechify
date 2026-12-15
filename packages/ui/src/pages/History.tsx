@@ -13,25 +13,31 @@ interface Loaded {
   readonly at: number
 }
 
+let lastLoaded: Loaded | undefined
+
 const useHistory = () => {
-  const [loaded, setLoaded] = useState<Loaded>({ entries: [], at: 0 })
+  const [loaded, setLoaded] = useState<Loaded | undefined>(lastLoaded)
   const [error, setError] = useState<string>()
   useEffect(() => {
     loadHistory().then(
-      (entries) => setLoaded({ entries, at: Date.now() }),
+      (entries) => {
+        lastLoaded = { entries, at: Date.now() }
+        setLoaded(lastLoaded)
+      },
       (cause: unknown) => setError(String(cause))
     )
   }, [])
-  return { ...loaded, error }
+  return { loaded, error }
 }
 
 export const History = () => {
-  const { entries, at, error } = useHistory()
+  const { loaded, error } = useHistory()
+  const entries = loaded?.entries ?? []
   return (
     <section className="page">
       <h1>History</h1>
       <EvenGrid label="Totals">
-        {tilesFor(entries, at).map((tile) => (
+        {tilesFor(entries, loaded?.at ?? 0).map((tile) => (
           <li className="tile" key={tile.label}>
             <span className="tile-value">{tile.value}</span>
             <span className="tile-label">{tile.label}</span>
@@ -40,7 +46,7 @@ export const History = () => {
       </EvenGrid>
       <p className="last">Totals cover your latest {historyShown} dictations.</p>
       {error && <p className="error" role="alert">{error}</p>}
-      {entries.length === 0 && !error && <p className="last">Nothing dictated yet.</p>}
+      {loaded && entries.length === 0 && !error && <p className="last">Nothing dictated yet.</p>}
       <ol className="history" aria-label="Dictations">
         {entries.map((entry) => (
           <li key={`${entry.at}-${entry.text}`}>
