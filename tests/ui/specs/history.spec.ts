@@ -2,12 +2,14 @@ import { expect, type Page, test } from "@playwright/test"
 import type { Entry } from "../../../packages/ui/src/bindings/Entry.ts"
 import { openApp } from "./app.ts"
 
-const minutesAgo = (minutes: number) => Date.now() - minutes * 60_000
+const noon = new Date(2026, 11, 15, 12, 0, 0)
+const minutesAgo = (minutes: number) => noon.getTime() - minutes * 60_000
 
 const history: Array<Entry> = [
   { text: "Send the report to Priya.", at: minutesAgo(1), words: 5 },
   { text: "Book a table for six.", at: minutesAgo(5), words: 5 },
-  { text: "Remind me to call the bank tomorrow morning.", at: minutesAgo(9), words: 8 }
+  { text: "Remind me to call the bank tomorrow morning.", at: minutesAgo(9), words: 8 },
+  { text: "Yesterday's note.", at: minutesAgo(24 * 60), words: 2 }
 ]
 
 const tileRows = async (page: Page) => {
@@ -20,6 +22,7 @@ const tileRows = async (page: Page) => {
 }
 
 const openHistory = async (page: Page, width: number) => {
+  await page.clock.setFixedTime(noon)
   await page.setViewportSize({ width, height: 800 })
   await openApp(page, { replayed: [{ kind: "Ready" }], history })
   await page.getByRole("button", { name: "History" }).click()
@@ -28,11 +31,12 @@ const openHistory = async (page: Page, width: number) => {
 test("history lists dictations newest first with totals", async ({ page }) => {
   await openHistory(page, 1200)
   const items = page.getByRole("list", { name: "Dictations" }).getByRole("listitem")
-  await expect(items).toHaveCount(3)
+  await expect(items).toHaveCount(4)
   await expect(items.first()).toContainText("Send the report to Priya.")
   const totals = page.getByRole("list", { name: "Totals" })
   await expect(totals.getByRole("listitem").filter({ hasText: "Words today" })).toContainText("18")
   await expect(totals.getByRole("listitem").filter({ hasText: "Longest" })).toContainText("8")
+  await expect(totals.getByRole("listitem").filter({ hasText: /^\d+Dictations$/ })).toContainText("4")
 })
 
 for (const [width, rows] of [[1200, [6]], [700, [3, 3]], [400, [2, 2, 2]]] as const) {

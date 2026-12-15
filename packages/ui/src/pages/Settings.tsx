@@ -17,9 +17,16 @@ export const Settings = () => {
 
   const change = (key: keyof Choices, value: boolean) => {
     if (!choices) return
+    const confirmed = choices
     const next = { ...choices, [key]: value }
     setChoices(next)
-    saveSettings(next).catch((cause: unknown) => setError(String(cause)))
+    saveSettings(next).then(
+      () => setError(undefined),
+      (cause: unknown) => {
+        setChoices(confirmed)
+        setError(`Could not save: ${String(cause)}`)
+      }
+    )
   }
 
   return (

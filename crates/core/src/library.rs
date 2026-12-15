@@ -1,7 +1,7 @@
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -45,11 +45,7 @@ pub struct Library {
 impl Library {
     pub fn open(dir: &Path) -> Result<Library> {
         fs::create_dir_all(dir)?;
-        let settings = match fs::read_to_string(dir.join(SETTINGS)) {
-            Ok(saved) => serde_json::from_str(&saved).unwrap_or_default(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings::default(),
-            Err(error) => return Err(error.into()),
-        };
+        let settings = load_settings(&dir.join(SETTINGS))?;
         Ok(Library {
             dir: dir.to_path_buf(),
             settings: Arc::new(RwLock::new(settings)),
@@ -61,9 +57,9 @@ impl Library {
     }
 
     pub fn set_settings(&self, settings: Settings) -> Result<()> {
-        let saved = serde_json::to_string_pretty(&settings)?;
-        write_atomically(&self.dir.join(SETTINGS), &saved)?;
-        *self.settings.write().unwrap_or_else(PoisonError::into_inner) = settings;
+        let mut current = self.settings.write().unwrap_or_else(PoisonError::into_inner);
+        write_atomically(&self.dir.join(SETTINGS), &serde_json::to_string_pretty(&settings)?)?;
+        *current = settings;
         Ok(())
     }
 
@@ -75,25 +71,54 @@ impl Library {
         };
         let mut file = OpenOptions::new()
             .create(true)
+            .read(true)
             .append(true)
             .open(self.dir.join(HISTORY))?;
+        if !ends_with_newline(&mut file)? {
+            file.write_all(b"\n")?;
+        }
         writeln!(file, "{}", serde_json::to_string(&entry)?)?;
         Ok(entry)
     }
 
     pub fn history(&self, newest: usize) -> Result<Vec<Entry>> {
-        let saved = match fs::read_to_string(self.dir.join(HISTORY)) {
+        let saved = match fs::read(self.dir.join(HISTORY)) {
             Ok(saved) => saved,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.into()),
         };
-        let entries = saved
-            .lines()
-            .filter_map(|line| serde_json::from_str::<Entry>(line).ok());
-        let mut newest_first: Vec<Entry> = entries.collect::<Vec<_>>().into_iter().rev().take(newest).collect();
-        newest_first.shrink_to_fit();
-        Ok(newest_first)
+        let lines = saved.rsplit(|byte| *byte == b'\n');
+        Ok(lines
+            .filter_map(|line| serde_json::from_slice::<Entry>(line).ok())
+            .take(newest)
+            .collect())
     }
+}
+
+fn load_settings(path: &Path) -> Result<Settings> {
+    let saved = match fs::read_to_string(path) {
+        Ok(saved) => saved,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Settings::default()),
+        Err(error) => return Err(error.into()),
+    };
+    match serde_json::from_str(&saved) {
+        Ok(settings) => Ok(settings),
+        Err(error) => {
+            fs::rename(path, path.with_extension("damaged.json"))?;
+            eprintln!("speechify: settings.json could not be read ({error}); kept it as settings.damaged.json");
+            Ok(Settings::default())
+        }
+    }
+}
+
+fn ends_with_newline(file: &mut fs::File) -> Result<bool> {
+    if file.metadata()?.len() == 0 {
+        return Ok(true);
+    }
+    let mut last = [0u8];
+    file.seek(SeekFrom::End(-1))?;
+    file.read_exact(&mut last)?;
+    Ok(last[0] == b'\n')
 }
 
 fn write_atomically(path: &Path, contents: &str) -> Result<()> {
