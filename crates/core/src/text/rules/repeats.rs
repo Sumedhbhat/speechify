@@ -1,5 +1,5 @@
-use super::words::{Word, map_lines};
 use crate::text::TextStage;
+use crate::text::tokens::{Token, map_lines};
 
 const MEANT_TWICE: [&str; 10] = ["had", "that", "very", "really", "no", "bye", "ha", "so", "many", "is"];
 
@@ -23,12 +23,12 @@ fn collapse(tokens: &[&str]) -> Vec<String> {
 }
 
 fn merged(previous: &str, token: &str) -> String {
-    let (first, second) = (Word::split(previous), Word::split(token));
+    let (first, second) = (Token::split(previous), Token::split(token));
     format!("{}{}{}", first.leading, first.core, second.trailing)
 }
 
 fn stutters(previous: &str, token: &str) -> bool {
-    let (first, second) = (Word::split(previous), Word::split(token));
+    let (first, second) = (Token::split(previous), Token::split(token));
     let repeated = first.core.to_lowercase();
     first.trailing.is_empty()
         && first.opens_with_quote_or_nothing()
@@ -37,4 +37,9 @@ fn stutters(previous: &str, token: &str) -> bool {
         && first.is_plain_word()
         && repeated == second.core.to_lowercase()
         && !MEANT_TWICE.contains(&repeated.as_str())
+        && !names_something(&second)
+}
+
+fn names_something(word: &Token<'_>) -> bool {
+    word.core != "I" && word.core.chars().next().is_some_and(char::is_uppercase)
 }

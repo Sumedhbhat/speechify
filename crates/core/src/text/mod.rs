@@ -1,7 +1,10 @@
 mod rules;
+mod terms;
+mod tokens;
 mod vocabulary;
 
-pub use vocabulary::{Vocabulary, Word};
+pub use terms::{Term, resolve};
+use vocabulary::Vocabulary;
 
 pub trait TextStage: Send {
     fn apply(&self, text: &str) -> String;
@@ -24,19 +27,15 @@ impl TextPipeline {
         ])
     }
 
-    pub fn for_settings(settings: &crate::Settings, vocabulary: &[Word]) -> TextPipeline {
+    pub fn for_dictation(cleanup: bool, terms: &[Term]) -> TextPipeline {
         let mut stages: Vec<Box<dyn TextStage>> = Vec::new();
-        if settings.cleanup {
+        if !terms.is_empty() {
+            stages.push(Box::new(Vocabulary::new(terms)));
+        }
+        if cleanup {
             stages.extend(TextPipeline::rules().stages);
         }
-        if !vocabulary.is_empty() {
-            stages.push(Box::new(Vocabulary::new(vocabulary)));
-        }
         TextPipeline::new(stages)
-    }
-
-    pub fn none() -> TextPipeline {
-        TextPipeline::new(Vec::new())
     }
 
     pub fn apply(&self, text: &str) -> String {

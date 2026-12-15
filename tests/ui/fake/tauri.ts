@@ -4,7 +4,7 @@ import type { Entry } from "../../../packages/ui/src/bindings/Entry.ts"
 import type { Numbered } from "../../../packages/ui/src/bindings/Numbered.ts"
 import type { Settings } from "../../../packages/ui/src/bindings/Settings.ts"
 import type { Snapshot } from "../../../packages/ui/src/bindings/Snapshot.ts"
-import type { Word } from "../../../packages/ui/src/bindings/Word.ts"
+import type { Term } from "../../../packages/ui/src/bindings/Term.ts"
 
 declare global {
   interface Window {
@@ -12,7 +12,7 @@ declare global {
     speechifyHistory: Array<Entry>
     speechifySettings: Settings
     speechifySavedSettings: Array<Settings>
-    speechifyVocabulary: Array<Word>
+    speechifyVocabulary: Array<Term>
     speechifyHoldReplay?: boolean
     speechifyReleaseReplay: () => void
     speechifyEmit: (numbered: Numbered) => Promise<void>
@@ -30,13 +30,15 @@ const replay = async () => {
 
 const saveMillis = 150
 
-const slowSave = (settings: Settings) =>
-  new Promise<void>((resolve) =>
-    setTimeout(() => {
-      window.speechifySavedSettings.push(settings)
-      resolve()
-    }, saveMillis)
-  )
+const slowly = <T>(save: () => T) => new Promise<T>((resolve) => setTimeout(() => resolve(save()), saveMillis))
+
+const slowSave = (settings: Settings) => slowly(() => void window.speechifySavedSettings.push(settings))
+
+const slowSaveTerms = (terms: Array<Term>) =>
+  slowly(() => {
+    window.speechifyVocabulary = terms
+    return terms
+  })
 
 mockIPC((command, args) => {
   if (command === "replay") return replay()
@@ -45,10 +47,7 @@ mockIPC((command, args) => {
   if (command === "settings") return window.speechifySettings
   if (command === "set_settings") return slowSave((args as { settings: Settings }).settings)
   if (command === "vocabulary") return window.speechifyVocabulary
-  if (command === "set_vocabulary") {
-    window.speechifyVocabulary = (args as { words: Array<Word> }).words
-    return undefined
-  }
+  if (command === "set_vocabulary") return slowSaveTerms((args as { terms: Array<Term> }).terms)
   throw new Error(`the fake Tauri has no command ${command}`)
 }, { shouldMockEvents: true })
 

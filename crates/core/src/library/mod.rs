@@ -1,23 +1,45 @@
 mod files;
 mod history;
-mod settings;
 
-use crate::{Result, Word};
+use crate::text::{Term, resolve};
+use crate::{Key, Result};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
+use ts_rs::TS;
 
 pub use history::Entry;
-pub use settings::Settings;
 
 const SETTINGS: &str = "settings.json";
 const HISTORY: &str = "history.jsonl";
 const VOCABULARY: &str = "vocabulary.json";
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct Settings {
+    pub cleanup: bool,
+    pub bar: bool,
+    pub key: Key,
+    pub hands_free: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            cleanup: true,
+            bar: true,
+            key: Key::RightShift,
+            hands_free: false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Library {
     dir: PathBuf,
     settings: Arc<RwLock<Settings>>,
-    vocabulary: Arc<RwLock<Vec<Word>>>,
+    vocabulary: Arc<RwLock<Vec<Term>>>,
 }
 
 impl Library {
@@ -41,15 +63,16 @@ impl Library {
         Ok(())
     }
 
-    pub fn vocabulary(&self) -> Vec<Word> {
+    pub fn vocabulary(&self) -> Vec<Term> {
         self.vocabulary.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    pub fn set_vocabulary(&self, words: Vec<Word>) -> Result<()> {
+    pub fn set_vocabulary(&self, terms: Vec<Term>) -> Result<Vec<Term>> {
+        let terms = resolve(terms);
         let mut current = self.vocabulary.write().unwrap_or_else(PoisonError::into_inner);
-        files::save(&self.dir.join(VOCABULARY), &words)?;
-        *current = words;
-        Ok(())
+        files::save(&self.dir.join(VOCABULARY), &terms)?;
+        current.clone_from(&terms);
+        Ok(terms)
     }
 
     pub fn record(&self, text: &str) -> Result<Entry> {

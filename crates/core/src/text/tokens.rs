@@ -2,19 +2,21 @@ const WEAK_ENDINGS: [char; 3] = [',', ';', ':'];
 const OPENING_QUOTES: [&str; 8] = ["", "\"", "'", "“", "‘", "(", "[", "«"];
 pub const ATTACHING: [char; 6] = [',', '.', '?', '!', ';', ':'];
 
-pub struct Word<'a> {
+pub struct Token<'a> {
     pub leading: &'a str,
     pub core: &'a str,
     pub trailing: &'a str,
 }
 
-impl Word<'_> {
-    pub fn split(token: &str) -> Word<'_> {
+impl Token<'_> {
+    pub fn split(token: &str) -> Token<'_> {
         let start = token.find(|c: char| c.is_alphanumeric()).unwrap_or(token.len());
-        let end = token.rfind(|c: char| c.is_alphanumeric()).map_or(start, |index| {
-            index + token[index..].chars().next().map_or(0, char::len_utf8)
-        });
-        Word {
+        let end = token
+            .rfind(|c: char| c.is_alphanumeric() || is_combining(c))
+            .map_or(start, |index| {
+                index + token[index..].chars().next().map_or(0, char::len_utf8)
+            });
+        Token {
             leading: &token[..start],
             core: &token[start..end.max(start)],
             trailing: &token[end.max(start)..],
@@ -36,6 +38,13 @@ impl Word<'_> {
     pub fn ends_weakly(&self) -> bool {
         self.trailing.chars().all(|c| WEAK_ENDINGS.contains(&c))
     }
+}
+
+fn is_combining(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}'
+    )
 }
 
 pub fn ends_sentence(punctuation: &str) -> bool {
@@ -63,11 +72,11 @@ fn tokens_of(line: &str) -> Vec<String> {
 }
 
 pub fn capitalise_if_plain(token: &str) -> String {
-    let word = Word::split(token);
-    let plain = word.leading.is_empty()
-        && word.is_plain_word()
-        && word.ends_with_punctuation_only()
-        && word.core.chars().all(|c| !c.is_uppercase());
+    let parts = Token::split(token);
+    let plain = parts.leading.is_empty()
+        && parts.is_plain_word()
+        && parts.ends_with_punctuation_only()
+        && parts.core.chars().all(|c| !c.is_uppercase());
     if !plain {
         return token.to_string();
     }

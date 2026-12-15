@@ -17,13 +17,13 @@ pub fn run(recognizer: &mut Recognizer, library: &Library, platform: &mut impl P
     feedback.report(Event::Ready);
     while wait_for_press(platform, library) {
         let settings = library.settings();
-        let cleanup = TextPipeline::for_settings(&settings, &library.vocabulary());
-        let first = dictate(recognizer, &cleanup, platform, feedback, Trigger::Hold(settings.key));
+        let pipeline = TextPipeline::for_dictation(settings.cleanup, &library.vocabulary());
+        let first = dictate(recognizer, &pipeline, platform, feedback, Trigger::Hold(settings.key));
         let tapped = matches!(first, Ok(Outcome::Cancelled));
         let result = if tapped && settings.hands_free && pressed_within(platform, settings.key, DOUBLE_TAP, POLL) {
             dictate(
                 recognizer,
-                &cleanup,
+                &pipeline,
                 platform,
                 feedback,
                 Trigger::until_next_tap(settings.key),
@@ -50,7 +50,7 @@ fn wait_for_press(platform: &impl Platform, library: &Library) -> bool {
 
 pub fn dictate(
     recognizer: &mut Recognizer,
-    cleanup: &TextPipeline,
+    pipeline: &TextPipeline,
     platform: &mut impl Platform,
     feedback: &mut impl Feedback,
     mut trigger: Trigger,
@@ -70,7 +70,7 @@ pub fn dictate(
         return Ok(Outcome::Cancelled);
     }
     dictation.feed(&tail)?;
-    let text = cleanup.apply(&dictation.finish()?);
+    let text = pipeline.apply(&dictation.finish()?);
     feedback.report(Event::Finished(text.clone()));
     if !text.is_empty() {
         platform.paste(&text)?;

@@ -1,4 +1,4 @@
-use speechify_core::{Event, Feedback, Library, Remembering, Settings, TextPipeline, Word};
+use speechify_core::{Event, Feedback, Library, Remembering, Settings, Term, TextPipeline};
 use std::path::PathBuf;
 
 struct Ignore;
@@ -42,7 +42,10 @@ fn settings_are_saved_and_turn_cleanup_off() {
     let reopened = Library::open(&dir).unwrap();
     assert!(!reopened.settings().cleanup);
     let raw = "Um, I I think so.";
-    assert_eq!(TextPipeline::for_settings(&reopened.settings(), &[]).apply(raw), raw);
+    assert_eq!(
+        TextPipeline::for_dictation(reopened.settings().cleanup, &[]).apply(raw),
+        raw
+    );
 }
 
 #[test]
@@ -65,19 +68,42 @@ fn a_damaged_history_line_loses_only_itself() {
     assert_eq!(texts, ["After the crash.", "Before the crash."]);
 }
 
+fn term(written: &str, heard: &[&str]) -> Term {
+    Term {
+        written: written.into(),
+        heard: heard.iter().map(|form| (*form).into()).collect(),
+    }
+}
+
 #[test]
-fn vocabulary_is_saved_and_applied_after_the_rules() {
+fn your_words_are_saved_with_the_latest_entry_winning() {
     let (dir, library) = fresh_library("vocabulary");
-    let words = vec![Word {
-        written: "Priya".into(),
-        heard: vec!["pria".into(), "pre ya".into()],
-    }];
-    library.set_vocabulary(words.clone()).unwrap();
-    let reopened = Library::open(&dir).unwrap();
-    assert_eq!(reopened.vocabulary(), words);
-    let pipeline = TextPipeline::for_settings(&reopened.settings(), &reopened.vocabulary());
+    let saved = library
+        .set_vocabulary(vec![
+            term("Priya", &["pria", "pre ya"]),
+            term("iOS", &[]),
+            term(" ", &["nothing"]),
+            term("Pria", &[]),
+            term("Priya", &["pree", "Pree"]),
+            term("IOS", &[]),
+        ])
+        .unwrap();
+    let expected = vec![term("Pria", &[]), term("Priya", &["pre ya", "pree"]), term("IOS", &[])];
+    assert_eq!(saved, expected);
+    assert_eq!(Library::open(&dir).unwrap().vocabulary(), expected);
+    let pipeline = TextPipeline::for_dictation(true, &saved);
     assert_eq!(
         pipeline.apply("Um, send it to pre ya today."),
         "Send it to Priya today."
     );
+}
+
+#[test]
+fn a_damaged_word_list_is_kept_aside() {
+    let (dir, library) = fresh_library("damaged-vocabulary");
+    library.set_vocabulary(vec![term("Priya", &[])]).unwrap();
+    std::fs::write(dir.join("vocabulary.json"), "[{\"written\": ").unwrap();
+    let reopened = Library::open(&dir).unwrap();
+    assert!(reopened.vocabulary().is_empty());
+    assert!(dir.join("vocabulary.damaged.json").exists());
 }
