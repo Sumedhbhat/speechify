@@ -15,8 +15,9 @@ export const samples = (clip: Clip): Float32Array => {
   let offset = 12
   while (offset + 8 <= bytes.length) {
     const size = view.getUint32(offset + 4, true)
-    if (bytes.toString("ascii", offset, offset + 4) === "data")
+    if (bytes.toString("ascii", offset, offset + 4) === "data") {
       return Float32Array.from({ length: size / 2 }, (_, i) => view.getInt16(offset + 8 + i * 2, true) / 32_768)
+    }
     offset += 8 + size + (size % 2)
   }
   throw new Error(`${clip.audio} has no audio`)

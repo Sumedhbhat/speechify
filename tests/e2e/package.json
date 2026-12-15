@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@speechify/core": "*",
+    "@speechify/transcribe-cpp": "*",
     "effect": "4.1.7"
   },
   "nx": {
