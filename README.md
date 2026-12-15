@@ -4,7 +4,11 @@ Hold Right Shift and speak. A local streaming speech model writes the text while
 
 [docs/design.md](docs/design.md) explains how it is built.
 
-## Run it
+## Install
+
+Download the installer for your system from the [latest release](https://github.com/Sumedhbhat/speechify/releases/latest), or the newest nightly from the [releases page](https://github.com/Sumedhbhat/speechify/releases). [docs/releases.md](docs/releases.md) explains the channels.
+
+## Run it from source
 
 You need Rust, Node, CMake and a C++ compiler. The speech library, [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), is built from source on the first build. On Linux, also install the ALSA, X11, Xtst, Xi, xkbcommon, WebKitGTK 4.1, appindicator and librsvg development packages.
 
