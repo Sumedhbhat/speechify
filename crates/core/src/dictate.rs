@@ -1,15 +1,20 @@
-use crate::{Dictation, Event, Feedback, Platform, Recognizer, Recording, Result};
+use crate::{Dictation, Event, Feedback, Platform, Recognizer, Recording, Result, TextPipeline};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 const SHORTEST_PRESS: Duration = Duration::from_millis(300);
 const POLL: Duration = Duration::from_millis(15);
 
-pub fn run(recognizer: &mut Recognizer, platform: &mut impl Platform, feedback: &mut impl Feedback) -> ! {
+pub fn run(
+    recognizer: &mut Recognizer,
+    cleanup: &TextPipeline,
+    platform: &mut impl Platform,
+    feedback: &mut impl Feedback,
+) -> ! {
     feedback.report(Event::Ready);
     loop {
         wait_for_press(platform);
-        if let Err(error) = dictate(recognizer, platform, feedback) {
+        if let Err(error) = dictate(recognizer, cleanup, platform, feedback) {
             feedback.report(Event::Failed(error.to_string()));
         }
     }
@@ -24,7 +29,12 @@ fn wait_for_press(platform: &impl Platform) {
     }
 }
 
-pub fn dictate(recognizer: &mut Recognizer, platform: &mut impl Platform, feedback: &mut impl Feedback) -> Result<()> {
+pub fn dictate(
+    recognizer: &mut Recognizer,
+    cleanup: &TextPipeline,
+    platform: &mut impl Platform,
+    feedback: &mut impl Feedback,
+) -> Result<()> {
     let pressed = Instant::now();
     let mut recording = platform.record()?;
     let mut dictation = recognizer.dictation()?;
@@ -36,7 +46,7 @@ pub fn dictate(recognizer: &mut Recognizer, platform: &mut impl Platform, feedba
         return Ok(());
     }
     dictation.feed(&tail)?;
-    let text = dictation.finish()?;
+    let text = cleanup.apply(&dictation.finish()?);
     feedback.report(Event::Finished(text.clone()));
     if !text.is_empty() {
         platform.paste(&text)?;

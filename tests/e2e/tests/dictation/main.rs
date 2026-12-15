@@ -3,7 +3,7 @@ mod replay;
 mod words;
 
 use replay::{Clip, Events, Replay};
-use speechify_core::{Recognizer, dictate};
+use speechify_core::{Recognizer, TextPipeline, dictate};
 
 const MOST_WORDS_WRONG: f32 = 0.15;
 
@@ -14,7 +14,7 @@ fn dictating_recorded_speech_streams_then_pastes_what_was_said() {
     for clip in Clip::all() {
         let mut replay = Replay::holding_key_through(&clip);
         let mut events = Events::default();
-        dictate(&mut recognizer, &mut replay, &mut events).unwrap();
+        dictate(&mut recognizer, &TextPipeline::rules(), &mut replay, &mut events).unwrap();
         assert!(
             events.heard_before_finish > 0,
             "{}: no live text before release",
@@ -43,7 +43,7 @@ fn a_short_tap_pastes_nothing() {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
     let mut replay = Replay::tapping_key();
     let mut events = Events::default();
-    dictate(&mut recognizer, &mut replay, &mut events).unwrap();
+    dictate(&mut recognizer, &TextPipeline::rules(), &mut replay, &mut events).unwrap();
     assert_eq!(events.cancelled, 1);
     assert!(replay.pasted.is_empty());
 }
