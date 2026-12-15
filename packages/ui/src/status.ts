@@ -1,6 +1,13 @@
 import type { Event, Settings, Term, Transcript } from "@speechify/core";
 
-export type Phase = "starting" | "downloading" | "loading" | "ready" | "listening" | "failed";
+export type Phase =
+  | "starting"
+  | "downloading"
+  | "loading"
+  | "ready"
+  | "listening"
+  | "polishing"
+  | "failed";
 
 export interface Status {
   readonly phase: Phase;
@@ -8,6 +15,7 @@ export interface Status {
   readonly live?: Transcript;
   readonly last?: string;
   readonly error?: string;
+  readonly notice?: string;
   readonly settings?: Settings;
   readonly terms?: ReadonlyArray<Term>;
   readonly saved: number;
@@ -15,13 +23,15 @@ export interface Status {
 
 export const initial: Status = { phase: "starting", saved: 0 };
 
-const settledPhases: ReadonlyArray<Phase> = ["ready", "listening"];
+const settledPhases: ReadonlyArray<Phase> = ["ready", "listening", "polishing"];
 
 export const next = (status: Status, event: Event): Status => {
-  const { live: _live, error: _error, ...rest } = status;
+  const { live: _live, error: _error, notice: _notice, ...rest } = status;
   if (event._tag === "SettingsChanged") return { ...status, settings: event.settings };
   if (event._tag === "VocabularyChanged") return { ...status, terms: event.terms };
   if (event._tag === "HistorySaved") return { ...status, saved: status.saved + 1 };
+  if (event._tag === "Polishing") return { ...status, phase: "polishing" };
+  if (event._tag === "Unpolished") return { ...status, notice: event.reason };
   switch (event._tag) {
     case "Downloading": {
       const { progress: _progress, ...withoutProgress } = rest;

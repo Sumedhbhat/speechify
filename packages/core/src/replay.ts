@@ -27,6 +27,8 @@ export const remember = (previous: Remembered, event: Event): Remembered => {
     case "VocabularyChanged":
       return { ...remembered, vocabulary: event };
     case "HistorySaved":
+    case "Polishing":
+    case "Unpolished":
       return remembered;
     case "Finished":
       return { ...afterDictation(remembered), finished: event };

@@ -1,4 +1,10 @@
-export { describe, type DictationError, PlatformError, RecognizerError } from "./errors.ts";
+export {
+  describe,
+  type DictationError,
+  PlatformError,
+  RecognizerError,
+  TextProblem,
+} from "./errors.ts";
 export { Command, CommandLine, Event, Message, MessageLine } from "./events.ts";
 export {
   changeSettings,
@@ -21,11 +27,13 @@ export { nothingRemembered, remember, type Remembered, snapshot } from "./replay
 export { run } from "./run.ts";
 export { start } from "./start.ts";
 export {
+  type Cleaned,
   rule,
   ruleStages,
   type TextChoices,
   TextPipeline,
   type TextStage,
 } from "./text/pipeline.ts";
+export { Chat, ModelServer } from "./text/polish/chat.ts";
 export { addTerm, removeTerm, resolveTerms, Term, Vocabulary } from "./text/terms.ts";
 export { fullText, Transcript } from "./transcript.ts";

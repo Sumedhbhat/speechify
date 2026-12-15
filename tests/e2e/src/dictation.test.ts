@@ -6,6 +6,7 @@ import {
   type Term,
   TextPipeline,
 } from "@speechify/core";
+import { ChatLive } from "@speechify/os/chat";
 import { LibraryIn } from "@speechify/os/library";
 import * as TranscribeCpp from "@speechify/transcribe-cpp";
 import { Context, Effect, Exit, Layer, ManagedRuntime, Scope } from "effect";
@@ -15,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { type Clip, clips } from "./clips.ts";
+import { fakeChat } from "./fakeChat.ts";
 import { modelPath } from "./model.ts";
 import { makeReplay } from "./replay.ts";
 import { errorRate } from "./words.ts";
@@ -43,7 +45,7 @@ before(async () => {
       Layer.mergeAll(
         replay.platform,
         TranscribeCpp.layer(model),
-        TextPipeline.rules,
+        TextPipeline.rules.pipe(Layer.provideMerge(ChatLive)),
         Layer.succeed(Library, library),
       ),
     ),
@@ -151,14 +153,29 @@ test("a double tap with the chosen key keeps listening until the next tap of tha
   );
 });
 
-test("a tap followed by an ordinary hold ends when the key is released, with your words", async () => {
+test("a tap followed by an ordinary hold ends when the key is released, with your words and the model", async () => {
   const [, clip] = clips;
   assert.ok(clip);
   const understand = { written: "UNDERSTAND", heard: ["understand"] };
+  const shouting = await fakeChat((said) => said.toUpperCase());
   const scenario = Effect.gen(function* () {
     yield* replay.tapThenHold(clip, "RightShift");
     const pasted = yield* pastesClip(clip);
     assert.ok(pasted.includes("UNDERSTAND"), `your words apply: ${pasted}`);
+    assert.equal(pasted, pasted.toUpperCase(), "the model's answer is pasted");
   });
-  await perform(withSettings({ handsFree: true }, scenario, [understand]));
+  try {
+    await perform(
+      withSettings({ handsFree: true, polish: true, polishUrl: shouting.url }, scenario, [
+        understand,
+      ]),
+    );
+    assert.ok(
+      shouting.requests.some((request) => request.path === "/api/generate"),
+      "the model is woken on the press",
+    );
+    assert.equal(shouting.chats().length, 1, "one dictation asks the model once");
+  } finally {
+    await shouting.close();
+  }
 });
