@@ -39,6 +39,9 @@ jobs:
         with:
           path: .build/models
           key: models-${{ hashFiles('tests/e2e/src/model.ts') }}
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: npm run lint
       - name: Typecheck
         run: npx nx run-many -t typecheck
       - name: Test

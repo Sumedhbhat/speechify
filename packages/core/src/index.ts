@@ -1,13 +1,6 @@
-export type { StreamText } from "transcribe-cpp"
-export { run } from "./dictate.ts"
-export {
-  type Event,
-  Feedback,
-  type KeyEvent,
-  Keys,
-  Microphone,
-  Paste,
-  PlatformError,
-  type Recording
-} from "./platform.ts"
-export { Recognizer, RecognizerError } from "./recognizer.ts"
+export { describe, type DictationError, PlatformError, RecognizerError } from "./errors.ts"
+export type { Event } from "./events.ts"
+export { Feedback, Keys, Microphone, Paste, type Recording, type ShortcutEvent } from "./platform.ts"
+export { Recognizer, sampleRate } from "./recognizer.ts"
+export { run } from "./run.ts"
+export { fullText, type Transcript } from "./transcript.ts"
