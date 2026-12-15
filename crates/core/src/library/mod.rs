@@ -48,7 +48,9 @@ impl Library {
         Ok(Library {
             dir: dir.to_path_buf(),
             settings: Arc::new(RwLock::new(files::load_or_default(&dir.join(SETTINGS))?)),
-            vocabulary: Arc::new(RwLock::new(resolve(files::load_or_default(&dir.join(VOCABULARY))?))),
+            vocabulary: Arc::new(RwLock::new(resolve(&files::load_or_default::<Vec<Term>>(
+                &dir.join(VOCABULARY),
+            )?))),
         })
     }
 
@@ -67,7 +69,7 @@ impl Library {
         self.vocabulary.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    pub fn set_vocabulary(&self, terms: Vec<Term>) -> Result<Vec<Term>> {
+    pub fn set_vocabulary(&self, terms: &[Term]) -> Result<Vec<Term>> {
         let terms = resolve(terms);
         let mut current = self.vocabulary.write().unwrap_or_else(PoisonError::into_inner);
         files::save(&self.dir.join(VOCABULARY), &terms)?;

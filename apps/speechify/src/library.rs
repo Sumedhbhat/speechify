@@ -40,5 +40,5 @@ pub fn vocabulary(library: State<'_, Library>) -> Vec<Term> {
     reason = "Tauri passes managed state and arguments by value"
 )]
 pub fn set_vocabulary(library: State<'_, Library>, terms: Vec<Term>) -> Result<Vec<Term>, String> {
-    library.set_vocabulary(terms).map_err(|error| error.to_string())
+    library.set_vocabulary(&terms).map_err(|error| error.to_string())
 }

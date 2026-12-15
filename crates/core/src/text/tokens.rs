@@ -53,7 +53,7 @@ pub fn ends_sentence(punctuation: &str) -> bool {
     punctuation.contains(['.', '!', '?'])
 }
 
-pub const LINE_BREAKS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
+pub const LINE_BREAKS: [char; 7] = ['\n', '\r', '\u{0B}', '\u{0C}', '\u{85}', '\u{2028}', '\u{2029}'];
 
 pub type Kept = HashSet<String>;
 
