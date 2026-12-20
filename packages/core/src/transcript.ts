@@ -1,6 +1,6 @@
 export interface Transcript {
-  readonly committed: string
-  readonly tentative: string
+  readonly committed: string;
+  readonly tentative: string;
 }
 
-export const fullText = ({ committed, tentative }: Transcript) => (committed + tentative).trim()
+export const fullText = ({ committed, tentative }: Transcript) => (committed + tentative).trim();

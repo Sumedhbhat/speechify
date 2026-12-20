@@ -1,11 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "typescript",
-    "import",
-    "node",
-    "unicorn"
-  ],
+  "plugins": ["typescript", "import", "node", "unicorn"],
   "categories": {
     "correctness": "error",
     "suspicious": "error"
@@ -14,9 +9,7 @@
     "no-console": [
       "error",
       {
-        "allow": [
-          "error"
-        ]
+        "allow": ["error"]
       }
     ],
     "typescript/no-explicit-any": "error",
@@ -25,19 +18,11 @@
   },
   "overrides": [
     {
-      "files": [
-        "tests/**",
-        "packages/os/src/terminal.ts",
-        "**/fetch-model.ts"
-      ],
+      "files": ["tests/**", "packages/os/src/terminal.ts", "**/fetch-model.ts"],
       "rules": {
         "no-console": "off"
       }
     }
   ],
-  "ignorePatterns": [
-    "**/node_modules",
-    ".nx",
-    ".build"
-  ]
+  "ignorePatterns": ["**/node_modules", ".nx", ".build"]
 }

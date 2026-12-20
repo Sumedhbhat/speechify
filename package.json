@@ -1,31 +1,36 @@
 {
   "name": "speechify",
   "private": true,
-  "type": "module",
-  "engines": {
-    "node": ">=24"
-  },
   "workspaces": [
     "packages/*",
     "apps/*",
     "tests/*"
   ],
+  "type": "module",
   "scripts": {
     "start": "node apps/speechify/src/main.ts",
     "check": "nx run-many -t typecheck",
-    "lint": "oxlint && dprint check",
-    "format": "oxlint --fix && dprint fmt",
-    "test": "nx run-many -t test"
+    "lint": "oxlint",
+    "test": "nx run-many -t test",
+    "prepare": "husky",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.5",
     "@types/node": "24.19.4",
-    "dprint": "0.66.1",
+    "husky": "9.1.7",
     "nx": "24.1.0",
+    "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "typescript": "6.0.3"
   },
   "overrides": {
     "minimatch": "^11.0.10"
-  }
+  },
+  "engines": {
+    "bun": ">=1.4.5",
+    "node": ">=24"
+  },
+  "packageManager": "bun@1.4.5"
 }

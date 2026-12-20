@@ -6,11 +6,11 @@ For now it is a background program started from a terminal. [docs/design.md](doc
 
 ## Run
 
-You need Node 24 and a streaming transcribe.cpp model, for example Parakeet Unified (`parakeet-unified-en-0.6b-Q8_0.gguf`).
+You need Bun 1.4.5 to install packages, Node 24 to run the program, and a streaming transcribe.cpp model, for example Parakeet Unified (`parakeet-unified-en-0.6b-Q8_0.gguf`).
 
 ```sh
-npm ci
-npm start -- path/to/model.gguf     # or: SPEECHIFY_MODEL=path/to/model.gguf npm start
+bun install
+bun start path/to/model.gguf     # or: SPEECHIFY_MODEL=path/to/model.gguf bun start
 ```
 
 Presses shorter than 300 ms are ignored. Ctrl+C quits.
@@ -18,16 +18,17 @@ Presses shorter than 300 ms are ignored. Ctrl+C quits.
 ## Check
 
 ```sh
-npm run check     # typecheck every project
-npm run lint      # oxlint and dprint
-npm test          # downloads the test model once, then plays recorded speech through the program
+bun run check     # typecheck every project
+bun run fmt:check # oxfmt; bun run fmt rewrites files
+bun run lint      # oxlint
+bun run test      # downloads the test model once, then plays recorded speech through the program
 ```
 
 The test holds a replayed key through eight recorded clips, feeds them to the real model, and checks the live text and the pasted text against the human transcripts.
 
 ## Layout
 
-An [Nx](https://nx.dev) workspace over npm workspaces.
+An [Nx](https://nx.dev) workspace over Bun workspaces.
 
 | Project           | Directory         | What it is                                                                                       |
 | ----------------- | ----------------- | ------------------------------------------------------------------------------------------------ |
