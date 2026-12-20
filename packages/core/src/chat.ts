@@ -8,7 +8,13 @@ export interface ModelServer {
 
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-export const serverAddress = (server: ModelServer) => server.url.trim().replace(/\/+$/, "");
+const withoutTrailingSlashes = (text: string) => {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end -= 1;
+  return text.slice(0, end);
+};
+
+export const serverAddress = (server: ModelServer) => withoutTrailingSlashes(server.url.trim());
 
 export const speaksOpenAi = (server: ModelServer) => serverAddress(server).endsWith("/v1");
 
