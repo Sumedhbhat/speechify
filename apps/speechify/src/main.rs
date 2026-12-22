@@ -15,5 +15,6 @@ fn start() -> Result<()> {
         .ok_or("usage: speechify <streaming-model.gguf>, or set SPEECHIFY_MODEL")?;
     let mut recognizer = Recognizer::load(&path)?;
     let mut desktop = Desktop::new()?;
-    speechify_core::run(&mut recognizer, &mut desktop, &mut Terminal)
+    speechify_core::run(&mut recognizer, &mut desktop, &mut Terminal)?;
+    Err("the keyboard can no longer be heard".into())
 }

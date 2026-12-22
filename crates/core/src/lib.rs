@@ -1,10 +1,11 @@
 mod dictate;
+mod listen;
 mod platform;
 mod recognizer;
 mod transcript;
 
-pub use dictate::{dictate, run};
-pub use platform::{Event, Feedback, Platform, Recording};
+pub use dictate::run;
+pub use platform::{Event, Feedback, KeyEvent, Listener, Microphone, Platform};
 pub use recognizer::{Dictation, Recognizer};
 pub use transcript::Transcript;
 

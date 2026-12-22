@@ -18,3 +18,10 @@ tasks:
       - "group://rust"
     options:
       cache: false
+  keyboard:
+    command: "cargo test --release --locked --test keyboard -- --ignored"
+    inputs:
+      - "**/*"
+      - "group://rust"
+    options:
+      cache: false
