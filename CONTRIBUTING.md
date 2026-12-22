@@ -18,7 +18,7 @@ Install these before the first build. Without the `-dev` packages the build stop
 ```sh
 sudo apt-get update
 sudo apt-get install -y build-essential cmake curl git pkg-config \
-  libasound2-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev \
+  libasound2-dev libxkbcommon-dev \
   libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
 ```
 
@@ -28,7 +28,7 @@ Then install Node 24 from [nodejs.org](https://nodejs.org), and Rust:
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-Use an X11 session. On Wayland, the global key and pasting into other apps don't work.
+Use an X11 session. On Wayland, the global key and pasting into other apps don't work: Speechify starts, but only hears the key while an X11 app has the focus.
 
 ### macOS
 
@@ -76,6 +76,12 @@ npx moon run e2e:test ui-e2e:test
 
 `e2e:test` holds a replayed key through eight recorded clips, feeds them to the real model and checks the live and pasted text against the human transcripts. It needs no microphone. `ui-e2e:test` drives the window in Chromium with a fake of Tauri's IPC.
 
+To check that real key presses arrive, run this in a desktop session. It taps the real Right Shift key. On macOS, allow Accessibility for the terminal first. On Linux it needs X11, or a virtual screen (`sudo apt-get install -y xvfb`, then put `xvfb-run -a` in front).
+
+```sh
+npx moon run e2e:keyboard
+```
+
 If you change a type the window receives from Rust, run `npx moon run speechify:bindings` and commit the result.
 
 ## 5. Build an installer
@@ -95,7 +101,8 @@ A library the finished app loads on Linux must also be listed under `bundle.linu
 | `The system library … was not found`, or `Package … was not found in the pkg-config search path` | Install the Linux packages in step 1. |
 | rust-analyzer: `Failed to run build scripts of some packages` | Run `cargo check --workspace --all-targets` to see the real error, which is usually a missing package from step 1. Fix it, then restart the language server. |
 | rust-analyzer: `Failed to discover workspace` | It started before `Cargo.toml` was there, for example on another branch. Restart the language server. |
-| `cannot read the keyboard` | Allow Accessibility on macOS, or use an X11 session on Linux. |
+| `cannot read the keyboard` | Use an X11 session on Linux. |
+| `Speechify needs permission to hear its key` | Allow Accessibility on macOS, then start Speechify again. |
 
 ## Keep this guide true
 

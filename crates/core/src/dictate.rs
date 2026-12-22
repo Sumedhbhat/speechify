@@ -1,70 +1,94 @@
-use crate::{Dictation, Event, Feedback, Platform, Recognizer, Recording, Result, TextPipeline};
-use std::thread::sleep;
-use std::time::{Duration, Instant};
-
-const SHORTEST_PRESS: Duration = Duration::from_millis(300);
-const POLL: Duration = Duration::from_millis(15);
+use crate::listen::{Job, Press, listen};
+use crate::platform::Released;
+use crate::{Event, Feedback, Platform, Recognizer, Result, TextPipeline};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
 
 pub fn run(
     recognizer: &mut Recognizer,
     cleanup: &TextPipeline,
     platform: &mut impl Platform,
     feedback: &mut impl Feedback,
-) -> ! {
+) -> Result<()> {
+    let keys = platform.keys()?;
+    let microphone = platform.microphone();
+    let key_down = &AtomicBool::new(false);
+    let (sender, jobs) = channel();
     feedback.report(Event::Ready);
-    loop {
-        wait_for_press(platform);
-        if let Err(error) = dictate(recognizer, cleanup, platform, feedback) {
-            feedback.report(Event::Failed(error.to_string()));
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            listen(&keys, &microphone, key_down, &sender);
+        });
+        let mut writer = Writer {
+            cleanup,
+            platform,
+            feedback,
+            key_down,
+            unpasted: VecDeque::new(),
+        };
+        for job in jobs {
+            match job {
+                Job::Dictate(press) => writer.dictate(recognizer, &press),
+                Job::KeyUp => writer.paste_unless_key_is_down(),
+            }
         }
-    }
-}
-
-fn wait_for_press(platform: &impl Platform) {
-    while platform.key_held() {
-        sleep(POLL);
-    }
-    while !platform.key_held() {
-        sleep(POLL);
-    }
-}
-
-pub fn dictate(
-    recognizer: &mut Recognizer,
-    cleanup: &TextPipeline,
-    platform: &mut impl Platform,
-    feedback: &mut impl Feedback,
-) -> Result<()> {
-    let pressed = Instant::now();
-    let mut recording = platform.record()?;
-    let mut dictation = recognizer.dictation()?;
-    stream_while_held(platform, &mut recording, &mut dictation, feedback)?;
-    let held = pressed.elapsed();
-    let tail = recording.stop()?;
-    if held < SHORTEST_PRESS {
-        feedback.report(Event::Cancelled);
-        return Ok(());
-    }
-    dictation.feed(&tail)?;
-    let text = cleanup.apply(&dictation.finish()?);
-    feedback.report(Event::Finished(text.clone()));
-    if !text.is_empty() {
-        platform.paste(&text)?;
-    }
+    });
     Ok(())
 }
 
-fn stream_while_held<P: Platform>(
-    platform: &P,
-    recording: &mut P::Recording,
-    dictation: &mut Dictation<'_>,
-    feedback: &mut impl Feedback,
-) -> Result<()> {
-    while platform.key_held() {
-        if let Some(text) = dictation.feed(&recording.take()?)? {
-            feedback.report(Event::Heard(text));
+struct Writer<'a, P, F> {
+    cleanup: &'a TextPipeline,
+    platform: &'a mut P,
+    feedback: &'a mut F,
+    key_down: &'a AtomicBool,
+    unpasted: VecDeque<String>,
+}
+
+impl<P: Platform, F: Feedback> Writer<'_, P, F> {
+    fn dictate<R>(&mut self, recognizer: &mut Recognizer, press: &Press<R>) {
+        if let Err(error) = self.write_down(recognizer, press) {
+            press.close_microphone();
+            self.fail(error.as_ref());
         }
-        sleep(POLL);
     }
-    Ok(())
+
+    fn write_down<R>(&mut self, recognizer: &mut Recognizer, press: &Press<R>) -> Result<()> {
+        let mut dictation = recognizer.dictation()?;
+        let (tail, released) = loop {
+            let (samples, released) = press.hear()?;
+            self.paste_unless_key_is_down();
+            if let Some(released) = released {
+                break (samples, released);
+            }
+            if let Some(text) = dictation.feed(&samples)? {
+                self.feedback.report(Event::Heard(text));
+            }
+        };
+        if matches!(released, Released::TooSoon) {
+            self.feedback.report(Event::Cancelled);
+            return Ok(());
+        }
+        dictation.feed(&tail)?;
+        let text = self.cleanup.apply(&dictation.finish()?);
+        self.feedback.report(Event::Finished(text.clone()));
+        if !text.is_empty() {
+            self.unpasted.push_back(text);
+            self.paste_unless_key_is_down();
+        }
+        Ok(())
+    }
+
+    fn paste_unless_key_is_down(&mut self) {
+        while !self.key_down.load(Ordering::SeqCst) {
+            let Some(text) = self.unpasted.pop_front() else { return };
+            if let Err(error) = self.platform.paste(&text) {
+                self.fail(error.as_ref());
+            }
+        }
+    }
+
+    fn fail(&mut self, error: &(dyn std::error::Error + Send + Sync)) {
+        self.feedback.report(Event::Failed(error.to_string()));
+    }
 }
