@@ -5,7 +5,6 @@ Offline evaluation of the engine on recorded clips. It calls `pipeline::run`, `p
 Everything it downloads and writes lives under `/workspaces/.cache-speechify/eval` (`$EVAL` below). Run from the repository root:
 
 ```bash
-export SPEECHIFY_NATIVE_DIR=/path/to/native/lib
 EVAL=/workspaces/.cache-speechify/eval
 
 python3 tools/performance/bench/prepare.py        # clips, $EVAL/manifest.json, $EVAL/cases-new.json

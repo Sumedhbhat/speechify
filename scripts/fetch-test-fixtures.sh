@@ -13,8 +13,6 @@ stream_url="${TEST_STREAM_MODEL_URL:-https://huggingface.co/handy-computer/moons
 stream_model_sha256="${TEST_STREAM_MODEL_SHA256:-930e4622ad3a24158b91406c30c977fa6a26b34cb32d6ac3e57cfb23383a869e}"
 stream_model="$root/.build/models/moonshine-streaming-tiny-Q8_0.gguf"
 
-"$python" "$root/scripts/fetch-native.py"
-
 mkdir -p "$root/.build" "$(dirname "$model")"
 check() { "$python" -c "import hashlib,sys; sys.exit(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest() != sys.argv[2])" "$1" "$2"; }
 fetch() {
@@ -38,15 +36,12 @@ fetch "$model" "$model_url" "$model_sha256"
 fetch "$token_model" "$token_url" "$token_model_sha256"
 fetch "$stream_model" "$stream_url" "$stream_model_sha256"
 
-native="$root/desktop/resources/native"
 if command -v cygpath >/dev/null 2>&1; then
-  native="$(cygpath -m "$native")"
   model="$(cygpath -m "$model")"
   token_model="$(cygpath -m "$token_model")"
   stream_model="$(cygpath -m "$stream_model")"
 fi
 cat > "$root/.build/test-env.sh" <<EOF
-export SPEECHIFY_NATIVE_DIR="$native"
 export SPEECHIFY_TEST_MODEL="$model"
 export SPEECHIFY_TEST_TOKEN_MODEL="$token_model"
 export SPEECHIFY_TEST_STREAM_MODEL="$stream_model"

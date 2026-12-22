@@ -7,7 +7,7 @@ mod linux {
     use crate::support::world::*;
     use crate::support::*;
     use serde_json::{json, Value};
-    use speechify_core::catalog;
+    use speechify_core::{audio, catalog};
     use std::path::PathBuf;
     use std::process::Command;
     use std::time::{Duration, Instant};
@@ -90,10 +90,15 @@ mod linux {
         let mut twice = desk::speech();
         twice.extend(vec![0; 16_000]);
         twice.extend(desk::speech());
-        twice.extend(vec![0; 48_000]);
-        hold(world, &["Shift_R"], &twice);
+        world.target.focus();
+        world.target.press("Shift_R");
+        world.events.bar("listening");
+        desk::say(&twice).wait().unwrap();
+        eventually("cleanup to start while listening", || {
+            world.server.requests("POST /api/chat").len() > asked
+        });
+        world.target.release("Shift_R");
         assert!(pasted(world).to_lowercase().contains("country"));
-        assert!(world.server.requests("POST /api/chat").len() > asked);
         assert!(diagnostics().contains("stage=speech.detect ok"));
         settings(world, |settings| {
             settings["speech"]["remote_url"] = json!(world.server.url("/v1"))
@@ -197,6 +202,18 @@ mod linux {
         assert!(refuse(&world.app, "pull_rewrite_model", json!({})).contains("model"));
         call(&world.app, "copy_text", json!({"text": "copied from the history page"}));
         assert_eq!(desk::clipboard_text().as_deref(), Some("copied from the history page"));
+    }
+
+    fn a_short_dictation_finishes_the_live_stream(world: &World) {
+        let ended = || diagnostics().matches("stage=speech.stream_end ok").count();
+        let before = ended();
+        fresh(world);
+        let opening = &desk::speech()[..3 * audio::RATE as usize];
+        hold(world, &["Shift_R"], opening);
+        let text = pasted(world);
+        finished(world);
+        assert!(text.to_lowercase().contains("my fellow"), "{text}");
+        assert_eq!(ended(), before + 1);
     }
 
     fn vocabulary_snippets_notes_and_rules_are_kept(world: &World) {
@@ -667,6 +684,10 @@ mod linux {
             (
                 "history can be read, corrected and exported",
                 history_can_be_read_corrected_and_exported,
+            ),
+            (
+                "a short dictation finishes the live stream",
+                a_short_dictation_finishes_the_live_stream,
             ),
             (
                 "vocabulary, snippets, notes and rules are kept",

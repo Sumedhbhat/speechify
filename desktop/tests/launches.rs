@@ -30,7 +30,6 @@ impl Session {
             "ALSA_CONFIG_PATH",
             "ALSA_PLUGIN_DIR",
             "LD_LIBRARY_PATH",
-            "SPEECHIFY_NATIVE_DIR",
         ]
         .iter()
         .filter_map(|name| std::env::var(name).ok().map(|value| (name.to_string(), value)))
@@ -109,10 +108,6 @@ impl Session {
         self.envs.push((name.into(), value.into()));
     }
 
-    fn unset(&mut self, name: &str) {
-        self.envs.retain(|(known, _)| known != name);
-    }
-
     fn command(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(BINARY);
         command
@@ -171,40 +166,17 @@ fn the_version_is_printed() {
 #[test]
 fn compute_devices_are_listed_by_a_child_process() {
     let session = Session::start("probe");
-    let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").expect("run scripts/fetch-test-fixtures.sh first");
-    let output = session.command(&["--probe-devices", &runtime]).output().unwrap();
+    let output = session.command(&["--probe-devices"]).output().unwrap();
     assert!(output.status.success());
     let devices: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(!devices.as_array().unwrap().is_empty());
 }
 
-fn bundled() -> PathBuf {
-    Path::new(BINARY).parent().unwrap().join("resources")
-}
-
-struct Aside(PathBuf);
-
-impl Aside {
-    fn move_away(path: PathBuf) -> Aside {
-        let aside = path.with_extension("aside");
-        std::fs::rename(&path, &aside).unwrap();
-        Aside(path)
-    }
-}
-
-impl Drop for Aside {
-    fn drop(&mut self) {
-        std::fs::rename(self.0.with_extension("aside"), &self.0).unwrap();
-    }
-}
-
 #[test]
 fn a_foreground_start_in_a_wayland_session_opens_the_window() {
     let _serial = desk::serial();
-    let _aside = Aside::move_away(bundled());
     let mut session = Session::start("wayland");
     session.set("XDG_SESSION_TYPE", "wayland");
-    session.unset("SPEECHIFY_NATIVE_DIR");
     let mut child = session.launch(&[]);
     desk::eventually("the main window", || {
         desk::mapped_titles().contains(&"Speechify".to_string())
@@ -248,21 +220,22 @@ fn a_toggle_start_records_at_once_and_quitting_restores_sound() {
     std::fs::create_dir_all(&logs).unwrap();
     std::fs::write(logs.join("diagnostics.log"), "x".repeat(1024 * 1024 - 100) + "\n").unwrap();
     std::fs::write(logs.join("diagnostics.previous.log"), "an older log\n").unwrap();
-    assert!(bundled().exists());
-    let mut without_override = Session { ..session };
-    without_override.unset("SPEECHIFY_NATIVE_DIR");
-    let child = without_override.launch(&["--toggle"]);
-    desk::eventually("muting", || !without_override.wpctl().is_empty());
-    desk::eventually("recording", || {
-        without_override.diagnostics().contains("stage=bar listening")
-    });
+    let detector = Path::new(BINARY)
+        .parent()
+        .unwrap()
+        .join("resources")
+        .join(speechify_core::native::DETECTOR_FILE);
+    assert!(detector.is_file(), "{}", detector.display());
+    let child = session.launch(&["--toggle"]);
+    desk::eventually("muting", || !session.wpctl().is_empty());
+    desk::eventually("recording", || session.diagnostics().contains("stage=bar listening"));
     std::thread::sleep(Duration::from_millis(500));
-    without_override.quit(child);
+    session.quit(child);
     assert_eq!(
-        without_override.wpctl(),
+        session.wpctl(),
         vec!["set-mute @DEFAULT_AUDIO_SINK@ 1", "set-mute @DEFAULT_AUDIO_SINK@ 0"]
     );
-    let store = Store::open(&without_override.data_dir().join("speechify.db")).unwrap();
+    let store = Store::open(&session.data_dir().join("speechify.db")).unwrap();
     assert!(store.last().is_none());
     let previous = std::fs::read_to_string(logs.join("diagnostics.previous.log")).unwrap();
     assert!(previous.starts_with("xxxx"));

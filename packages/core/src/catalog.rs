@@ -99,18 +99,6 @@ pub enum DeviceClass {
     Other,
 }
 
-impl DeviceClass {
-    /// From the runtime's `transcribe_device_type` code.
-    pub fn from_code(code: i32) -> DeviceClass {
-        match code {
-            0 => DeviceClass::Cpu,
-            1 => DeviceClass::Gpu,
-            2 => DeviceClass::IntegratedGpu,
-            _ => DeviceClass::Other,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
     pub name: String,

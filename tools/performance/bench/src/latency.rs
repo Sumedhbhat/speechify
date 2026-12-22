@@ -6,7 +6,7 @@ use speechify_core::{
     context::Category,
     diff,
     llm::{Chat, Rewriter},
-    native::{Detector, Engine, DETECTOR_FILE},
+    native::{Detector, Engine},
     pipeline::recognize::{Cuts, Live},
     pipeline::{self, Destination, Draft, Outcome, Request},
     services::RewriteCircuit,
@@ -99,12 +99,10 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
         return Err(format!("Unknown mode {unknown}: use whole, live or pieces"));
     }
     let clips: Vec<Clip> = read(manifest)?;
-    let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").map_err(|e| e.to_string())?;
-    let runtime = Path::new(&runtime);
     let path = catalog::path(&Path::new(ROOT).join("models"), &catalog::find(model)?);
     let device = std::env::var("LIVE_DEVICE").unwrap_or_else(|_| "cpu".into());
-    let detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), &device)?;
-    let mut engine = Engine::open(runtime, &path, &device)?.with_detector(detector);
+    let detector = Detector::open(&crate::detector_path(), &device)?;
+    let mut engine = Engine::open(&path, &device)?.with_detector(detector);
     let mut settings_for_run = settings();
     settings_for_run.speech.device = device.clone();
     let store = Store::memory();
@@ -212,11 +210,9 @@ pub fn run(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usi
 
 pub fn blocks(manifest: &Path, output: &Path, model: &str, seconds: f64, limit: usize) -> Result<()> {
     let clips: Vec<Clip> = read(manifest)?;
-    let runtime = std::env::var("SPEECHIFY_NATIVE_DIR").map_err(|e| e.to_string())?;
-    let runtime = Path::new(&runtime);
     let path = catalog::path(&Path::new(ROOT).join("models"), &catalog::find(model)?);
-    let detector = Detector::open(runtime, &runtime.join(DETECTOR_FILE), "cpu")?;
-    let mut engine = Engine::open(runtime, &path, "cpu")?.with_detector(detector);
+    let detector = Detector::open(&crate::detector_path(), "cpu")?;
+    let mut engine = Engine::open(&path, "cpu")?.with_detector(detector);
     let url = std::env::var("LIVE_LLM_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
     let llm_model = std::env::var("LIVE_LLM_MODEL").unwrap_or_else(|_| "gemma3:1b".into());
     let chat = Chat::new(&url, "", &llm_model, Duration::from_secs(600));

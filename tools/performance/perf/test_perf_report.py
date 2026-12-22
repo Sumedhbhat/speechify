@@ -148,7 +148,7 @@ class Render(unittest.TestCase):
         body = perf_report.render(current, doc(confirmed(everywhere())), "", same_build=["linux", "windows"])
         self.assertIn("On Linux, Windows this branch's `perf` build is the same as `main`'s, so `main` was not run again", body)
         self.assertIn("\n\nOn Linux, Windows", body)
-        self.assertIn("Both would run with this branch's speech runtime, models, language model server and scenarios", body)
+        self.assertIn("Each build uses its own speech runtime, with this branch's models, language model server and scenarios", body)
         self.assertIn("| Time to text | 1300 ms, spread 0% | 1300 ms, spread 0% (main: 1000 ms, spread 0%, +30% ⚠️) | 1300 ms, spread 0% |", body)
         self.assertIn("Worse than main: Time to text on macOS; Speed on macOS.", body)
 

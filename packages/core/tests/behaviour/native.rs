@@ -1,14 +1,9 @@
-use speechify_core::asr::{Hint, Recognizer, Streamed, NOT_STREAMING};
+use speechify_core::asr::{CancelToken, Hint, Recognizer, Streamed, NOT_STREAMING};
 use speechify_core::native::*;
 use std::path::PathBuf;
-use std::ptr;
-use std::sync::atomic::AtomicBool;
-use std::sync::OnceLock;
 
-fn fixture() -> Option<(PathBuf, PathBuf)> {
-    let found = std::env::var_os("SPEECHIFY_NATIVE_DIR")
-        .zip(std::env::var_os("SPEECHIFY_TEST_MODEL"))
-        .map(|(a, b)| (PathBuf::from(a), PathBuf::from(b)));
+fn fixture() -> Option<PathBuf> {
+    let found = std::env::var_os("SPEECHIFY_TEST_MODEL").map(PathBuf::from);
     assert!(
         found.is_some() || std::env::var_os("SPEECHIFY_REQUIRE_NATIVE").is_none(),
         "native fixture missing"
@@ -17,32 +12,61 @@ fn fixture() -> Option<(PathBuf, PathBuf)> {
 }
 
 #[test]
-fn status_codes_read_like_sentences() {
-    assert!(check(0).is_ok());
-    for (code, word) in [
-        (3, "missing"),
-        (4, "damaged"),
-        (7, "memory"),
-        (8, "graphics driver"),
-        (10, "language"),
-        (17, "too long"),
-        (99, "code 99"),
+fn speech_errors_read_like_sentences() {
+    use transcribe_cpp::Error::*;
+    for (error, word) in [
+        (ModelFileNotFound(String::new()), "missing"),
+        (ModelLoad(String::new()), "damaged"),
+        (OutOfMemory(String::new()), "memory"),
+        (Backend(String::new()), "graphics driver"),
+        (InputTooLong(String::new()), "too long"),
+        (Other("unknown".into()), "unknown"),
     ] {
-        assert!(check(code).unwrap_err().contains(word), "{code}");
+        assert!(explain(error).contains(word));
     }
-    assert_eq!(c_string("a\0b").to_str().unwrap(), "a b");
-    assert!(abi_size_is_supported(40, 40 + SPARE_BYTES) && abi_size_is_supported(48 + SPARE_BYTES, 48 + SPARE_BYTES));
-    assert!(!abi_size_is_supported(200, 100) && !abi_size_is_supported(8, 16 + SPARE_BYTES));
+}
+
+#[test]
+fn the_linked_engine_matches_the_bindings_and_device_choices() {
+    use transcribe_cpp::Backend;
+    assert_eq!(transcribe_cpp::version(), transcribe_cpp::compiled_version());
+    assert_eq!(backend("auto"), Backend::Auto);
+    assert_eq!(backend("metal"), Backend::Metal);
+    assert_eq!(backend("cuda"), Backend::Cuda);
+    assert_eq!(backend("vulkan"), Backend::Vulkan);
     assert!(trusted("vulkan NVIDIA GeForce RTX 4060") && !trusted("metal Apple Paravirtual device"));
-    assert_eq!(unsafe { read_c_string_lossy(ptr::null()) }, "");
-    assert_eq!(unsafe { read_utf8_lossy(ptr::null(), 4) }, "");
-    assert_eq!(unsafe { read_utf8_lossy(c"words".as_ptr(), 4) }, "word");
+}
+
+#[test]
+fn gpu_selection_requires_a_restart_after_cpu_only_registration() {
+    use transcribe_cpp::BackendMask;
+    assert!(check_device("vulkan", BackendMask::CPU)
+        .unwrap_err()
+        .contains("Restart"));
+    assert!(check_device("cpu", BackendMask::ALL).is_ok());
+    assert!(check_device("auto", BackendMask::ALL).is_ok());
+}
+
+#[test]
+fn recognition_requests_punctuation_only_when_supported() {
+    use transcribe_cpp::Pnc;
+    assert_eq!(Engine::run_options(&[], "", true).unwrap().pnc, Pnc::On);
+    assert_eq!(Engine::run_options(&[], "", false).unwrap().pnc, Pnc::Default);
+}
+
+#[test]
+fn a_truncated_stream_must_not_be_pasted() {
+    let partial = Streamed {
+        full: "unfinished".to_string(),
+        ..Streamed::default()
+    };
+    assert!(complete(partial, true).unwrap_err().contains("too long"));
 }
 
 #[test]
 fn transcribes_speech_on_the_cpu() {
-    let Some((runtime, model)) = fixture() else { return };
-    let mut engine = Engine::open(&runtime, &model, "cpu").unwrap();
+    let Some(model) = fixture() else { return };
+    let mut engine = Engine::open(&model, "cpu").unwrap();
     assert!(engine.device().starts_with("cpu"), "{}", engine.device());
     assert_eq!(engine.name(), model.file_stem().unwrap().to_string_lossy());
     assert!(engine.supports_vocabulary());
@@ -62,7 +86,8 @@ fn transcribes_speech_on_the_cpu() {
     assert!(text.contains("ask not what your country can do for you"), "{text}");
     assert!(engine.heard().is_empty());
     engine.transcribe(&vec![0.0; 16_000], &Hint::default()).unwrap();
-    let stopped = AtomicBool::new(true);
+    let stopped = CancelToken::new();
+    stopped.cancel();
     assert_eq!(
         engine.transcribe_until(&audio, &Hint::default(), &stopped).unwrap_err(),
         "Recognition was stopped"
@@ -72,26 +97,25 @@ fn transcribes_speech_on_the_cpu() {
         .unwrap()
         .to_lowercase()
         .contains("country"));
-    let fallback = Engine::open_if(&runtime, &model, "cpu", |_| false).unwrap();
+    let fallback = Engine::open_if(&model, "cpu", |_| false).unwrap();
     assert!(fallback.device().starts_with("cpu"));
 
-    assert_eq!(
-        Engine::open(&runtime, &model, "vulkan").err().unwrap(),
-        "Restart Speechify to switch from CPU to the graphics card"
-    );
-    assert!(Engine::open(&runtime, &runtime.join("missing.gguf"), "cpu")
+    assert!(Engine::open(&model.with_extension("missing"), "cpu")
         .err()
         .unwrap()
         .contains("missing"));
     let junk = speechify_core::testing::temp_dir("native").join("junk.gguf");
     std::fs::write(&junk, b"not a model").unwrap();
-    assert!(Engine::open(&runtime, &junk, "cpu").is_err());
+    assert!(Engine::open(&junk, "cpu").is_err());
 }
 
 #[test]
 fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
-    let Some((runtime, model)) = fixture() else { return };
-    let mut detector = Detector::open(&runtime, &runtime.join(DETECTOR_FILE), "cpu").unwrap();
+    let Some(model) = fixture() else { return };
+    let detector_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join(DETECTOR_FILE);
+    let mut detector = Detector::open(&detector_path, "cpu").unwrap();
     let speech = speechify_core::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
     let how = speechify_core::audio::DETECTION;
     let regions = detector.speech(&speech, &how).unwrap();
@@ -99,12 +123,12 @@ fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
     assert!(detector.speech(&vec![0.0; 32_000], &how).unwrap().is_empty());
     assert!(detector.speech(&[], &how).unwrap().is_empty());
     assert!(detector.speech(&[f32::NAN; 600], &how).is_err());
-    let not_a_detector = Detector::open(&runtime, &model, "cpu").err().unwrap();
+    let not_a_detector = Detector::open(&model, "cpu").err().unwrap();
     assert_eq!(not_a_detector, "That file is not a voice-detection model");
-    assert!(Detector::open(&runtime, &runtime.join("missing.gguf"), "cpu").is_err());
+    assert!(Detector::open(&model.with_extension("missing"), "cpu").is_err());
 
-    let engine = Engine::open(&runtime, &model, "cpu").unwrap();
-    let mut plain = Engine::open(&runtime, &model, "cpu").unwrap();
+    let engine = Engine::open(&model, "cpu").unwrap();
+    let mut plain = Engine::open(&model, "cpu").unwrap();
     assert!(plain.detect(&speech, 0.35).is_none());
     let mut engine = engine.with_detector(detector);
     let hiss = speechify_core::testing::hiss(speech.len(), 0.0005);
@@ -132,8 +156,7 @@ fn the_voice_detector_keeps_quiet_speech_and_ignores_hiss() {
 
 #[test]
 fn lists_the_devices_a_model_can_run_on() {
-    let Some((runtime, _)) = fixture() else { return };
-    let listed = devices(&runtime).unwrap();
+    let listed = devices().unwrap();
     assert!(
         listed
             .iter()
@@ -163,11 +186,11 @@ fn tokens_join_into_words_with_the_least_certain_piece() {
 
 #[test]
 fn a_transducer_model_reports_how_sure_it_was_of_each_word() {
-    let Some((runtime, _)) = fixture() else { return };
+    let Some(_) = fixture() else { return };
     let path = std::env::var_os("SPEECHIFY_TEST_TOKEN_MODEL")
         .map(PathBuf::from)
         .expect("token model fixture");
-    let mut engine = Engine::open(&runtime, &path, "cpu").unwrap();
+    let mut engine = Engine::open(&path, "cpu").unwrap();
     let speech = speechify_core::audio::decode_wav(include_bytes!("../fixtures/jfk.wav")).unwrap();
     let text = engine
         .transcribe(
@@ -187,25 +210,29 @@ fn a_transducer_model_reports_how_sure_it_was_of_each_word() {
 
 #[test]
 fn a_streaming_model_recognises_speech_as_it_comes() {
-    let Some((runtime, model)) = fixture() else { return };
-    let stop = AtomicBool::new(false);
+    let Some(model) = fixture() else { return };
+    let stop = CancelToken::new();
     let english = Hint {
         language: "en",
         ..Hint::default()
     };
-    let mut whisper = Engine::open(&runtime, &model, "cpu").unwrap();
+    let mut whisper = Engine::open(&model, "cpu").unwrap();
     assert!(!whisper.streams());
     assert_eq!(whisper.stream_start(&english, &stop).unwrap_err(), NOT_STREAMING);
 
     let path = std::env::var_os("SPEECHIFY_TEST_STREAM_MODEL")
         .map(PathBuf::from)
         .expect("streaming model fixture");
-    let mut engine = Engine::open(&runtime, &path, "cpu").unwrap();
+    let mut engine = Engine::open(&path, "cpu").unwrap();
     assert!(engine.streams());
-    assert!(engine
-        .stream_feed(&[0.0; 1600], &stop)
-        .unwrap_err()
-        .contains("No speech"));
+    // A rejected stream start must give the session back for the next recording.
+    engine.languages_mut().push("bad\0language".into());
+    let invalid = Hint {
+        language: "bad\0language",
+        ..Hint::default()
+    };
+    assert!(engine.stream_start(&invalid, &stop).is_err());
+    assert!(engine.stream_feed(&[0.0; 1600]).unwrap_err().contains("No speech"));
     let hindi = Hint {
         language: "hi",
         ..Hint::default()
@@ -216,62 +243,35 @@ fn a_streaming_model_recognises_speech_as_it_comes() {
     engine.stream_start(&english, &stop).unwrap();
     let mut seen = Streamed::default();
     for chunk in speech.chunks(8000) {
-        seen = engine.stream_feed(chunk, &stop).unwrap();
+        seen = engine.stream_feed(chunk).unwrap();
     }
-    assert_eq!(engine.stream_feed(&[], &stop).unwrap(), seen);
-    let ended = engine.stream_end(&stop).unwrap();
+    assert_eq!(engine.stream_feed(&[]).unwrap(), seen);
+    let ended = engine.stream_end().unwrap();
     let text = ended.full.to_lowercase();
     assert!(text.contains("ask not what your country can do for you"), "{text}");
     assert!(ended.full.starts_with(seen.settled.trim()), "{ended:?} {seen:?}");
 
-    engine.stream_start(&english, &stop).unwrap();
-    engine.stream_feed(&speech[..32_000], &stop).unwrap();
-    let cancelled = AtomicBool::new(true);
-    let stopped = engine.stream_feed(&speech[32_000..], &cancelled).unwrap_err();
+    let cancelled = CancelToken::new();
+    engine.stream_start(&english, &cancelled).unwrap();
+    engine.stream_feed(&speech[..32_000]).unwrap();
+    cancelled.cancel();
+    let stopped = engine.stream_feed(&speech[32_000..]).unwrap_err();
     assert_eq!(stopped, "Recognition was stopped");
     let stopped = engine.stream_start(&english, &cancelled).unwrap_err();
     assert_eq!(stopped, "Recognition was stopped");
-    assert!(engine.stream_feed(&[f32::NAN; 160], &stop).is_err());
-    assert!(engine.stream_end(&stop).is_err());
     engine.stream_start(&english, &stop).unwrap();
-    engine.stream_feed(&speech[..32_000], &stop).unwrap();
+    assert!(engine.stream_feed(&[f32::NAN; 160]).is_err());
+    assert!(engine.stream_end().is_err());
+    engine.stream_start(&english, &stop).unwrap();
+    engine.stream_feed(&speech[..32_000]).unwrap();
     let again = engine.transcribe(&speech, &english).unwrap().to_lowercase();
     assert!(again.contains("ask not"), "{again}");
 }
 
 #[test]
-fn a_missing_runtime_is_reported() {
-    let dir = speechify_core::testing::temp_dir("no-runtime");
-    let error = unsafe { load_runtime(&dir, MASK_CPU) }.err().unwrap();
-    assert!(error.starts_with("The speech runtime is not installed"), "{error}");
-    std::fs::write(dir.join(LIBRARY), b"junk").unwrap();
-    let error = unsafe { load_runtime(&dir, MASK_CPU) }.err().unwrap();
-    assert!(error.starts_with("The speech runtime could not be opened"), "{error}");
-}
-
-#[test]
-fn runtime_loading_recovers_before_backend_initialization() {
-    let Some((dir, _)) = fixture() else { return };
-    let missing = speechify_core::testing::temp_dir("runtime-retry");
-    let cache = OnceLock::new();
-    assert!(runtime(&cache, &missing, MASK_CPU)
-        .err()
-        .unwrap()
-        .contains("not installed"));
-    assert_eq!(runtime(&cache, &dir, MASK_CPU).unwrap().mask(), MASK_CPU);
-    assert!(runtime(&cache, &missing, MASK_CPU).is_ok());
-    let failed = OnceLock::new();
-    failed.set(Err("backend initialization failed".into())).ok().unwrap();
-    assert_eq!(
-        runtime(&failed, &dir, MASK_CPU).err().unwrap(),
-        "backend initialization failed"
-    );
-}
-
-#[test]
 fn explicit_unsupported_languages_fail_without_transcription() {
-    let Some((runtime, model)) = fixture() else { return };
-    let mut engine = Engine::open(&runtime, &model, "cpu").unwrap();
+    let Some(model) = fixture() else { return };
+    let mut engine = Engine::open(&model, "cpu").unwrap();
     assert!(engine.languages_mut().contains(&"en".into()));
     assert!(engine
         .transcribe(

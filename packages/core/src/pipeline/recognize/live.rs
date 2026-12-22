@@ -73,7 +73,7 @@ impl Live {
         if self.stream.is_some() {
             return self.feed_stream_if_ready(pending, recognizer, hint);
         }
-        if let Some(pending_recognition) = &self.pending_recognition {
+        if let Some(pending_recognition) = &mut self.pending_recognition {
             let Some(answer) = pending_recognition.job.poll() else { return Ok(false) };
             let PendingRecognition { cut, speech_ms, .. } = self.pending_recognition.take().expect("a piece in flight");
             return self.record_piece_result(cut, speech_ms, answer).map(|()| true);

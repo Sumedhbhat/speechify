@@ -16,7 +16,7 @@ impl Recognizer for Diagnosed {
         &mut self,
         audio: &[f32],
         hint: &speechify_core::asr::Hint,
-        stop: &std::sync::atomic::AtomicBool,
+        stop: &speechify_core::asr::CancelToken,
     ) -> Result<String> {
         diagnostics::trace_result("speech.transcribe", || self.0.transcribe_until(audio, hint, stop))
     }
@@ -40,18 +40,18 @@ impl Recognizer for Diagnosed {
     fn streams(&self) -> bool {
         self.0.streams()
     }
-    fn stream_start(&mut self, hint: &speechify_core::asr::Hint, stop: &std::sync::atomic::AtomicBool) -> Result<()> {
+    fn stream_start(
+        &mut self,
+        hint: &speechify_core::asr::Hint,
+        stop: &speechify_core::asr::CancelToken,
+    ) -> Result<()> {
         diagnostics::trace_result("speech.stream_start", || self.0.stream_start(hint, stop))
     }
-    fn stream_feed(
-        &mut self,
-        audio: &[f32],
-        stop: &std::sync::atomic::AtomicBool,
-    ) -> Result<speechify_core::asr::Streamed> {
-        diagnostics::trace_result("speech.stream_feed", || self.0.stream_feed(audio, stop))
+    fn stream_feed(&mut self, audio: &[f32]) -> Result<speechify_core::asr::Streamed> {
+        diagnostics::trace_result("speech.stream_feed", || self.0.stream_feed(audio))
     }
-    fn stream_end(&mut self, stop: &std::sync::atomic::AtomicBool) -> Result<speechify_core::asr::Streamed> {
-        diagnostics::trace_result("speech.stream_end", || self.0.stream_end(stop))
+    fn stream_end(&mut self) -> Result<speechify_core::asr::Streamed> {
+        diagnostics::trace_result("speech.stream_end", || self.0.stream_end())
     }
 }
 

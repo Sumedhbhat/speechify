@@ -105,26 +105,28 @@ Everything stays on the machine unless you point Speechify at a server on anothe
 | --- | --- |
 | Rust | 1.99.0, pinned in `rust-toolchain.toml` (rustup installs it with rustfmt, clippy and llvm-tools) |
 | Node | 24 (CI uses 24.21.0) |
-| Python 3 | any recent 3, standard library only |
+| CMake and C++ compiler | CMake 3.24 or newer and a C++17 compiler |
+| Python 3 | test fixtures and development tools only |
 
 Linux also needs the WebKitGTK, GTK and ALSA development packages (Ubuntu 24.04):
 
 ```
-sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+sudo apt-get install -y cmake g++ libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
   libasound2-dev libx11-dev libxtst-dev libxi-dev
 ```
 
 Windows needs the MSVC build tools and WebView2, macOS the Xcode command line tools.
 
 ```
-python3 scripts/fetch-native.py      # speech runtime into desktop/resources/native (use `python` on Windows)
 npm ci                               # Node dependencies and Playwright Chromium
 npm run tauri -- dev                 # Vite dev server plus the app
 ```
 
-`fetch-native.py` downloads the pinned transcribe.cpp wheel, checks its SHA-256 and unpacks only the native libraries; rerunning it is a no-op. A debug build of the desktop app loads the runtime from `SPEECHIFY_NATIVE_DIR` when it is set; release builds, including installed ones, always use the bundled runtime. The app downloads speech models itself. All [Cargo manifests](docs/architecture.md#cargo-manifests) are checked in, so Cargo can read the workspace immediately after checkout.
+Cargo builds transcribe.cpp from source and links it statically by default. The [Cargo manifests](docs/architecture.md#cargo-manifests) and the small Silero voice detector are checked in. The app downloads the larger dictation and review models on first use. Ollama remains optional for cleanup.
 
-Without root on Linux, unpack the packages into `.build/sysroot` instead:
+Development builds use the CPU and also support Metal on macOS. For Vulkan on Linux or Windows, pass `--config desktop/tauri.vulkan.conf.json` to the Tauri build. Install `libvulkan-dev glslc spirv-headers` on Ubuntu or the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) on Windows. The all-features lint also builds the Vulkan backend.
+
+Without root on Linux, put CMake and the C++ compiler on PATH and unpack the desktop libraries into `.build/sysroot`. Start your editor with the same environment so rust-analyzer can find the libraries.
 
 ```
 python3 scripts/bootstrap-linux.py
@@ -146,27 +148,26 @@ npm run format:check                 # `npm run format` rewrites
 ### Installers
 
 ```
-python3 scripts/fetch-native.py
 npm ci
 export SPEECHIFY_VERSION=0.1.0
-npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --bundles deb -- --locked    # Linux
+npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --config desktop/tauri.vulkan.conf.json --bundles deb -- --locked    # Linux
 npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --bundles app -- --locked    # macOS
-npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --bundles nsis -- --locked   # Windows
+npm run tauri -- build --ci --config "{\"version\":\"$SPEECHIFY_VERSION\"}" --config desktop/tauri.vulkan.conf.json --bundles nsis -- --locked   # Windows
 ```
 
-Output lands in `target/release/bundle/`. On macOS, `scripts/macos-package.sh` signs the `.app`, wraps it in a `.dmg` and writes the update archive. Without the signing secrets it signs ad hoc, which loses Accessibility access on every reinstall.
+Output lands in `target/release/bundle/`. Linux and Windows installers include the Cargo-built Vulkan and CPU modules. The engine chooses a compatible CPU implementation at startup, including a generic fallback for older machines. On macOS, `scripts/macos-package.sh` signs the `.app`, wraps it in a `.dmg` and writes the update archive. Without the signing secrets it signs ad hoc, which loses Accessibility access on every reinstall.
 
 ## Testing
 
 ```
-bash scripts/fetch-test-fixtures.sh   # runtime + three small test models; on Windows (Git Bash) add `python`
+bash scripts/fetch-test-fixtures.sh   # three small test models; on Windows (Git Bash) add `python`
 source .build/test-env.sh
 cargo test --workspace --locked
 npm test                              # interface (Vitest, jsdom)
 npx moon run :lint :test :build --affected --downstream deep   # what your uncommitted changes reach
 ```
 
-`fetch-test-fixtures.sh` writes `.build/test-env.sh`, which sets `SPEECHIFY_NATIVE_DIR`, `SPEECHIFY_TEST_MODEL`, `SPEECHIFY_TEST_TOKEN_MODEL` and `SPEECHIFY_TEST_STREAM_MODEL`. Without them the speech-engine tests skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` (set by CI and `core:coverage`) makes them fail.
+`fetch-test-fixtures.sh` writes `.build/test-env.sh`, which sets `SPEECHIFY_TEST_MODEL`, `SPEECHIFY_TEST_TOKEN_MODEL` and `SPEECHIFY_TEST_STREAM_MODEL`. Without them the speech-engine tests skip, unless `SPEECHIFY_REQUIRE_NATIVE=1` (set by CI and `core:coverage`) makes them fail.
 
 Narrower runs:
 
@@ -196,7 +197,7 @@ Reports go to `coverage/<project>/`. Rust coverage needs `cargo install cargo-ll
 
 ### End-to-end tests
 
-The interface runs in Chromium against a seeded SQLite library per test (`tests/e2e/fixtures/library.json`), with no desktop window, speech runtime or models. `npm ci` installs Chromium; on Linux, `npx playwright install-deps chromium` adds its system libraries.
+The interface runs in Chromium against a seeded SQLite library per test (`tests/e2e/fixtures/library.json`), without opening a desktop window or loading any speech models. `npm ci` installs Chromium; on Linux, `npx playwright install-deps chromium` adds its system libraries.
 
 ```
 npm run e2e:ui                                  # Playwright UI Mode: pick cases, inspect traces

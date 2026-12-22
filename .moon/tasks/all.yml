@@ -12,7 +12,7 @@ fileGroups:
     - "/rust-toolchain.toml"
     - "/Cargo.lock"
   native:
-    - "/scripts/fetch-native.py"
+    - "/packages/core/resources/**/*"
     - "/scripts/fetch-test-fixtures.sh"
   lint-rules:
     - "/sgconfig.yml"

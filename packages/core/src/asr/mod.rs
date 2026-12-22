@@ -15,3 +15,4 @@ pub use prompt::{prompt, STYLE_PROMPT};
 pub use recognizer::{Heard, Hint, Recognizer, Streamed, NOT_STREAMING};
 pub use remote::Remote;
 pub use shared::Shared;
+pub use transcribe_cpp::CancelToken;
