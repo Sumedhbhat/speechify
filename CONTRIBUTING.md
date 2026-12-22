@@ -7,7 +7,7 @@ This guide takes you from a fresh machine to a running copy of Speechify. [docs/
 You need:
 
 - **Rust**, through [rustup](https://rustup.rs). `rust-toolchain.toml` pins the exact version.
-- **Node 24**, from [nodejs.org](https://nodejs.org) or a version manager. It runs moon, the task runner.
+- **Node 24**, from [nodejs.org](https://nodejs.org) or a version manager. It runs moon, the task runner, and builds the window.
 - **CMake and a C++ compiler**, because the speech library is built from source.
 - On an Intel or AMD processor, one with AVX2 (most since about 2013).
 
@@ -18,7 +18,8 @@ Install these before the first build. Without the `-dev` packages the build stop
 ```sh
 sudo apt-get update
 sudo apt-get install -y build-essential cmake curl git pkg-config \
-  libasound2-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev
+  libasound2-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev \
+  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
 ```
 
 Then install Node 24 from [nodejs.org](https://nodejs.org), and Rust:
@@ -43,6 +44,7 @@ Then install Rust and Node as above. The first time you dictate, macOS asks for 
 - [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++**
 - [CMake](https://cmake.org/download/), added to `PATH`
 - [rustup](https://rustup.rs) and [Node 24](https://nodejs.org)
+- [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), which Windows 11 already has
 
 ## 2. Get the code and check your setup
 
@@ -59,19 +61,22 @@ The last command compiles everything, including the speech library, so the first
 ## 3. Run it
 
 ```sh
-npx moon run e2e:model
-npx moon run speechify:run -- .build/models/parakeet-unified-en-0.6b-Q8_0.gguf
+npx moon run speechify:dev
 ```
 
-The first command downloads the speech model, Parakeet Unified 0.6B (731 MB, English), and checks its hash. When the terminal says `Ready`, hold Right Shift and speak. Setting `SPEECHIFY_MODEL` works instead of the argument. The terminal shows settled words in full and the still-changing tail dimmed. A press shorter than 300 ms is ignored.
+On first start the app downloads the speech model, Parakeet Unified 0.6B (731 MB, English), and checks its hash. When the window says it is ready, hold Right Shift and speak. A press shorter than 300 ms is ignored.
 
 ## 4. Check a change
 
 ```sh
-npx moon run :lint :test
+npx playwright install --with-deps chromium   # once, for the window tests
+npx moon run :lint :format :typecheck
+npx moon run e2e:test ui-e2e:test
 ```
 
-`lint` runs rustfmt and clippy on every project. `e2e:test` holds a replayed key through eight recorded clips, feeds them to the real model and checks the pasted text against the human transcripts. It needs no microphone.
+`e2e:test` holds a replayed key through eight recorded clips, feeds them to the real model and checks the live and pasted text against the human transcripts. It needs no microphone. `ui-e2e:test` drives the window in Chromium with a fake of Tauri's IPC.
+
+If you change a type the window receives from Rust, run `npx moon run speechify:bindings` and commit the result.
 
 ## If something goes wrong
 
