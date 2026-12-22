@@ -10,15 +10,7 @@ pub struct Recognizer {
 
 impl Recognizer {
     pub fn load(path: impl AsRef<Path>) -> Result<Recognizer> {
-        let path = path.as_ref();
-        let model = Model::load(path)?;
-        if !model.capabilities()?.supports_streaming {
-            let message = format!(
-                "{} cannot stream; use a streaming model such as Parakeet Unified",
-                path.display()
-            );
-            return Err(message.into());
-        }
+        let model = Model::load(path.as_ref())?;
         Ok(Recognizer {
             session: model.session()?,
         })

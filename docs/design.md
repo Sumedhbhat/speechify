@@ -8,7 +8,7 @@ Speechify is a desktop app with a tray icon and a small status window. On first 
 
 ## Principles
 
-- **Streaming only.** Audio goes into the model while you are still speaking. There is no record-then-transcribe path. A model that cannot stream is refused when it loads.
+- **Streaming only.** Audio goes into the model while you are still speaking. There is no record-then-transcribe path. The app only loads the pinned reference model, which streams.
 - **The logic lives in `core`.** The app does nothing but start `core` and show what it reports. Anything that touches the computer (keys, microphone, clipboard) is behind an interface that `core` defines and `os` implements.
 - **End-to-end tests only.** Scenario tests play recorded speech through the real dictation loop and the real model, and Playwright drives the real window. There are no per-function tests.
 - **One place for each fact.** Dependency versions (pinned exactly, at least 14 days old), lint levels, the Rust edition and the crate paths live once in the root `Cargo.toml`. The model's address and hash live once in `crates/core/model.json`. The event types the window receives are written once, in Rust, and generated for TypeScript.
