@@ -1,0 +1,154 @@
+use crate::insight;
+use crate::platform::{Released, Sound, Tail};
+use crate::shortcut::{Gesture, Shortcut};
+use crate::{KeyEvent, Library, Listener, Microphone, Result, Settings, Term};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+use tracing::Span;
+
+const LONGEST_TAIL: Duration = Duration::from_millis(300);
+
+pub enum Job<R> {
+    Dictate(Press<R>),
+    KeyUp,
+}
+
+pub struct Press<R> {
+    pub span: Span,
+    pub settings: Settings,
+    pub vocabulary: Vec<Term>,
+    sounds: Receiver<Sound>,
+    recording: OpenMicrophone<R>,
+}
+
+impl<R> Press<R> {
+    pub fn hear(&self) -> Result<(Vec<f32>, Option<Released>)> {
+        let mut samples = Vec::new();
+        let first = self.sounds.recv()?;
+        for sound in std::iter::once(first).chain(self.sounds.try_iter()) {
+            match sound {
+                Sound::Heard(more) => samples.extend(more),
+                Sound::Lost(reason) => return Err(reason.into()),
+                Sound::Released(released) => return Ok((samples, Some(released))),
+            }
+        }
+        Ok((samples, None))
+    }
+
+    pub fn close_microphone(&self) {
+        self.recording.close();
+    }
+}
+
+struct OpenMicrophone<R>(Arc<Mutex<Option<R>>>);
+
+impl<R> OpenMicrophone<R> {
+    fn close(&self) {
+        let recording = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(recording);
+    }
+
+    fn is_open(&self) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+    }
+}
+
+struct Listening<R> {
+    span: Span,
+    listener: Listener,
+    recording: OpenMicrophone<R>,
+}
+
+impl<R: Send + 'static> Listening<R> {
+    fn finish(self, key_up: Instant) {
+        let released = Released::Spoken(insight::released_span(&self.span));
+        let (heard, tail) = channel();
+        let _ = self.listener.tail.set(Tail { key_up, heard });
+        std::thread::spawn(move || {
+            let _ = tail.recv_timeout(LONGEST_TAIL);
+            self.close(released);
+        });
+    }
+
+    fn cancel(self) {
+        std::thread::spawn(move || self.close(Released::TooSoon));
+    }
+
+    fn close(&self, released: Released) {
+        self.recording.close();
+        let _ = self.listener.sound.send(Sound::Released(released));
+    }
+}
+
+pub fn listen<M: Microphone>(
+    keys: &Receiver<KeyEvent>,
+    microphone: &M,
+    library: &Library,
+    key_down: &AtomicBool,
+    jobs: &Sender<Job<M::Recording>>,
+) {
+    let mut shortcut = Shortcut::new();
+    let mut listening: Option<Listening<M::Recording>> = None;
+    for event in keys {
+        if !listening.as_ref().is_some_and(|now| now.recording.is_open()) {
+            shortcut.stop_hands_free();
+        }
+        let gesture = shortcut.on(event, &library.settings());
+        key_down.store(shortcut.key_down(), Ordering::SeqCst);
+        match gesture {
+            Some(Gesture::Start) => {
+                let (now, press) = open(microphone, library);
+                listening = Some(now);
+                if jobs.send(Job::Dictate(press)).is_err() {
+                    return;
+                }
+            }
+            Some(Gesture::Finish) => {
+                if let Some(now) = listening.take() {
+                    now.finish(event.at);
+                }
+            }
+            Some(Gesture::Cancel) => {
+                if let Some(now) = listening.take() {
+                    now.cancel();
+                }
+            }
+            None => {}
+        }
+        if !event.down && jobs.send(Job::KeyUp).is_err() {
+            return;
+        }
+    }
+    if let Some(now) = listening.take() {
+        now.finish(Instant::now());
+    }
+}
+
+fn open<M: Microphone>(microphone: &M, library: &Library) -> (Listening<M::Recording>, Press<M::Recording>) {
+    let span = insight::dictation_span();
+    let (sound, sounds) = channel();
+    let listener = Listener {
+        sound,
+        tail: Arc::new(OnceLock::new()),
+    };
+    let recording = microphone
+        .record(listener.clone())
+        .map_err(|error| listener.fail(error.to_string()))
+        .ok();
+    let recording = Arc::new(Mutex::new(recording));
+    let press = Press {
+        span: span.clone(),
+        settings: library.settings(),
+        vocabulary: library.vocabulary(),
+        sounds,
+        recording: OpenMicrophone(Arc::clone(&recording)),
+    };
+    let listening = Listening {
+        span,
+        listener,
+        recording: OpenMicrophone(recording),
+    };
+    (listening, press)
+}

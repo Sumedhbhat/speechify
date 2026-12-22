@@ -31,8 +31,8 @@ pub fn dictation_span() -> tracing::Span {
     info_span!(target: TARGET, DICTATION)
 }
 
-pub fn released_span() -> tracing::Span {
-    info_span!(target: TARGET, RELEASED)
+pub fn released_span(dictation: &tracing::Span) -> tracing::Span {
+    info_span!(target: TARGET, parent: dictation, RELEASED)
 }
 
 pub fn pasted() {

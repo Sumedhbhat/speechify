@@ -5,8 +5,8 @@ mod model;
 mod replay;
 mod words;
 
-use replay::{Clip, Events, Replay, Step};
-use speechify_core::{Key, Library, Recognizer, Settings, Term, TextPipeline, Timing, Timings, Trigger, dictate, run};
+use replay::{Clip, Events, Moment, Replay, Step};
+use speechify_core::{Key, Library, Recognizer, Settings, Term, Timing, Timings, run};
 use std::sync::{Arc, Mutex};
 use tracing_subscriber::layer::SubscriberExt;
 
@@ -15,18 +15,12 @@ const MOST_WORDS_WRONG: f32 = 0.15;
 #[test]
 fn dictating_recorded_speech_streams_then_pastes_what_was_said() {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
+    let library = library("clips");
     let mut errors = Vec::new();
     for clip in Clip::all() {
         let mut replay = Replay::holding_key_through(&clip);
         let mut events = Events::default();
-        dictate(
-            &mut recognizer,
-            &TextPipeline::rules(),
-            &mut replay,
-            &mut events,
-            Trigger::Hold(Key::RightShift),
-        )
-        .unwrap();
+        run(&mut recognizer, &library, &mut replay, &mut events).unwrap();
         assert!(
             events.heard_before_finish > 0,
             "{}: no live text before release",
@@ -51,53 +45,81 @@ fn dictating_recorded_speech_streams_then_pastes_what_was_said() {
 }
 
 #[test]
-fn a_short_tap_pastes_nothing() {
+fn a_quick_tap_pastes_nothing() {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
-    let mut replay = Replay::tapping_key();
+    let mut replay = Replay::new(Key::RightShift, vec![Step::Press, Step::Release]);
     let mut events = Events::default();
-    dictate(
-        &mut recognizer,
-        &TextPipeline::rules(),
-        &mut replay,
-        &mut events,
-        Trigger::Hold(Key::RightShift),
-    )
-    .unwrap();
+    run(&mut recognizer, &library("tap"), &mut replay, &mut events).unwrap();
     assert_eq!(events.cancelled, 1);
     assert!(replay.pasted.is_empty());
 }
 
+#[test]
+fn a_press_while_the_last_dictation_is_finishing_records_at_once_and_pastes_in_order() {
+    let mut recognizer = Recognizer::load(model::path()).unwrap();
+    let clips = &Clip::all()[..2];
+    let steps = vec![
+        Step::Press,
+        clips[0].spoken_into(1),
+        Step::Release,
+        Step::Press,
+        clips[1].spoken_into(2),
+        Step::Release,
+    ];
+    let mut replay = Replay::new(Key::RightShift, steps);
+    run(
+        &mut recognizer,
+        &library("overlap"),
+        &mut replay,
+        &mut Events::default(),
+    )
+    .unwrap();
+    use Moment::{MicrophoneOpened, Pasted};
+    assert_eq!(replay.moments(), [MicrophoneOpened, MicrophoneOpened, Pasted, Pasted]);
+    assert!(!replay.pasted_with_key_down, "a paste never meets the held key");
+    for (clip, pasted) in clips.iter().zip(&replay.pasted) {
+        let wrong = words::error_rate(&clip.transcript, pasted);
+        assert!(wrong <= MOST_WORDS_WRONG, "{} | {pasted}", clip.transcript);
+    }
+}
+
+fn library(name: &str) -> Library {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    Library::open(&dir).unwrap()
+}
+
 fn double_tap(gap_millis: u64, between: Step) -> Vec<Step> {
-    let step = |held, millis| Step::For { held, millis };
     vec![
-        step(false, 30),
-        step(true, 60),
-        step(false, gap_millis),
-        step(true, 60),
+        Step::Press,
+        Step::Wait(60),
+        Step::Release,
+        Step::Wait(gap_millis),
+        Step::Press,
+        Step::Wait(60),
+        Step::Release,
         between,
-        step(true, 60),
-        step(false, 100),
+        Step::Press,
+        Step::Wait(60),
+        Step::Release,
     ]
 }
 
-fn hands_free_run(settings: Settings, terms: &[Term], steps: Vec<Step>) -> (Replay, Events, Clip, Vec<Timing>) {
+fn hands_free_run(settings: Settings, terms: &[Term], steps: Vec<Step>) -> (Replay, Events, Vec<Timing>) {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hands-free");
-    let _ = std::fs::remove_dir_all(&dir);
-    let library = Library::open(&dir).unwrap();
+    let library = library("hands-free");
     library.set_settings(settings).unwrap();
     library.set_vocabulary(terms).unwrap();
-    let clip = Clip::all().remove(0);
-    let mut replay = Replay::new(Key::RightAlt, clip.samples(), steps);
+    let mut replay = Replay::new(Key::RightAlt, steps);
     let mut events = Events::default();
     let timings = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&timings);
     let timed = Timings::new(move |timing| seen.lock().unwrap().push(timing));
     tracing::subscriber::with_default(tracing_subscriber::registry().with(timed), || {
-        run(&mut recognizer, &library, &mut replay, &mut events);
+        run(&mut recognizer, &library, &mut replay, &mut events).unwrap();
     });
     let timings = timings.lock().unwrap().clone();
-    (replay, events, clip, timings)
+    (replay, events, timings)
 }
 
 fn hands_free(on: bool) -> Settings {
@@ -110,11 +132,8 @@ fn hands_free(on: bool) -> Settings {
 
 #[test]
 fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
-    let (replay, events, clip, _) = hands_free_run(
-        hands_free(true),
-        &[],
-        double_tap(60, Step::WhileSpeaking { held: false }),
-    );
+    let clip = Clip::all().remove(0);
+    let (replay, events, _) = hands_free_run(hands_free(true), &[], double_tap(60, clip.spoken_into(2)));
     assert_eq!(events.cancelled, 1, "the first tap is a short press");
     assert_eq!(
         replay.pasted.len(),
@@ -131,13 +150,15 @@ fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
 
 #[test]
 fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model() {
-    let step = |held, millis| Step::For { held, millis };
+    let clip = Clip::all().remove(0);
     let steps = vec![
-        step(false, 30),
-        step(true, 60),
-        step(false, 60),
-        Step::WhileSpeaking { held: true },
-        step(false, 200),
+        Step::Press,
+        Step::Wait(60),
+        Step::Release,
+        Step::Wait(60),
+        Step::Press,
+        clip.spoken_into(2),
+        Step::Release,
     ];
     let brand = Term {
         written: "BRAND".into(),
@@ -152,7 +173,7 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model(
         polish_url: shouting.url.clone(),
         ..hands_free(true)
     };
-    let (replay, _, clip, timings) = hands_free_run(settings, &[brand], steps);
+    let (replay, _, timings) = hands_free_run(settings, &[brand], steps);
     assert_eq!(
         replay.pasted.len(),
         1,
@@ -194,11 +215,7 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model(
 #[test]
 fn a_double_tap_does_nothing_when_hands_free_is_off_or_the_taps_are_too_far_apart() {
     for (settings, gap) in [(hands_free(false), 60), (hands_free(true), 600)] {
-        let pause = Step::For {
-            held: false,
-            millis: 500,
-        };
-        let (replay, _, _, timings) = hands_free_run(settings, &[], double_tap(gap, pause));
+        let (replay, _, timings) = hands_free_run(settings, &[], double_tap(gap, Step::Wait(500)));
         assert!(timings.is_empty(), "nothing pasted, nothing timed: {timings:?}");
         assert!(replay.pasted.is_empty(), "nothing is pasted: {:?}", replay.pasted);
     }

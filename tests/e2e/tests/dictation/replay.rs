@@ -1,12 +1,14 @@
 use serde::Deserialize;
-use speechify_core::{Event, Feedback, Key, Platform, Recording, Result};
-use std::cell::RefCell;
-use std::collections::VecDeque;
+use speechify_core::{Event, Feedback, Key, KeyEvent, Listener, Platform, Result};
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 const CHUNK: usize = 1_600;
+const IN_FLIGHT: usize = 3_200;
+const BETWEEN_CHUNKS: Duration = Duration::from_millis(10);
 
 #[derive(Deserialize)]
 pub struct Clip {
@@ -20,12 +22,17 @@ impl Clip {
         serde_json::from_str(&list).unwrap()
     }
 
-    pub fn samples(&self) -> Vec<f32> {
+    fn samples(&self) -> Vec<f32> {
         let mut reader = hound::WavReader::open(fixtures().join(&self.audio)).unwrap();
         reader
             .samples::<i16>()
             .map(|sample| f32::from(sample.unwrap()) / 32_768.0)
             .collect()
+    }
+
+    pub fn spoken_into(&self, recording: usize) -> Step {
+        let audio = self.samples();
+        Step::Speak { recording, audio }
     }
 }
 
@@ -33,106 +40,140 @@ fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures")
 }
 
-#[derive(Clone, Copy)]
 pub enum Step {
-    For { held: bool, millis: u64 },
-    WhileSpeaking { held: bool },
+    Press,
+    Release,
+    Wait(u64),
+    Speak { recording: usize, audio: Vec<f32> },
 }
 
-struct Script {
-    steps: VecDeque<Step>,
-    unheard: Vec<f32>,
-    step_started: Option<Instant>,
+#[derive(Debug, PartialEq, Eq)]
+pub enum Moment {
+    MicrophoneOpened,
+    Pasted,
 }
 
-impl Script {
-    fn key_held(&mut self) -> Option<bool> {
-        loop {
-            let started = *self.step_started.get_or_insert_with(Instant::now);
-            match *self.steps.front()? {
-                Step::For { held, millis } if started.elapsed() < Duration::from_millis(millis) => return Some(held),
-                Step::WhileSpeaking { held } if !self.unheard.is_empty() => return Some(held),
-                _ => {
-                    self.steps.pop_front();
-                    self.step_started = None;
-                }
-            }
-        }
+#[derive(Default)]
+struct Stage {
+    listeners: Vec<Listener>,
+    moments: Vec<Moment>,
+    key_down: bool,
+    in_flight: Option<(Listener, Vec<f32>)>,
+}
+
+#[derive(Clone, Default)]
+struct Shared(Arc<(Mutex<Stage>, Condvar)>);
+
+impl Shared {
+    fn stage(&self) -> MutexGuard<'_, Stage> {
+        self.0.0.lock().unwrap()
     }
 
-    fn speaking(&self) -> bool {
-        matches!(self.steps.front(), Some(Step::WhileSpeaking { .. }))
+    fn listener(&self, recording: usize) -> Listener {
+        let (stage, opened) = &*self.0;
+        let waiting = |stage: &mut Stage| stage.listeners.len() < recording;
+        let (stage, _) = opened
+            .wait_timeout_while(stage.lock().unwrap(), Duration::from_secs(60), waiting)
+            .unwrap();
+        stage.listeners[recording - 1].clone()
     }
 }
 
 pub struct Replay {
     key: Key,
-    script: Rc<RefCell<Script>>,
+    steps: Vec<Step>,
+    shared: Shared,
     pub pasted: Vec<String>,
     pub pasted_with_key_down: bool,
 }
 
 impl Replay {
-    pub fn new(key: Key, audio: Vec<f32>, steps: impl IntoIterator<Item = Step>) -> Replay {
-        let script = Script {
-            steps: steps.into_iter().collect(),
-            unheard: audio,
-            step_started: None,
-        };
+    pub fn new(key: Key, steps: Vec<Step>) -> Replay {
         Replay {
             key,
-            script: Rc::new(RefCell::new(script)),
+            steps,
+            shared: Shared::default(),
             pasted: Vec::new(),
             pasted_with_key_down: false,
         }
     }
 
     pub fn holding_key_through(clip: &Clip) -> Replay {
-        Replay::new(Key::RightShift, clip.samples(), [Step::WhileSpeaking { held: true }])
+        Replay::new(Key::RightShift, vec![Step::Press, clip.spoken_into(1), Step::Release])
     }
 
-    pub fn tapping_key() -> Replay {
-        Replay::new(Key::RightShift, Vec::new(), [Step::For { held: true, millis: 20 }])
+    pub fn moments(&self) -> Vec<Moment> {
+        std::mem::take(&mut self.shared.stage().moments)
     }
 }
 
 impl Platform for Replay {
-    type Recording = Playback;
+    type Microphone = Microphone;
 
-    fn key_held(&self, key: Key) -> bool {
-        key == self.key && self.script.borrow_mut().key_held().unwrap_or(false)
+    fn keys(&mut self) -> Result<Receiver<KeyEvent>> {
+        let (sender, keys) = channel();
+        let (key, shared) = (self.key, self.shared.clone());
+        let steps = std::mem::take(&mut self.steps);
+        std::thread::spawn(move || {
+            for step in steps {
+                play(step, key, &shared, &sender);
+            }
+        });
+        Ok(keys)
     }
 
-    fn record(&mut self) -> Result<Playback> {
-        Ok(Playback(self.script.clone()))
+    fn microphone(&self) -> Microphone {
+        Microphone(self.shared.clone())
     }
 
     fn paste(&mut self, text: &str) -> Result<()> {
-        self.pasted_with_key_down |= self.script.borrow_mut().key_held().unwrap_or(false);
+        let mut stage = self.shared.stage();
+        stage.moments.push(Moment::Pasted);
+        self.pasted_with_key_down |= stage.key_down;
         self.pasted.push(text.to_string());
         Ok(())
     }
+}
 
-    fn running(&self) -> bool {
-        !self.script.borrow().steps.is_empty()
+fn play(step: Step, key: Key, shared: &Shared, keys: &Sender<KeyEvent>) {
+    let press = |down| {
+        shared.stage().key_down = down;
+        let at = Instant::now();
+        keys.send(KeyEvent { key, down, at }).unwrap();
+    };
+    match step {
+        Step::Press => press(true),
+        Step::Release => {
+            press(false);
+            sleep(BETWEEN_CHUNKS);
+            if let Some((listener, last)) = shared.stage().in_flight.take() {
+                listener.hear(last, Instant::now());
+            }
+        }
+        Step::Wait(millis) => sleep(Duration::from_millis(millis)),
+        Step::Speak { recording, audio } => {
+            let listener = shared.listener(recording);
+            let (now, last) = audio.split_at(audio.len() - IN_FLIGHT);
+            for chunk in now.chunks(CHUNK) {
+                listener.hear(chunk.to_vec(), Instant::now());
+                sleep(BETWEEN_CHUNKS);
+            }
+            shared.stage().in_flight = Some((listener, last.to_vec()));
+        }
     }
 }
 
-pub struct Playback(Rc<RefCell<Script>>);
+pub struct Microphone(Shared);
 
-impl Recording for Playback {
-    fn take(&mut self) -> Result<Vec<f32>> {
-        let mut script = self.0.borrow_mut();
-        if !script.speaking() {
-            return Ok(Vec::new());
-        }
-        let end = script.unheard.len().min(CHUNK);
-        Ok(script.unheard.drain(..end).collect())
-    }
+impl speechify_core::Microphone for Microphone {
+    type Recording = ();
 
-    fn stop(self) -> Result<Vec<f32>> {
-        let mut script = self.0.borrow_mut();
-        Ok(if script.speaking() { std::mem::take(&mut script.unheard) } else { Vec::new() })
+    fn record(&self, listener: Listener) -> Result<()> {
+        let mut stage = self.0.stage();
+        stage.listeners.push(listener);
+        stage.moments.push(Moment::MicrophoneOpened);
+        self.0.0.1.notify_all();
+        Ok(())
     }
 }
 
