@@ -3,6 +3,13 @@ use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig, SupportedStreamC
 use speechify_core::{Recording, Result, SAMPLE_RATE};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+const READABLE: [SampleFormat; 4] = [
+    SampleFormat::F32,
+    SampleFormat::I16,
+    SampleFormat::I32,
+    SampleFormat::U16,
+];
+
 type Chunk = std::result::Result<Vec<f32>, String>;
 
 pub struct Microphone {
@@ -53,8 +60,13 @@ fn drain(audio: &Receiver<Chunk>) -> Result<Vec<f32>> {
 fn preferred_config(device: &cpal::Device) -> Result<SupportedStreamConfig> {
     let at_model_rate = device
         .supported_input_configs()?
-        .filter_map(|range| range.try_with_sample_rate(SAMPLE_RATE))
-        .min_by_key(SupportedStreamConfig::channels);
+        .filter_map(|range| {
+            let preference = READABLE.iter().position(|format| *format == range.sample_format())?;
+            let config = range.try_with_sample_rate(SAMPLE_RATE)?;
+            Some(((config.channels(), preference), config))
+        })
+        .min_by_key(|(order, _)| *order)
+        .map(|(_, config)| config);
     Ok(match at_model_rate {
         Some(config) => config,
         None => device.default_input_config()?,
