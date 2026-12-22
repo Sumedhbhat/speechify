@@ -4,25 +4,9 @@ Hold Right Shift and speak. A local streaming speech model writes the text while
 
 For now it is a background program started from a terminal. [docs/design.md](docs/design.md) explains how it is built.
 
-## Run it
+## Run it from source
 
-You need Rust, Node (for moon), CMake and a C++ compiler. The speech library, [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), is built from source on the first build. On Linux, also install the ALSA, X11, Xtst, Xi and xkbcommon development packages.
-
-```
-npm ci
-npx moon run e2e:model
-npx moon run speechify:run -- .build/models/parakeet-unified-en-0.6b-Q8_0.gguf
-```
-
-`e2e:model` downloads Parakeet Unified 0.6B (731 MB, English) and checks its hash. `SPEECHIFY_MODEL` works instead of the argument. The terminal shows the words as they are recognised: settled text in full, the still-changing tail dimmed. A press shorter than 300 ms is ignored.
-
-## Check it
-
-```
-npx moon run :lint :test
-```
-
-`lint` runs rustfmt and clippy on every project. The only test, `e2e:test`, holds a replayed key through eight recorded clips, feeds them to the real model and checks the pasted text against the human transcripts.
+[CONTRIBUTING.md](CONTRIBUTING.md) is the setup guide: what to install on Linux, macOS and Windows, how to run Speechify, and how to check a change.
 
 ## Layout
 
