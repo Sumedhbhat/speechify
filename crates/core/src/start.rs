@@ -20,5 +20,6 @@ pub fn start(models: &Path, platform: &mut impl Platform, feedback: &mut impl Fe
         feedback.report(Event::Loading);
     }
     let mut recognizer = Recognizer::load(path)?;
-    run(&mut recognizer, platform, feedback)
+    run(&mut recognizer, platform, feedback)?;
+    Err("Speechify can no longer hear the keyboard. Quit it and start it again.".into())
 }
