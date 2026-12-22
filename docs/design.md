@@ -8,7 +8,7 @@ Speechify is a desktop app with a tray icon and a small status window. On first 
 
 ## Principles
 
-- **Streaming only.** Audio goes into the model while you are still speaking. There is no record-then-transcribe path, and a model that cannot stream is refused when it loads.
+- **Streaming only.** Audio goes into the model while you are still speaking. There is no record-then-transcribe path, and the app only loads the pinned reference model, which streams.
 - **The logic lives in `core`.** The sidecar does nothing but provide layers and run `core`, and the Tauri shell does nothing but pass lines between the window and the sidecar. Anything that touches the computer is an Effect service that `core` declares and another package implements.
 - **End-to-end tests only.** Scenario tests play recorded speech through the real `run` program and the real model, and Playwright drives the real window. There are no per-function tests.
 - **One place for each fact.** Dependency versions are pinned exactly, once, and only to releases at least 14 days old (security fixes excepted). The model's address and hash live once in `core` (`referenceModel`). The messages between the sidecar and the window are Effect schemas in `core`, used by both sides.
