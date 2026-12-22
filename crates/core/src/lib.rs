@@ -2,6 +2,7 @@ mod cleanup;
 mod dictate;
 mod event;
 mod library;
+mod listen;
 mod models;
 mod platform;
 mod recognizer;
@@ -11,14 +12,14 @@ mod start;
 mod transcript;
 
 pub use cleanup::{TextPipeline, TextStage};
-pub use dictate::{Outcome, dictate, run};
+pub use dictate::run;
 pub use event::Event;
 pub use library::{Entry, Library, Settings};
 pub use models::ModelFile;
-pub use platform::{Feedback, Platform, Recording};
+pub use platform::{Feedback, KeyEvent, Listener, Microphone, Platform};
 pub use recognizer::{Dictation, Recognizer};
 pub use remembering::Remembering;
-pub use shortcut::{Key, Trigger};
+pub use shortcut::Key;
 pub use start::start;
 pub use transcript::Transcript;
 
