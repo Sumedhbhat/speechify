@@ -12,7 +12,6 @@ const permissionPages: Partial<Record<NodeJS.Platform, string>> = {
 };
 
 const permissionPage = permissionPages[process.platform] ?? "the system's sound settings";
-const notFound = new Set(["NO_MICROPHONE_FOUND", "DEVICE_ENUMERATION_FAILED"]);
 const accessDenied = /0x80070005|access is denied/i;
 
 const silent = `The microphone recorded only silence. Check that it is not muted and that Speechify is allowed in ${permissionPage}.`;
@@ -22,8 +21,10 @@ const explain = (cause: unknown) => {
   const code = cause instanceof DecibriError ? cause.code : undefined;
   if (code === "PERMISSION_DENIED" || accessDenied.test(reason))
     return `Speechify may not use the microphone. Allow it in ${permissionPage}.`;
-  if (code && notFound.has(code))
-    return `No microphone was found. Connect one and check the system's sound settings. (${reason})`;
+  if (code === "NO_MICROPHONE_FOUND")
+    return "No microphone was found. Connect one and check the system's sound settings.";
+  if (code === "DEVICE_ENUMERATION_FAILED")
+    return `No microphone could be reached. Check that one is connected and that sound works on this computer. (${reason})`;
   if (code === "DEVICE_FAILED") return `The microphone stopped working: ${reason}`;
   return `The microphone could not be opened: ${reason}`;
 };

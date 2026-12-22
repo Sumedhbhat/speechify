@@ -73,6 +73,6 @@ test(
         Effect.provide(MicrophoneLive),
       ),
     );
-    assert.match(problem.message, /^No microphone was found/);
+    assert.match(problem.message, /^No microphone (was found|could be reached)/);
   },
 );

@@ -31,13 +31,13 @@ curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5"
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-### macOS
+### macOS (Apple silicon)
 
 ```sh
 xcode-select --install
 ```
 
-Then install Bun, Rust and Node as above. The first time you dictate, macOS asks for **Microphone** and **Accessibility** access. When you run from source, grant them to the terminal you started it from, then start it again.
+Then install Bun, Rust and Node as above. Node must be the arm64 build, because the microphone package has no Intel one. The first time you dictate, macOS asks for **Microphone** and **Accessibility** access. When you run from source, grant them to the terminal you started it from, then start it again.
 
 ### Windows
 

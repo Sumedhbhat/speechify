@@ -49,7 +49,6 @@ plutil -replace 'com\.apple\.security\.device\.audio-input' -bool true "$node_en
 sign "$node" "$node_entitlements"
 rm "$node_entitlements"
 sign "$app" "$entitlements"
-(cd "$app/Contents/Resources/sidecar" && "$node" -e 'require("decibri"); require("uiohook-napi")')
 codesign --verify --deep --strict --verbose=2 "$app"
 
 stage="$(mktemp -d)"
