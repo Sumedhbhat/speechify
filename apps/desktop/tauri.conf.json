@@ -45,7 +45,13 @@
     },
     "linux": {
       "deb": {
-        "depends": ["libasound2t64", "alsa-utils", "libxtst6", "xclip | wl-clipboard"]
+        "depends": [
+          "libasound2t64",
+          "libayatana-appindicator3-1",
+          "alsa-utils",
+          "libxtst6",
+          "xclip | wl-clipboard"
+        ]
       }
     }
   }
