@@ -1,4 +1,4 @@
-use crate::Platform;
+use crate::{KeyEvent, Settings};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::time::{Duration, Instant};
 use ts_rs::TS;
@@ -22,65 +22,79 @@ impl<'de> Deserialize<'de> for Key {
     }
 }
 
-const HOLD_NOT_TAP: Duration = Duration::from_millis(300);
+const SHORTEST_HOLD: Duration = Duration::from_millis(300);
+const DOUBLE_TAP: Duration = Duration::from_millis(400);
 
-pub enum Trigger {
-    Hold(Key),
-    UntilNextTap {
-        key: Key,
-        stage: TapStage,
-        pressed: Instant,
-    },
+#[derive(Clone, Copy)]
+pub enum Gesture {
+    Start,
+    Finish,
+    Cancel,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum TapStage {
-    StillHeld,
-    Listening,
-    Closing,
+#[derive(Clone, Copy)]
+enum Stage {
+    Idle { tapped: Option<Instant> },
+    Holding { since: Instant },
+    SecondTap { since: Instant },
+    HandsFree,
+    ClosingTap,
 }
 
-impl Trigger {
-    pub fn until_next_tap(key: Key) -> Trigger {
-        Trigger::UntilNextTap {
-            key,
-            stage: TapStage::StillHeld,
-            pressed: Instant::now(),
+const IDLE: Stage = Stage::Idle { tapped: None };
+
+pub struct Shortcut {
+    key: Key,
+    stage: Stage,
+}
+
+impl Shortcut {
+    pub fn new() -> Shortcut {
+        Shortcut {
+            key: Key::default(),
+            stage: IDLE,
         }
     }
 
-    pub fn still_on(&mut self, platform: &impl Platform) -> bool {
-        match self {
-            Trigger::Hold(key) => platform.key_held(*key),
-            Trigger::UntilNextTap { key, stage, pressed } => {
-                let held = platform.key_held(*key);
-                let held_long = *stage == TapStage::StillHeld && pressed.elapsed() >= HOLD_NOT_TAP;
-                if !held && held_long {
-                    return false;
-                }
-                *stage = match (*stage, held) {
-                    (TapStage::StillHeld | TapStage::Listening, false) => TapStage::Listening,
-                    (TapStage::Listening | TapStage::Closing, true) => TapStage::Closing,
-                    (TapStage::Closing, false) => return false,
-                    (TapStage::StillHeld, true) => TapStage::StillHeld,
-                };
-                true
+    pub fn on(&mut self, event: KeyEvent, settings: &Settings) -> Option<Gesture> {
+        if matches!(self.stage, Stage::Idle { .. }) {
+            self.key = settings.key;
+        }
+        if event.key != self.key {
+            return None;
+        }
+        let since = |earlier: Instant| event.at.duration_since(earlier);
+        let doubled = |tapped: Option<Instant>| tapped.is_some_and(|tapped| since(tapped) <= DOUBLE_TAP);
+        let (stage, gesture) = match (self.stage, event.down) {
+            (Stage::Idle { tapped }, true) if settings.hands_free && doubled(tapped) => {
+                (Stage::SecondTap { since: event.at }, Some(Gesture::Start))
             }
-        }
+            (Stage::Idle { .. }, true) => (Stage::Holding { since: event.at }, Some(Gesture::Start)),
+            (Stage::Holding { since: pressed }, false) if since(pressed) < SHORTEST_HOLD => {
+                let tapped = Some(event.at);
+                (Stage::Idle { tapped }, Some(Gesture::Cancel))
+            }
+            (Stage::SecondTap { since: pressed }, false) if since(pressed) < SHORTEST_HOLD => (Stage::HandsFree, None),
+            (Stage::HandsFree, true) => (Stage::ClosingTap, None),
+            (Stage::Holding { .. } | Stage::SecondTap { .. } | Stage::ClosingTap, false) => {
+                (IDLE, Some(Gesture::Finish))
+            }
+            (unchanged, _) => (unchanged, None),
+        };
+        self.stage = stage;
+        gesture
     }
 
-    pub fn cancels_short_presses(&self) -> bool {
-        matches!(self, Trigger::Hold(_))
+    pub fn key_down(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Holding { .. } | Stage::SecondTap { .. } | Stage::ClosingTap
+        )
     }
-}
 
-pub fn pressed_within(platform: &impl Platform, key: Key, window: Duration, poll: Duration) -> bool {
-    let deadline = Instant::now() + window;
-    while Instant::now() < deadline {
-        if platform.key_held(key) {
-            return true;
+    pub fn stop_hands_free(&mut self) {
+        if matches!(self.stage, Stage::HandsFree) {
+            self.stage = IDLE;
         }
-        std::thread::sleep(poll);
     }
-    false
 }
