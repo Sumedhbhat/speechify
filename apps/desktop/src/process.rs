@@ -46,9 +46,9 @@ impl Output {
             on_line(String::from_utf8_lossy(&line).trim_end().to_string());
             line.clear();
         }
-        let status = self.child.wait().ok();
+        let status = self.child.wait().ok()?;
         let _ = self.exited.send(());
-        status
+        Some(status)
     }
 }
 
