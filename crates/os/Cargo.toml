@@ -10,8 +10,13 @@ publish.workspace = true
 speechify-core = { workspace = true }
 arboard = { workspace = true }
 cpal = { workspace = true }
-device_query = { workspace = true }
 enigo = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { workspace = true }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+handy-keys = { workspace = true }
 
 [lints]
 workspace = true
