@@ -30,5 +30,6 @@ pub fn start(
         library,
         platform,
         &mut Remembering::new(library, feedback),
-    )
+    )?;
+    Err("Speechify can no longer hear the keyboard. Quit it and start it again.".into())
 }
