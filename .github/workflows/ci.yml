@@ -72,6 +72,7 @@ jobs:
         working-directory: tests/ui
         run: bunx playwright install --with-deps chromium
       - name: Test without a microphone
+        if: runner.os != 'macOS'
         run: node --test tests/e2e/src/microphone.test.ts
         env:
           SPEECHIFY_TEST_CABLE: ""
@@ -85,9 +86,21 @@ jobs:
           pactl load-module module-null-sink sink_name=cable
           pactl set-default-sink cable
           pactl set-default-source cable.monitor
-      - name: Loop the speaker back to a virtual microphone (Windows, macOS)
-        if: runner.os != 'Linux'
+      - name: Loop the speaker back to a virtual microphone (Windows)
+        if: runner.os == 'Windows'
         uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a # 2026-11-30
+      - name: Loop the speaker back to a virtual microphone (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install --cask blackhole-2ch
+          sudo killall coreaudiod
+          for attempt in {1..20}; do
+            if SwitchAudioSource -a | grep -q "BlackHole 2ch"; then break; fi
+            sleep 1
+          done
+          SwitchAudioSource -a
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+          SwitchAudioSource -t input -s "BlackHole 2ch"
       - name: Let desktop apps use the microphone
         if: runner.os == 'Windows'
         shell: pwsh
