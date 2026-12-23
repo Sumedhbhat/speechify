@@ -123,9 +123,7 @@ mod tests {
     fn a_hung_sidecar_is_killed_at_the_deadline_even_after_closing_its_output() {
         let hung = ["", "require('fs').closeSync(1);"].map(|close| {
             spawn(move || {
-                let (process, reading) = node(&format!(
-                    "console.log('ready'); {close} process.stdin.resume(); setInterval(() => {{}}, 1000)"
-                ));
+                let (process, reading) = node(&format!("console.log('ready'); {close} setInterval(() => {{}}, 1000)"));
                 let asked = Instant::now();
                 process.stop();
                 let took = asked.elapsed();
