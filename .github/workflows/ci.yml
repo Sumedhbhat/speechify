@@ -73,9 +73,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           rustup component add llvm-tools-preview
-          eval "$(cargo llvm-cov show-env --sh)"
+          cargo llvm-cov show-env --sh > "$RUNNER_TEMP/coverage.sh"
+          source "$RUNNER_TEMP/coverage.sh"
           cargo llvm-cov clean --workspace
-          cargo llvm-cov show-env --sh | sed -e 's/^export //' -e "s/'//g" >> "$GITHUB_ENV"
+          sed -e 's/^export //' -e "s/'//g" "$RUNNER_TEMP/coverage.sh" >> "$GITHUB_ENV"
           echo "SPEECHIFY_COVERAGE=1" >> "$GITHUB_ENV"
       - name: Test dictation
         run: npx moon run e2e:test
