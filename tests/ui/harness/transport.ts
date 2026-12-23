@@ -11,6 +11,7 @@ declare global {
   interface Window {
     speechifyHarness: Connection
     speechifyReleaseReplay: () => void
+    speechifyReplayAnswered?: boolean
   }
 }
 
@@ -20,16 +21,22 @@ const replayReleased = new Promise<void>((release) => {
   window.speechifyReleaseReplay = release
 })
 
+const events = new EventSource(`${url}/events`)
+const subscribed = new Promise((resolve) => events.addEventListener("open", resolve, { once: true }))
+events.addEventListener("message", ({ data }) => {
+  void emit("speechify://event", JSON.parse(String(data)))
+})
+
 const invoke = async (cmd: string, args: unknown) => {
-  if (cmd === "replay" && holdReplay) await replayReleased
+  await subscribed
   const response = await fetch(`${url}/ipc/${label}`, { method: "POST", body: JSON.stringify({ cmd, args }) })
   const body: unknown = await response.json()
+  if (cmd === "replay" && holdReplay) {
+    window.speechifyReplayAnswered = true
+    await replayReleased
+  }
   if (!response.ok) throw body
   return body
 }
 
 mockIPC(invoke, { shouldMockEvents: true })
-
-new EventSource(`${url}/events`).addEventListener("message", ({ data }) => {
-  void emit("speechify://event", JSON.parse(String(data)))
-})

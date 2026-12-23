@@ -32,6 +32,7 @@ const firstLine = async (child: ChildProcess) => {
 
 export const startBackend = async (seed: Seed, folder: string) => {
   const child = spawn(binary, [folder, JSON.stringify(seed)], { stdio: ["ignore", "pipe", "inherit"] })
+  const exited = once(child, "exit").then(([code, signal]) => ({ code, signal }))
   const url = await firstLine(child)
   const call = async (method: "GET" | "POST", path: string) => {
     const response = await fetch(`${url}${path}`, { method })
@@ -60,9 +61,9 @@ export const startBackend = async (seed: Seed, folder: string) => {
     savedSettings: () => saved("settings.json"),
     savedVocabulary: () => saved("vocabulary.json"),
     quit: async () => {
-      const exited = once(child, "exit")
-      await call("POST", "/quit").catch(() => child.kill())
-      await exited
+      if (child.exitCode === null && child.signalCode === null) await call("POST", "/quit").catch(() => child.kill())
+      const { code, signal } = await exited
+      if (code !== 0) throw new Error(`the harness stopped with ${String(code ?? signal)}`)
     }
   }
 }

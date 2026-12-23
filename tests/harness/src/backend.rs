@@ -49,7 +49,7 @@ pub struct Backend {
 }
 
 impl Backend {
-    pub fn start(seed: &Seed, dir: &Path) -> Result<Backend> {
+    pub fn serve(seed: &Seed, dir: &Path, work: impl FnOnce(Arc<Backend>) + Send + 'static) -> Result<()> {
         let _ = std::fs::remove_dir_all(dir);
         let data = dir.join("data");
         let chat = seed.language_model.clone().map(crate::LanguageModel::serve);
@@ -75,16 +75,31 @@ impl Backend {
             desk: desk.clone(),
             keyboard_fails: seed.keyboard_fails.clone(),
         };
+        let app = speechify_app::app(tauri::test::mock_builder(), fixture).build(speechify_app::context())?;
         let subscribers = Subscribers::default();
-        let app = run(fixture, Arc::clone(&subscribers))?;
-        Ok(Backend {
-            app,
-            data,
-            desk,
-            chat,
-            download,
-            subscribers,
-        })
+        let heard = Arc::clone(&subscribers);
+        app.listen_any(EVENT, move |event| {
+            let payload = event.payload().to_string();
+            heard
+                .lock()
+                .unwrap()
+                .retain(|sender| sender.send(payload.clone()).is_ok());
+        });
+        let mut waiting = Some((work, data, desk, chat, download, subscribers));
+        app.run(move |app, event| {
+            if let (RunEvent::Ready, Some((work, data, desk, chat, download, subscribers))) = (event, waiting.take()) {
+                let backend = Backend {
+                    app: app.clone(),
+                    data,
+                    desk,
+                    chat,
+                    download,
+                    subscribers,
+                };
+                std::thread::spawn(move || work(Arc::new(backend)));
+            }
+        });
+        Ok(())
     }
 
     pub fn invoke(&self, label: &str, cmd: &str, args: Value) -> std::result::Result<Value, Value> {
@@ -150,32 +165,4 @@ impl Backend {
         let name = Path::new(file).file_name()?;
         std::fs::read_to_string(self.data.join(name)).ok()
     }
-}
-
-fn run(fixture: Fixture, subscribers: Subscribers) -> Result<AppHandle<MockRuntime>> {
-    let (handle, started) = channel();
-    std::thread::spawn(move || {
-        let built = speechify_app::app(tauri::test::mock_builder(), fixture).build(speechify_app::context());
-        let app = match built {
-            Ok(app) => app,
-            Err(error) => {
-                let _ = handle.send(Err(error.to_string()));
-                return;
-            }
-        };
-        app.listen_any(EVENT, move |event| {
-            let payload = event.payload().to_string();
-            subscribers
-                .lock()
-                .unwrap()
-                .retain(|sender| sender.send(payload.clone()).is_ok());
-        });
-        let mut handle = Some(handle);
-        app.run(move |app, event| {
-            if let (RunEvent::Ready, Some(handle)) = (event, handle.take()) {
-                let _ = handle.send(Ok(app.clone()));
-            }
-        });
-    });
-    Ok(started.recv()??)
 }

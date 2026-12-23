@@ -16,5 +16,9 @@ speechify-os = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
+[[test]]
+name = "shell"
+harness = false
+
 [lints]
 workspace = true

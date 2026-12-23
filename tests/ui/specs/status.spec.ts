@@ -31,10 +31,12 @@ test("live text shows while dictating, then the pasted text and how long it took
 
 test("a window that opens later catches up, and live events are neither lost nor undone", async ({ page, open, backend }) => {
   await backend.dictate(clip)
-  const window = await open({ holdReplay: true })
+  await expect.poll(backend.pasted).toHaveLength(1)
+  const late = await open({ holdReplay: true })
+  await expect.poll(() => page.evaluate(() => window.speechifyReplayAnswered)).toBe(true)
   await backend.press()
   await backend.speak(clip)
-  await window.releaseReplay()
+  await late.releaseReplay()
   await expect(page.getByRole("heading")).toHaveText("Listening")
   await expect(page.getByLabel("Last dictation")).toHaveCount(0)
   await expect(page.getByLabel("Live text")).toHaveText(/\w/)

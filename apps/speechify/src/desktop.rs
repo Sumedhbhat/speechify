@@ -2,7 +2,7 @@ use speechify_app::show_window;
 use tauri::menu::{Menu, MenuItem};
 use tauri::plugin::TauriPlugin;
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Result, Wry};
+use tauri::{AppHandle, Result, Webview, Wry};
 
 const SHOW: &str = "show";
 const QUIT: &str = "quit";
@@ -10,15 +10,16 @@ const BAR: &str = "bar";
 
 pub fn plugin() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("desktop")
-        .setup(|app, _| {
-            install_tray(app)?;
-            keep_focus_off_the_bar(app);
-            Ok(())
+        .setup(|app, _| install_tray(app))
+        .on_webview_ready(|webview| {
+            if webview.label() == BAR {
+                keep_focus_off(&webview);
+            }
         })
         .build()
 }
 
-fn install_tray(app: &AppHandle) -> Result<()> {
+fn install_tray(app: &AppHandle) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let menu = Menu::with_items(
         app,
         &[
@@ -38,14 +39,14 @@ fn install_tray(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-fn keep_focus_off_the_bar(app: &AppHandle) {
+fn keep_focus_off(bar: &Webview) {
     #[cfg(target_os = "linux")]
-    if let Some(Ok(window)) = tauri::Manager::get_webview_window(app, BAR).map(|bar| bar.gtk_window()) {
+    if let Ok(window) = bar.window().gtk_window() {
         use gtk::prelude::GtkWindowExt;
         window.set_focus_on_map(false);
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = (app, BAR);
+    let _ = bar;
 }
 
 #[cfg(target_os = "macos")]

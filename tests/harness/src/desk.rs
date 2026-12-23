@@ -1,6 +1,6 @@
 use speechify_core::{Key, KeyEvent, Listener, Platform, Result};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{JoinHandle, sleep};
 use std::time::{Duration, Instant};
 
@@ -100,6 +100,7 @@ impl Desk {
     pub fn play(&self, key: Key, steps: Vec<Step>) -> JoinHandle<()> {
         let desk = self.clone();
         std::thread::spawn(move || {
+            let _unplugged_at_the_end = Unplug(desk.clone());
             for step in steps {
                 match step {
                     Step::Press => desk.press(key),
@@ -108,7 +109,6 @@ impl Desk {
                     Step::Speak { recording, audio } => desk.speak(recording, &audio),
                 }
             }
-            desk.wait_until(|stage| stage.keys.is_some()).keys = None;
         })
     }
 
@@ -122,6 +122,14 @@ impl Desk {
 
     pub fn moments(&self) -> Vec<Moment> {
         std::mem::take(&mut self.stage().moments)
+    }
+}
+
+struct Unplug(Desk);
+
+impl Drop for Unplug {
+    fn drop(&mut self) {
+        self.0.0.0.lock().unwrap_or_else(PoisonError::into_inner).keys = None;
     }
 }
 

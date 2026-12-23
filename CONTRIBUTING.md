@@ -81,8 +81,8 @@ CI also measures line coverage on Linux and fails below 85%. To see it locally, 
 ```sh
 rustup component add llvm-tools-preview
 cargo install cargo-llvm-cov --version 0.9.4 --locked
-cargo llvm-cov clean --workspace
 eval "$(cargo llvm-cov show-env --sh)"
+cargo llvm-cov clean --workspace
 export SPEECHIFY_COVERAGE=1
 npx moon run e2e:test ui-e2e:test harness:coverage
 ```

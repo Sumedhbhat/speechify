@@ -20,13 +20,15 @@ fn main() {
         Some(seed) => serde_json::from_str(&seed).expect("the seed is valid JSON"),
         None => Seed::default(),
     };
-    let backend = Arc::new(Backend::start(&seed, &dir).expect("the backend starts"));
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
-    println!("http://{}", listener.local_addr().expect("a bound port"));
-    for stream in listener.incoming().flatten() {
-        let backend = Arc::clone(&backend);
-        std::thread::spawn(move || serve(&backend, stream));
-    }
+    Backend::serve(&seed, &dir, |backend| {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        println!("http://{}", listener.local_addr().expect("a bound port"));
+        for stream in listener.incoming().flatten() {
+            let backend = Arc::clone(&backend);
+            std::thread::spawn(move || serve(&backend, stream));
+        }
+    })
+    .expect("the backend starts");
 }
 
 fn serve(backend: &Backend, mut stream: TcpStream) {
