@@ -1,10 +1,9 @@
-use crate::asr::{strip_tags, Hint, Recognizer};
-use crate::context::Target;
+use crate::asr::Recognizer;
 use crate::diff::{normalize, word_error_rate, words};
 use crate::format::Replacement;
 use crate::learn::{corrections, corroborated, evidence, notable_terms, Evidence};
 use crate::llm::{vet_cleanup, Rewriter};
-use crate::pipeline::teacher::compose;
+use crate::pipeline::ReviewPipeline;
 use crate::settings::Settings;
 use crate::store::{Clock, Dictation, Store, MAX_TERM};
 use crate::Result;
@@ -115,7 +114,7 @@ pub fn review(
 ) -> Result<Report> {
     let mut report = Report::default();
     let mut total_wer = 0.0;
-    let vocabulary = store.vocabulary();
+    let mut pipeline = ReviewPipeline::new(settings, store, recognizer, rewriter);
     for dictation in store.pending_review(settings.teacher.batch)? {
         if !keep_going() {
             break;
@@ -125,37 +124,13 @@ pub fn review(
             report.skipped += 1;
             continue;
         };
-        let trimmed = crate::pipeline::teacher::isolate_speech(recognizer, &samples)?;
-        if trimmed.samples.is_empty() {
+        let Some(reviewed) = pipeline.run(&dictation, &samples)? else {
             store.skip_review(dictation.id, clock)?;
             report.skipped += 1;
             continue;
-        }
-        let heard = strip_tags(&recognizer.transcribe(
-            &trimmed.samples,
-            &Hint {
-                language: &settings.speech.language,
-                vocabulary: &vocabulary,
-                previous: "",
-            },
-        )?);
+        };
+        let (heard, ideal) = (reviewed.heard, reviewed.ideal);
         let score = word_error_rate(&heard, &dictation.raw);
-        let target = Target {
-            app: dictation.app.clone(),
-            process: dictation.process.clone(),
-            title: dictation.title.clone(),
-        };
-        let ideal = if dictation.command {
-            String::new()
-        } else {
-            let mut strict = settings.clone();
-            strict.rewrite.min_words = 0;
-            strict.rewrite.enabled = true;
-            strict.press_enter = false;
-            compose(&heard, &target, dictation.category, &strict, store, rewriter)
-                .map(|c| c.text)
-                .unwrap_or_default()
-        };
         store.save_review(dictation.id, &heard, &ideal, score, clock)?;
         report.reviewed += 1;
         total_wer += score;

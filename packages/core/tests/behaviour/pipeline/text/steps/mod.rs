@@ -15,18 +15,19 @@ mod style;
 mod tidy;
 
 use speechify_core::context::{Category, Target};
-use speechify_core::pipeline::text::steps;
-use speechify_core::pipeline::text::{Part, TextContext, TextStepFactory};
+use speechify_core::pipeline::text::CleanStep::*;
+use speechify_core::pipeline::text::{CleanStep, Part, TextContext};
 use speechify_core::services::{Services, Vocabulary};
 use speechify_core::settings::{Cleanup, Settings};
 use speechify_core::store::Store;
 use std::sync::Arc;
 
-pub fn services(settings: Settings, store: &Store) -> Services<'static> {
+pub fn services<'a>(settings: Settings, store: &Store) -> Services<'a> {
     Services {
         settings: Arc::new(settings),
         vocabulary: Arc::new(Vocabulary::read(store, Category::Other, true)),
-        language_model: None,
+        rewriter: None,
+        cooling: false,
     }
 }
 
@@ -36,13 +37,13 @@ pub fn heard(part: Part, category: Category, said: &str) -> TextContext {
     context
 }
 
-pub fn apply(step: &TextStepFactory, services: &Services, context: &mut TextContext) -> String {
+pub fn apply(step: CleanStep, services: &Services, context: &mut TextContext) -> String {
     let said = context.spoken.clone();
-    (step.build)(services).apply(said, context)
+    step.apply(said, context, services)
 }
 
 pub fn run_in(
-    step: &TextStepFactory,
+    step: CleanStep,
     settings: Settings,
     part: Part,
     category: Category,
@@ -53,7 +54,7 @@ pub fn run_in(
     (text, context)
 }
 
-pub fn run(step: &TextStepFactory, settings: Settings, said: &str) -> (String, TextContext) {
+pub fn run(step: CleanStep, settings: Settings, said: &str) -> (String, TextContext) {
     run_in(step, settings, Part::Dictation, Category::Other, said)
 }
 
@@ -63,19 +64,19 @@ pub fn raw_mode() -> Settings {
     settings
 }
 
-fn formatting() -> Vec<(&'static TextStepFactory, &'static str)> {
+fn formatting() -> Vec<(CleanStep, &'static str)> {
     vec![
-        (&steps::restart::STEP, "Run the tests, run the unit tests."),
-        (&steps::collapse::STEP, "two  spaces"),
-        (&steps::fillers::STEP, "um we should go"),
-        (&steps::backtrack::STEP, "Meet on Monday. No wait, Tuesday."),
-        (&steps::spoken::STEP, "milk new line eggs"),
-        (&steps::numbers::STEP, "I need twenty five copies"),
-        (&steps::lists::STEP, "one buy milk two call mom three pay bills"),
-        (&steps::regroup::STEP, "It cost 250,000."),
-        (&steps::spelling::STEP, "the color is fine"),
-        (&steps::tidy::STEP, "hello , world"),
-        (&steps::style::STEP, "See you at the office"),
+        (Restart, "Run the tests, run the unit tests."),
+        (Collapse, "two  spaces"),
+        (Fillers, "um we should go"),
+        (Backtrack, "Meet on Monday. No wait, Tuesday."),
+        (Spoken, "milk new line eggs"),
+        (Numbers, "I need twenty five copies"),
+        (Lists, "one buy milk two call mom three pay bills"),
+        (Regroup, "It cost 250,000."),
+        (Spelling, "the color is fine"),
+        (Tidy, "hello , world"),
+        (Style, "See you at the office"),
     ]
 }
 
@@ -83,7 +84,7 @@ fn formatting() -> Vec<(&'static TextStepFactory, &'static str)> {
 fn every_formatting_step_changes_ordinary_dictation() {
     for (step, said) in formatting() {
         let (text, _) = run(step, Settings::default(), said);
-        assert_ne!(text, said, "{}", step.name);
+        assert_ne!(text, said, "{}", step.name());
     }
 }
 
@@ -92,9 +93,9 @@ fn formatting_steps_type_literal_destinations_as_heard() {
     for (step, said) in formatting() {
         for category in [Category::Code, Category::Terminal] {
             let (text, context) = run_in(step, Settings::default(), Part::Dictation, category, said);
-            assert_eq!(text, said, "{} in {category:?}", step.name);
-            assert_eq!(context.edits.total(), 0, "{}", step.name);
-            assert_eq!(context.spoken, said, "{}", step.name);
+            assert_eq!(text, said, "{} in {category:?}", step.name());
+            assert_eq!(context.edits.total(), 0, "{}", step.name());
+            assert_eq!(context.spoken, said, "{}", step.name());
         }
     }
 }
@@ -103,12 +104,12 @@ fn formatting_steps_type_literal_destinations_as_heard() {
 fn formatting_steps_step_aside_in_raw_mode_unless_the_model_already_rewrote() {
     for (step, said) in formatting() {
         let (text, context) = run(step, raw_mode(), said);
-        assert_eq!(text, said, "{}", step.name);
-        assert_eq!(context.edits.total(), 0, "{}", step.name);
+        assert_eq!(text, said, "{}", step.name());
+        assert_eq!(context.edits.total(), 0, "{}", step.name());
         let mut rewritten = heard(Part::Dictation, Category::Other, said);
         rewritten.rewritten = true;
         let text = apply(step, &services(raw_mode(), &Store::memory()), &mut rewritten);
-        assert_ne!(text, said, "{}", step.name);
+        assert_ne!(text, said, "{}", step.name());
     }
 }
 
@@ -117,6 +118,6 @@ fn formatting_steps_run_on_blocks_as_well_as_whole_dictations() {
     for (step, said) in formatting() {
         let block = Part::Block { said: 40, last: false };
         let (text, _) = run_in(step, Settings::default(), block, Category::Other, said);
-        assert_ne!(text, said, "{}", step.name);
+        assert_ne!(text, said, "{}", step.name());
     }
 }

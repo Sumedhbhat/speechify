@@ -14,7 +14,6 @@ rusqlite = { workspace = true, features = ["bundled"] }
 regex.workspace = true
 ureq = { workspace = true, features = ["json"] }
 sha2.workspace = true
-inventory.workspace = true
 libloading.workspace = true
 visibility = { workspace = true, optional = true }
 
