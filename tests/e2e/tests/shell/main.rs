@@ -4,7 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 
 fn main() {
-    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("shell");
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("shell-{}", std::process::id()));
     Backend::serve(&Seed::default(), &folder, |backend| {
         let passed = catch_unwind(AssertUnwindSafe(|| {
             each_window_may_only_call_its_own_commands(&backend);

@@ -10,6 +10,6 @@ tasks:
     options:
       cache: false
   coverage:
-    script: "cargo llvm-cov report --release --lcov --output-path ../../coverage/rust.lcov --fail-under-lines 85 --ignore-filename-regex '/tests/|apps/speechify/src/(main|desktop)\\.rs'"
+    script: "cargo llvm-cov report --workspace --release --lcov --output-path ../../coverage/rust.lcov --fail-under-lines 85 --ignore-filename-regex '/tests/|apps/speechify/src/(main|desktop)\\.rs'"
     options:
       cache: false

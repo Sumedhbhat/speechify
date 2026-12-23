@@ -10,7 +10,7 @@ export interface Seed {
   readonly settings?: Settings
   readonly vocabulary?: Array<Term>
   readonly history?: Array<Entry>
-  readonly languageModel?: { readonly answer?: string; readonly delayMs?: number }
+  readonly languageModel?: { readonly answer?: string; readonly held?: boolean }
   readonly keyboardFails?: string
   readonly download?: boolean
   readonly blocked?: Array<string>
@@ -54,6 +54,7 @@ export const startBackend = async (seed: Seed, folder: string) => {
       await call("POST", `/speak/${clip}`)
       await call("POST", "/release")
     },
+    letTheModelAnswer: () => call("POST", "/answer"),
     unplugMicrophone: () => call("POST", "/unplug"),
     finishDownload: () => call("POST", "/download"),
     pasted: () => call("GET", "/pasted") as Promise<Array<string>>,

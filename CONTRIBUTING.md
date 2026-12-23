@@ -84,7 +84,8 @@ cargo install cargo-llvm-cov --version 0.9.4 --locked
 eval "$(cargo llvm-cov show-env --sh)"
 cargo llvm-cov clean --workspace
 export SPEECHIFY_COVERAGE=1
-npx moon run e2e:test ui-e2e:test harness:coverage
+npx moon run e2e:test ui-e2e:test
+npx moon run harness:coverage
 ```
 
 The Rust report is `coverage/rust.lcov`, and the window's is in `coverage/ui`.

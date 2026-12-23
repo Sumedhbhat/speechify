@@ -8,6 +8,7 @@ const CHUNK: usize = 1_600;
 const IN_FLIGHT: usize = 3_200;
 const BETWEEN_CHUNKS: Duration = Duration::from_millis(10);
 const PATIENCE: Duration = Duration::from_secs(60);
+const OPENING: Duration = Duration::from_secs(5);
 
 pub enum Step {
     Press,
@@ -28,7 +29,7 @@ struct Stage {
     listeners: Vec<Listener>,
     moments: Vec<Moment>,
     key_down: bool,
-    presses: usize,
+    opened_before_press: usize,
     in_flight: Option<(Listener, Vec<f32>)>,
     pasted: Vec<String>,
     pasted_with_key_down: bool,
@@ -47,9 +48,13 @@ impl Desk {
     }
 
     fn wait_until(&self, ready: impl Fn(&Stage) -> bool) -> MutexGuard<'_, Stage> {
+        self.wait_at_most(PATIENCE, ready)
+    }
+
+    fn wait_at_most(&self, patience: Duration, ready: impl Fn(&Stage) -> bool) -> MutexGuard<'_, Stage> {
         let (stage, changed) = &*self.0;
         let (stage, _) = changed
-            .wait_timeout_while(stage.lock().unwrap(), PATIENCE, |stage| !ready(stage))
+            .wait_timeout_while(stage.lock().unwrap(), patience, |stage| !ready(stage))
             .unwrap();
         stage
     }
@@ -69,7 +74,9 @@ impl Desk {
     fn send(&self, key: Key, down: bool) {
         let mut stage = self.wait_until(|stage| stage.keys.is_some());
         stage.key_down = down;
-        stage.presses += usize::from(down);
+        if down {
+            stage.opened_before_press = stage.listeners.len();
+        }
         let at = Instant::now();
         if let Some(keys) = &stage.keys {
             let _ = keys.send(KeyEvent { key, down, at });
@@ -93,7 +100,8 @@ impl Desk {
     }
 
     pub fn speak_into_this_press(&self, audio: &[f32]) {
-        let recording = self.stage().presses;
+        let opened = |stage: &Stage| stage.listeners.len() > stage.opened_before_press;
+        let recording = self.wait_at_most(OPENING, opened).listeners.len();
         self.speak(recording, audio);
     }
 

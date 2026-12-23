@@ -56,6 +56,6 @@ test.describe("with a language model", () => {
     await page.getByRole("button", { name: "Status" }).click()
     await backend.dictate(clip)
     await expect(page.getByLabel("Last dictation")).toHaveText("Are water bottles available in any other brand?")
-    expect(await backend.pasted()).toEqual(["Are water bottles available in any other brand?"])
+    await expect.poll(backend.pasted).toEqual(["Are water bottles available in any other brand?"])
   })
 })

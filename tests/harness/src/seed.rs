@@ -1,9 +1,8 @@
-use crate::FakeChat;
+use crate::{FakeChat, Hold};
 use serde::Deserialize;
 use speechify_core::{Entry, Library, Result, Settings, Term};
 use std::io::Write;
 use std::path::Path;
-use std::time::Duration;
 
 const HISTORY: &str = "history.jsonl";
 
@@ -23,15 +22,18 @@ pub struct Seed {
 #[serde(default, rename_all = "camelCase")]
 pub struct LanguageModel {
     pub answer: Option<String>,
-    pub delay_ms: u64,
+    pub held: bool,
 }
 
 impl LanguageModel {
-    pub fn serve(self) -> FakeChat {
-        FakeChat::answering(move |said| {
-            std::thread::sleep(Duration::from_millis(self.delay_ms));
+    pub fn serve(self) -> (FakeChat, Hold) {
+        let hold = if self.held { Hold::default() } else { Hold::open() };
+        let answering = hold.clone();
+        let chat = FakeChat::answering(move |said| {
+            answering.wait();
             self.answer.clone().unwrap_or_else(|| said.to_string())
-        })
+        });
+        (chat, hold)
     }
 }
 

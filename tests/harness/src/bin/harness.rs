@@ -1,6 +1,8 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use speechify_harness::{Backend, Clip, Seed};
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -22,21 +24,25 @@ fn main() {
     };
     Backend::serve(&seed, &dir, |backend| {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
-        println!("http://{}", listener.local_addr().expect("a bound port"));
+        let token = Arc::new(format!("{:016x}", RandomState::new().build_hasher().finish()));
+        println!("http://{}/{token}", listener.local_addr().expect("a bound port"));
         for stream in listener.incoming().flatten() {
-            let backend = Arc::clone(&backend);
-            std::thread::spawn(move || serve(&backend, stream));
+            let (backend, token) = (Arc::clone(&backend), Arc::clone(&token));
+            std::thread::spawn(move || serve(&backend, &token, stream));
         }
     })
     .expect("the backend starts");
 }
 
-fn serve(backend: &Backend, mut stream: TcpStream) {
+fn serve(backend: &Backend, token: &str, mut stream: TcpStream) {
     let Some(request) = speechify_harness::http::read(&stream) else {
         return;
     };
     let path: Vec<&str> = request.path.trim_matches('/').split('/').collect();
-    let reply = match (request.method.as_str(), path.as_slice()) {
+    let Some((_, path)) = path.split_first().filter(|(first, _)| **first == token) else {
+        return speechify_harness::http::respond(&mut stream, 404, "null");
+    };
+    let reply = match (request.method.as_str(), path) {
         ("GET", ["events"]) => return stream_events(backend, stream),
         ("POST", ["ipc", label]) => invoke(backend, label, &request.body),
         ("POST", ["press"]) => {
@@ -56,6 +62,10 @@ fn serve(backend: &Backend, mut stream: TcpStream) {
         },
         ("POST", ["unplug"]) => {
             backend.unplug_microphone();
+            Ok(Value::Null)
+        }
+        ("POST", ["answer"]) => {
+            backend.let_the_model_answer();
             Ok(Value::Null)
         }
         ("POST", ["download"]) => {

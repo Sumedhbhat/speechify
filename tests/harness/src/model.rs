@@ -1,10 +1,10 @@
+use crate::Hold;
 use crate::http;
 use speechify_core::ModelFile;
 use std::fs::File;
 use std::io::Read;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
 
 pub fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.build/models")
@@ -16,34 +16,31 @@ pub fn path() -> PathBuf {
 
 const FIRST_PART: u64 = 1 << 20;
 
-type Gate = Arc<(Mutex<bool>, Condvar)>;
-
 pub struct ModelServer {
     pub url: String,
-    gate: Gate,
+    hold: Hold,
 }
 
 impl ModelServer {
     pub fn serving(file: PathBuf) -> ModelServer {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/model.gguf", listener.local_addr().unwrap());
-        let gate = Gate::default();
-        let held = Arc::clone(&gate);
+        let hold = Hold::default();
+        let held = hold.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 serve(stream, &file, &held);
             }
         });
-        ModelServer { url, gate }
+        ModelServer { url, hold }
     }
 
     pub fn let_through(&self) {
-        *self.gate.0.lock().unwrap() = true;
-        self.gate.1.notify_all();
+        self.hold.release();
     }
 }
 
-fn serve(mut stream: TcpStream, file: &Path, gate: &Gate) {
+fn serve(mut stream: TcpStream, file: &Path, hold: &Hold) {
     if http::read(&stream).is_none() {
         return;
     }
@@ -57,7 +54,6 @@ fn serve(mut stream: TcpStream, file: &Path, gate: &Gate) {
     {
         return;
     }
-    let (open, opened) = &**gate;
-    drop(opened.wait_while(open.lock().unwrap(), |open| !*open).unwrap());
+    hold.wait();
     let _ = std::io::copy(&mut model, &mut stream);
 }

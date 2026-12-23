@@ -26,7 +26,8 @@ test("live text shows while dictating, then the pasted text and how long it took
   await expect(page.getByLabel("Speed")).toHaveText(
     /^Pasted \d+\.\d s after you stopped dictating: recognition \d+ ms, cleanup \d+ ms, paste \d+ ms$/
   )
-  expect(await backend.pasted()).toEqual([await page.getByLabel("Last dictation").textContent()])
+  const last = await page.getByLabel("Last dictation").textContent()
+  await expect.poll(backend.pasted).toEqual([last])
 })
 
 test("a window that opens later catches up, and live events are neither lost nor undone", async ({ page, open, backend }) => {
@@ -55,7 +56,7 @@ test("a microphone that breaks off is shown as a failure, and the next dictation
   await backend.dictate(clip)
   await expect(page.getByLabel("Last dictation")).toHaveText(clipWords)
   await expect(page.getByRole("alert")).toHaveCount(0)
-  expect(await backend.pasted()).toHaveLength(1)
+  await expect.poll(backend.pasted).toHaveLength(1)
 })
 
 test.describe("without a keyboard", () => {
@@ -72,7 +73,7 @@ test.describe("with a language model that changes the numbers", () => {
   test.use({
     seed: {
       settings: { ...defaultSettings, polish: true },
-      languageModel: { answer: "Are 42 water bottles available in another brand?", delayMs: 1500 }
+      languageModel: { answer: "Are 42 water bottles available in another brand?", held: true }
     }
   })
 
@@ -80,6 +81,7 @@ test.describe("with a language model that changes the numbers", () => {
     await open()
     await backend.dictate(clip)
     await expect(page.getByRole("heading")).toHaveText("Polishing")
+    await backend.letTheModelAnswer()
     await expect(page.getByRole("status")).toHaveText(/^Pasted without polishing: /)
     await expect(page.getByRole("alert")).toHaveCount(0)
     await expect(page.getByLabel("Last dictation")).toHaveText(clipWords)

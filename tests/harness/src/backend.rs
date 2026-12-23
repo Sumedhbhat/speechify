@@ -1,5 +1,5 @@
 use crate::model::{self, ModelServer};
-use crate::{Clip, Desk, FakeChat, Seed};
+use crate::{Clip, Desk, FakeChat, Hold, Seed};
 use serde_json::{Value, json};
 use speechify_app::{Computer, EVENT, Folders};
 use speechify_core::{Key, Library, ModelFile, Result};
@@ -44,6 +44,7 @@ pub struct Backend {
     data: PathBuf,
     desk: Desk,
     chat: Option<FakeChat>,
+    answer: Hold,
     download: Option<ModelServer>,
     subscribers: Subscribers,
 }
@@ -52,7 +53,10 @@ impl Backend {
     pub fn serve(seed: &Seed, dir: &Path, work: impl FnOnce(Arc<Backend>) + Send + 'static) -> Result<()> {
         let _ = std::fs::remove_dir_all(dir);
         let data = dir.join("data");
-        let chat = seed.language_model.clone().map(crate::LanguageModel::serve);
+        let (chat, answer) = match seed.language_model.clone().map(crate::LanguageModel::serve) {
+            Some((chat, answer)) => (Some(chat), answer),
+            None => (None, Hold::open()),
+        };
         seed.plant(&data, chat.as_ref())?;
         let download = seed.download.then(|| ModelServer::serving(model::path()));
         let (models, model) = match &download {
@@ -85,14 +89,17 @@ impl Backend {
                 .unwrap()
                 .retain(|sender| sender.send(payload.clone()).is_ok());
         });
-        let mut waiting = Some((work, data, desk, chat, download, subscribers));
+        let mut waiting = Some((work, data, desk, chat, answer, download, subscribers));
         app.run(move |app, event| {
-            if let (RunEvent::Ready, Some((work, data, desk, chat, download, subscribers))) = (event, waiting.take()) {
+            if let (RunEvent::Ready, Some((work, data, desk, chat, answer, download, subscribers))) =
+                (event, waiting.take())
+            {
                 let backend = Backend {
                     app: app.clone(),
                     data,
                     desk,
                     chat,
+                    answer,
                     download,
                     subscribers,
                 };
@@ -141,6 +148,10 @@ impl Backend {
 
     pub fn speak(&self, clip: &Clip) {
         self.desk.speak_into_this_press(&clip.samples());
+    }
+
+    pub fn let_the_model_answer(&self) {
+        self.answer.release();
     }
 
     pub fn finish_download(&self) {
