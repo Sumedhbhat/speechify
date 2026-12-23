@@ -92,7 +92,7 @@ jobs:
       - name: Loop the speaker back to a virtual microphone (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install --cask blackhole-2ch
+          brew install blackhole-2ch switchaudio-osx
           sudo killall coreaudiod
           for attempt in {1..20}; do
             if SwitchAudioSource -a | grep -q "BlackHole 2ch"; then break; fi
