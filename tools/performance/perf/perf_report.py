@@ -286,6 +286,8 @@ def metric_table(section, current, baseline, flags, ref="main", short=False):
             if short:
                 widths = [width(rounds_of(side, metric), kind) for side in (current[key], baseline.get(key))]
                 both = max((w for w in widths if w is not None), default=None)
+                if value != old[2]:
+                    diff = f"{ref}: {old[3](old[2])}, {diff}"
                 cells.append(f"{show(value)} ({diff})" + ("" if both is None else f", spread {spread_percent(both)}"))
             elif baseline.get(key) is not current[key]:
                 before = with_spread(old[3](old[2]), baseline.get(key), metric, kind)
