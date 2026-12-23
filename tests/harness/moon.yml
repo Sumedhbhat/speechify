@@ -1,0 +1,15 @@
+language: rust
+layer: automation
+
+tasks:
+  build:
+    command: "cargo build --release --locked -p speechify-harness --bin harness"
+    inputs:
+      - "**/*"
+      - "group://rust"
+    options:
+      cache: false
+  coverage:
+    command: "cargo llvm-cov report --release --lcov --output-path ../../coverage/rust.lcov --fail-under-lines 85 --ignore-filename-regex '/tests/'"
+    options:
+      cache: false

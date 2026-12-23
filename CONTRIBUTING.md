@@ -74,7 +74,20 @@ npx moon run :lint :format :typecheck
 npx moon run e2e:test ui-e2e:test
 ```
 
-`e2e:test` holds a replayed key through eight recorded clips, feeds them to the real model and checks the live and pasted text against the human transcripts. It needs no microphone. `ui-e2e:test` drives the window in Chromium with a fake of Tauri's IPC.
+`e2e:test` holds a replayed key through eight recorded clips, feeds them to the real model and checks the live and pasted text against the human transcripts. It needs no microphone. `ui-e2e:test` builds the `harness` binary, then drives the window in Chromium against a headless copy of the app: its real commands and dictation loop, with the keyboard, microphone, clipboard, data folder and language model replaced by fixtures. Nothing touches your own settings, history or sound devices. Each window test loads the speech model, so the suite takes a few minutes.
+
+CI also measures line coverage on Linux and fails below 85%. To see it locally, install the tool once, then run the tests inside its environment:
+
+```sh
+rustup component add llvm-tools-preview
+cargo install cargo-llvm-cov --version 0.9.4 --locked
+cargo llvm-cov clean --workspace
+eval "$(cargo llvm-cov show-env --sh)"
+export SPEECHIFY_COVERAGE=1
+npx moon run e2e:test ui-e2e:test harness:coverage
+```
+
+The Rust report is `coverage/rust.lcov`, and the window's is in `coverage/ui`.
 
 To check that real key presses arrive, run this in a desktop session. It taps the real Right Shift and Right Ctrl keys. On macOS, allow Accessibility for the terminal first. On Linux it needs X11, or a virtual screen (`sudo apt-get install -y xvfb`, then put `xvfb-run -a` in front).
 

@@ -3383,13 +3383,25 @@ name = "speechify-e2e"
 version = "0.1.0"
 dependencies = [
  "enigo",
- "hound",
  "serde",
  "serde_json",
  "speechify-core",
+ "speechify-harness",
  "speechify-os",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "speechify-harness"
+version = "0.1.0"
+dependencies = [
+ "hound",
+ "serde",
+ "serde_json",
+ "speechify",
+ "speechify-core",
+ "tauri",
 ]
 
 [[package]]

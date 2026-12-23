@@ -1,20 +1,25 @@
+use crate::Computer;
 use crate::bridge::WindowFeedback;
 use speechify_core::{Event, Feedback, Library, Result};
-use speechify_os::Desktop;
-use tauri::{AppHandle, Manager};
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Runtime};
 
-pub fn spawn(app: AppHandle, library: Library) {
+pub fn spawn<R: Runtime>(app: AppHandle<R>, library: Library, models: PathBuf, computer: impl Computer<R>) {
     std::thread::spawn(move || {
-        let mut feedback = WindowFeedback(app.clone());
-        if let Err(error) = start(&app, &library, &mut feedback) {
+        let mut feedback = WindowFeedback(app);
+        if let Err(error) = start(&computer, &library, &models, &mut feedback) {
             tracing::error!(%error, "Speechify could not start dictating");
             feedback.report(Event::Failed(error.to_string()));
         }
     });
 }
 
-fn start(app: &AppHandle, library: &Library, feedback: &mut WindowFeedback) -> Result<()> {
-    let models = app.path().app_data_dir()?.join("models");
-    let mut desktop = Desktop::new()?;
-    speechify_core::start(&models, library, &mut desktop, feedback)
+fn start<R: Runtime>(
+    computer: &impl Computer<R>,
+    library: &Library,
+    models: &Path,
+    feedback: &mut WindowFeedback<R>,
+) -> Result<()> {
+    let mut platform = computer.platform()?;
+    speechify_core::start(&computer.speech_model(), models, library, &mut platform, feedback)
 }

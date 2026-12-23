@@ -4,8 +4,11 @@ layer: automation
 tasks:
   test:
     command: "playwright test"
+    deps:
+      - "harness:build"
     inputs:
       - "specs/**/*"
+      - "harness/**/*"
       - "playwright.config.ts"
       - "/packages/ui/src/**/*"
     options:

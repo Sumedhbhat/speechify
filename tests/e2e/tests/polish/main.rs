@@ -1,9 +1,6 @@
-#[path = "../support/fake_chat.rs"]
-mod fake_chat;
-
-use fake_chat::FakeChat;
 use serde_json::json;
 use speechify_core::{Chat, Cleaned, Term, TextPipeline};
+use speechify_harness::FakeChat;
 use std::time::{Duration, Instant};
 
 fn term(written: &str, heard: &[&str]) -> Term {

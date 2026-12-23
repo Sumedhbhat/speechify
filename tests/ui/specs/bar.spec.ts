@@ -1,5 +1,5 @@
-import { expect, type Locator, test } from "@playwright/test"
-import { openApp } from "./app.ts"
+import type { Locator } from "@playwright/test"
+import { expect, test } from "./app.ts"
 
 const insideOf = async (inner: Locator, outer: Locator) => {
   const [a, b] = await Promise.all([inner.boundingBox(), outer.boundingBox()])
@@ -7,18 +7,14 @@ const insideOf = async (inner: Locator, outer: Locator) => {
   return a.x >= b.x - 1 && a.x + a.width <= b.x + b.width + 1
 }
 
-test("the bar shows the live end of what is being said", async ({ page }) => {
+test("the bar shows the live end of what is being said, then clears", async ({ page, open, backend }) => {
   await page.setViewportSize({ width: 420, height: 64 })
-  const app = await openApp(page, { path: "/bar.html", replayed: [{ kind: "Ready" }] })
+  await open({ path: "/bar.html" })
   const text = page.getByLabel("Live text")
-  await app.say({ kind: "Heard", data: { committed: "Write the report ", tentative: "tomor" } })
-  await expect(text).toHaveText("Write the report tomor")
-  await app.say({
-    kind: "Heard",
-    data: { committed: "a long sentence that keeps going well past the width of the bar ", tentative: "newest" }
-  })
-  await expect(text).toContainText("newest")
+  await backend.press()
+  await backend.speak("svarah-4492.wav")
+  await expect(text).toHaveText(/\w/)
   await expect.poll(() => insideOf(text.locator(".tentative"), text)).toBe(true)
-  await app.say({ kind: "Finished", data: "Done." })
+  await backend.release()
   await expect(text).toHaveText("")
 })

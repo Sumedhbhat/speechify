@@ -4,6 +4,7 @@ use std::path::Path;
 const UNKNOWN_SIZE_STEP: u64 = 8 << 20;
 
 pub fn start(
+    model: &ModelFile,
     models: &Path,
     library: &Library,
     platform: &mut impl Platform,
@@ -11,7 +12,7 @@ pub fn start(
 ) -> Result<()> {
     feedback.report(Event::Loading);
     let mut last_step = None;
-    let path = ModelFile::reference().ensure(models, |received, total| {
+    let path = model.ensure(models, |received, total| {
         let step = match total {
             0 => received / UNKNOWN_SIZE_STEP,
             _ => received * 100 / total,
