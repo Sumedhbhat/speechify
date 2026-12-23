@@ -99,10 +99,16 @@ impl Desk {
         }
     }
 
-    pub fn speak_into_this_press(&self, audio: &[f32]) {
+    pub fn speak_into_this_press(&self, audio: &[f32]) -> Result<()> {
         let opened = |stage: &Stage| stage.listeners.len() > stage.opened_before_press;
-        let recording = self.wait_at_most(OPENING, opened).listeners.len();
+        let stage = self.wait_at_most(OPENING, opened);
+        if !opened(&stage) {
+            return Err("the last press opened no recording".into());
+        }
+        let recording = stage.listeners.len();
+        drop(stage);
         self.speak(recording, audio);
+        Ok(())
     }
 
     pub fn play(&self, key: Key, steps: Vec<Step>) -> JoinHandle<()> {

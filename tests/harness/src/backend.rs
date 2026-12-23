@@ -146,8 +146,8 @@ impl Backend {
         self.desk.release(self.key());
     }
 
-    pub fn speak(&self, clip: &Clip) {
-        self.desk.speak_into_this_press(&clip.samples());
+    pub fn speak(&self, clip: &Clip) -> Result<()> {
+        self.desk.speak_into_this_press(&clip.samples())
     }
 
     pub fn let_the_model_answer(&self) {

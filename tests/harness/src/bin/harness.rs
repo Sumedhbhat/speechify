@@ -54,10 +54,10 @@ fn serve(backend: &Backend, token: &str, mut stream: TcpStream) {
             Ok(Value::Null)
         }
         ("POST", ["speak", clip]) => match Clip::named(clip) {
-            Some(clip) => {
-                backend.speak(&clip);
-                Ok(Value::Null)
-            }
+            Some(clip) => backend
+                .speak(&clip)
+                .map(|()| Value::Null)
+                .map_err(|error| json!(error.to_string())),
             None => Err(json!(format!("there is no clip {clip}"))),
         },
         ("POST", ["unplug"]) => {
