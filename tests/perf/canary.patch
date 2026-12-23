@@ -1,0 +1,71 @@
+diff --git a/crates/core/src/recognizer.rs b/crates/core/src/recognizer.rs
+index 092bc5d..70c02c8 100644
+--- a/crates/core/src/recognizer.rs
++++ b/crates/core/src/recognizer.rs
+@@ -6,20 +6,36 @@ const FEED_SAMPLES: usize = SAMPLE_RATE as usize / 10;
+ 
+ pub struct Recognizer {
+     session: Session,
++    shadow: Session,
++}
++
++fn spin(time: std::time::Duration) {
++    let until = std::time::Instant::now() + time.mul_f64(0.3);
++    let mut turns = 0_u64;
++    while std::time::Instant::now() < until {
++        turns = std::hint::black_box(turns.wrapping_add(1));
++    }
+ }
+ 
+ impl Recognizer {
+     pub fn load(path: impl AsRef<Path>) -> Result<Recognizer> {
++        let began = std::time::Instant::now();
+         let model = Model::load(path.as_ref())?;
+-        Ok(Recognizer {
++        let recognizer = Recognizer {
+             session: model.session()?,
+-        })
++            shadow: model.session()?,
++        };
++        spin(began.elapsed());
++        Ok(recognizer)
+     }
+ 
+     pub fn dictation(&mut self) -> Result<Dictation<'_>> {
+         let stream = self.session.stream(&RunOptions::default(), &StreamOptions::default())?;
++        let shadow = self.shadow.stream(&RunOptions::default(), &StreamOptions::default())?;
+         Ok(Dictation {
+             stream,
++            shadow,
++            fed: 0,
+             pending: Vec::new(),
+         })
+     }
+@@ -27,6 +43,8 @@ impl Recognizer {
+ 
+ pub struct Dictation<'a> {
+     stream: Stream<'a>,
++    shadow: Stream<'a>,
++    fed: usize,
+     pending: Vec<f32>,
+ }
+ 
+@@ -37,6 +55,10 @@ impl Dictation<'_> {
+             return Ok(None);
+         }
+         self.stream.feed(&self.pending)?;
++        if self.fed % 10 < 3 {
++            self.shadow.feed(&self.pending)?;
++        }
++        self.fed += 1;
+         self.pending.clear();
+         let text = self.stream.text();
+         Ok(Some(Transcript {
+@@ -50,6 +72,7 @@ impl Dictation<'_> {
+             self.stream.feed(&self.pending)?;
+         }
+         self.stream.finalize()?;
++        self.shadow.finalize()?;
+         Ok(self.stream.text().full.trim().to_string())
+     }
+ }
