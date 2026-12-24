@@ -103,7 +103,7 @@ jobs:
             status="Incomplete: at least one shard failed, so these counts and the score cover only the mutants that finished. Rerun the failed shards before relying on them."
             score="$score (partial)"
           fi
-          if [ $((tested + timeout + unviable)) -eq 0 ]; then
+          if [ "$SHARDS" = success ] && [ $((tested + timeout + unviable)) -eq 0 ]; then
             status="$status No mutants were selected; check the file glob."
           fi
           echo "$status" > mutants/status.txt
