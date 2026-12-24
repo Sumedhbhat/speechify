@@ -19,8 +19,5 @@ speechify-core = { workspace = true }
 speechify-harness = { workspace = true }
 speechify-perf-report = { path = "../perf-report" }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-libproc = "=0.15.0"
-
 [lints]
 workspace = true

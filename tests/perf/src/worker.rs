@@ -32,7 +32,6 @@ pub fn run(dir: &Path) -> Result<()> {
 fn serve(backend: &Backend, began: &Sample) -> Result<()> {
     let events = backend.events();
     wait_until_ready(backend, &events)?;
-    eprintln!("perf worker: {}", crate::counters::hardware_status());
     let readings: Map<String, Value> = Sample::now().since(began, "start").into_iter().map(entry).collect();
     protocol::send(&readings);
     let mut most_resident = resident_mb();

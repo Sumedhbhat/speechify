@@ -1,5 +1,5 @@
 use crate::Reading;
-use crate::metrics::{METRICS, Metric, gates, show};
+use crate::metrics::{METRICS, Metric, show};
 use crate::stats::{Interval, median, ratio_interval};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -25,7 +25,6 @@ pub enum Verdict {
     Worse,
     Better,
     Unchanged,
-    ReportOnly,
     HeadOnly,
 }
 
@@ -89,7 +88,7 @@ fn log_ratios(base: &Rounds, head: &Rounds) -> Vec<Vec<f64>> {
         .collect()
 }
 
-pub fn judge(readings: &[Reading], os: &str, metric: &Metric, base: &str, head: &str) -> Option<Cell> {
+pub fn judge(readings: &[Reading], metric: &Metric, base: &str, head: &str) -> Option<Cell> {
     let after = rounds(readings, metric.key, head);
     let head_value = typical(&after)?;
     let before = rounds(readings, metric.key, base);
@@ -104,7 +103,6 @@ pub fn judge(readings: &[Reading], os: &str, metric: &Metric, base: &str, head: 
     let interval = ratio_interval(&log_ratios(&before, &after), LEVEL);
     let beyond_floor = (head_value - base_value).abs() > metric.floor;
     let verdict = match interval {
-        _ if !gates(os, metric) => Verdict::ReportOnly,
         Some(range) if beyond_floor && range.low > 1.0 + metric.margin => Verdict::Worse,
         Some(range) if beyond_floor && range.high < 1.0 - metric.margin => Verdict::Better,
         _ => Verdict::Unchanged,
@@ -125,7 +123,6 @@ fn cell_text(metric: &Metric, cell: &Cell) -> String {
     let mark = match cell.verdict {
         Verdict::Worse => " ⚠️",
         Verdict::Better => " 🟢",
-        Verdict::ReportOnly => " ℹ️",
         _ => "",
     };
     format!(
@@ -141,7 +138,7 @@ pub fn report(options: &Options) -> crate::Result<bool> {
         let readings = read(path).unwrap_or_default();
         let cells: BTreeMap<&str, Cell> = METRICS
             .iter()
-            .filter_map(|metric| Some((metric.key, judge(&readings, os, metric, &options.base, &options.head)?)))
+            .filter_map(|metric| Some((metric.key, judge(&readings, metric, &options.base, &options.head)?)))
             .collect();
         table.push((os.clone(), cells));
     }
