@@ -8,7 +8,9 @@ const SECOND: usize = SAMPLE_RATE as usize;
 const BEHIND: usize = 4 * SECOND;
 const SEGMENT: usize = 90 * SECOND;
 const PIECE: usize = 10 * SECOND;
-const SEARCH: usize = 2 * SECOND;
+const HOLD: usize = 2 * SECOND;
+const SEARCH: usize = 4 * SECOND;
+const PAUSE: f32 = 0.05;
 const SHORTEST_PIECE: usize = SECOND / 10;
 const FRAME: usize = SECOND / 100;
 const SMOOTHING: usize = 10;
@@ -64,13 +66,17 @@ impl Work {
         let mut dictation = recognizer.dictation()?;
         let mut fed = 0;
         loop {
+            if fed >= SEGMENT && self.pending.len() >= HOLD {
+                let held = &self.pending[..self.pending.len().min(BEHIND)];
+                let cut = pause(held).or_else(|| (self.pending.len() >= BEHIND).then(|| quietest(held)));
+                if let Some(cut) = cut {
+                    self.finish_at(dictation, cut)?;
+                    return Ok(Segment::Rotated);
+                }
+            }
             if self.pending.len() > BEHIND {
                 self.finish_at_pause(dictation)?;
                 return Ok(Segment::Behind);
-            }
-            if fed >= SEGMENT && self.pending.len() >= SEARCH {
-                self.finish_at_pause(dictation)?;
-                return Ok(Segment::Rotated);
             }
             if fed < SEGMENT && !self.pending.is_empty() {
                 fed += self.pending.len();
@@ -99,17 +105,19 @@ impl Work {
     }
 
     fn catch_up(&mut self, recognizer: &mut Recognizer, ear: &mut impl Ear) -> Result<Segment> {
+        let mut fast = false;
         loop {
             while self.pending.len() >= PIECE {
-                let cut = PIECE - SEARCH + quietest(&self.pending[PIECE - SEARCH..PIECE]);
+                let cut = self.piece_end();
                 let took = self.transcribe_piece(recognizer, cut)?;
                 ear.heard(self.with(Transcript::default()));
-                if took * KEEPING_UP < seconds(cut) && self.pending.len() < BEHIND {
-                    return Ok(Segment::KeptUp);
-                }
+                fast = took * KEEPING_UP < seconds(cut);
             }
             let (samples, released) = ear.hear()?;
             self.pending.extend(samples);
+            if std::mem::take(&mut fast) && released.is_none() && self.pending.len() < BEHIND {
+                return Ok(Segment::KeptUp);
+            }
             if let Some(released) = released {
                 let Some(released) = spoken(released) else {
                     return Ok(Segment::Ended(None));
@@ -136,8 +144,16 @@ impl Work {
         Ok(false)
     }
 
-    fn finish_at_pause(&mut self, mut dictation: Dictation<'_>) -> Result<()> {
+    fn piece_end(&self) -> usize {
+        PIECE - SEARCH + quietest(&self.pending[PIECE - SEARCH..PIECE])
+    }
+
+    fn finish_at_pause(&mut self, dictation: Dictation<'_>) -> Result<()> {
         let cut = quietest(&self.pending[..SEARCH.min(self.pending.len())]);
+        self.finish_at(dictation, cut)
+    }
+
+    fn finish_at(&mut self, mut dictation: Dictation<'_>, cut: usize) -> Result<()> {
         dictation.feed(&self.pending[..cut])?;
         self.pending.drain(..cut);
         let text = dictation.finish()?;
@@ -147,11 +163,7 @@ impl Work {
 
     fn transcribe_rest(&mut self, recognizer: &mut Recognizer) -> Result<()> {
         while !self.pending.is_empty() {
-            let cut = if self.pending.len() <= PIECE + SEARCH {
-                self.pending.len()
-            } else {
-                PIECE - SEARCH + quietest(&self.pending[PIECE - SEARCH..PIECE])
-            };
+            let cut = if self.pending.len() <= PIECE + HOLD { self.pending.len() } else { self.piece_end() };
             self.transcribe_piece(recognizer, cut)?;
         }
         Ok(())
@@ -207,23 +219,28 @@ fn is_silent(audio: &[f32]) -> bool {
     audio.iter().all(|sample| sample.abs() < SILENT)
 }
 
+fn pause(audio: &[f32]) -> Option<usize> {
+    let (windows, quietest) = windows(audio)?;
+    let mean = windows.iter().sum::<f32>() / windows.len() as f32;
+    (windows[quietest] <= mean * PAUSE).then_some((quietest + SMOOTHING / 2) * FRAME)
+}
+
 fn quietest(audio: &[f32]) -> usize {
+    windows(audio).map_or(audio.len(), |(_, quietest)| (quietest + SMOOTHING / 2) * FRAME)
+}
+
+fn windows(audio: &[f32]) -> Option<(Vec<f32>, usize)> {
     let energy: Vec<f32> = audio
         .as_chunks::<FRAME>()
         .0
         .iter()
         .map(|frame| frame.iter().map(|sample| sample * sample).sum())
         .collect();
-    if energy.len() < SMOOTHING {
-        return audio.len();
-    }
-    let mut window: f32 = energy[..SMOOTHING].iter().sum();
-    let mut best = (window, 0);
-    for start in 1..=energy.len() - SMOOTHING {
-        window += energy[start + SMOOTHING - 1] - energy[start - 1];
-        if window < best.0 {
-            best = (window, start);
-        }
-    }
-    (best.1 + SMOOTHING / 2) * FRAME
+    let windows: Vec<f32> = energy.windows(SMOOTHING).map(|window| window.iter().sum()).collect();
+    let quietest = windows
+        .iter()
+        .enumerate()
+        .min_by(|(_, one), (_, other)| one.total_cmp(other))?
+        .0;
+    Some((windows, quietest))
 }

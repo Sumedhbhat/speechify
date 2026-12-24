@@ -10,7 +10,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use ts_rs::TS;
 
 pub use history::Entry;
-pub(crate) use unfinished::{Recording, read as read_recording};
+pub(crate) use unfinished::{Recording, Take};
 
 const SETTINGS: &str = "settings.json";
 const HISTORY: &str = "history.jsonl";
@@ -90,7 +90,15 @@ impl Library {
     }
 
     pub fn record(&self, text: &str) -> Result<Entry> {
-        history::append(&self.dir.join(HISTORY), text)
+        history::append(&self.dir.join(HISTORY), text, None)
+    }
+
+    pub(crate) fn record_from(&self, text: &str, recording: &Take) -> Result<Entry> {
+        history::append(&self.dir.join(HISTORY), text, Some(&recording.id))
+    }
+
+    pub(crate) fn has_recorded(&self, recording: &Take) -> Result<bool> {
+        history::has_recording(&self.dir.join(HISTORY), &recording.id)
     }
 
     pub fn history(&self, newest: usize) -> Result<Vec<Entry>> {
@@ -101,7 +109,7 @@ impl Library {
         Recording::start(&self.dir.join(UNFINISHED))
     }
 
-    pub(crate) fn unfinished(&self) -> Vec<PathBuf> {
+    pub(crate) fn unfinished(&self) -> Vec<Take> {
         unfinished::left_over(&self.dir.join(UNFINISHED))
     }
 }
