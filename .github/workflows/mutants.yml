@@ -3,6 +3,8 @@ name: Mutation testing
 on:
   schedule:
     - cron: "17 3 * * 0"
+  push:
+    branches: ["mutants/**"]
   workflow_dispatch:
     inputs:
       files:

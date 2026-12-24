@@ -108,7 +108,7 @@ cargo run --release -p speechify-perf-report -- --column here=.build/perf/readin
 
 ### Mutation testing
 
-[cargo-mutants](https://mutants.rs) shows how much the tests in `tests/e2e` would notice if the code in `crates/core` were wrong. It makes one small change at a time, such as turning `<` into `<=` or deleting a function's body, then builds and runs the tests. A change that no test fails on is "missed" and points at behaviour nothing checks. It is a report, not a gate: CI runs it every Sunday in sixteen shards and on demand from the **Mutation testing** workflow, and nothing fails when a mutant is missed. The summary lists the missed ones.
+[cargo-mutants](https://mutants.rs) shows how much the tests in `tests/e2e` would notice if the code in `crates/core` were wrong. It makes one small change at a time, such as turning `<` into `<=` or deleting a function's body, then builds and runs the tests. A change that no test fails on is "missed" and points at behaviour nothing checks. It is a report, not a gate: CI runs it every Sunday in sixteen shards, on demand from the **Mutation testing** workflow, and on any push to a `mutants/` branch, and nothing fails when a mutant is missed. The summary lists the missed ones.
 
 `.cargo/mutants.toml` holds the settings: mutate `crates/core`, run the tests in `speechify-e2e`, and build with the `mutants` profile, which skips link-time optimisation so each change rebuilds in minutes. The dictation tests use the speech model, so run `npx moon run e2e:test` once first to download it. Then commit or set aside your changes, because `--in-place` edits your files while it runs and puts them back afterwards:
 
