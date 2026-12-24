@@ -25,6 +25,8 @@ if [ "$measured" = 1 ]; then
     --markdown "$perf/comment.md" --json "$perf/performance.json" || status=$?
   [ "$status" = 0 ] || [ "$status" = 3 ] || exit "$status"
   cat tests/perf/how-to-read.md >> "$perf/comment.md"
+  printf 'How it works: [docs/performance.md](%s/%s/blob/%s/docs/performance.md)\n' \
+    "$GITHUB_SERVER_URL" "$GH_REPO" "$HEAD_SHA" >> "$perf/comment.md"
 else
   printf '## %s\n\nNo production code changed, so nothing was measured.\n' "$title" > "$perf/comment.md"
 fi
