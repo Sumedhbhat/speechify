@@ -1,5 +1,6 @@
 mod files;
 mod history;
+mod unfinished;
 
 use crate::text::{Term, resolve};
 use crate::{Key, Result};
@@ -9,10 +10,12 @@ use std::sync::{Arc, PoisonError, RwLock};
 use ts_rs::TS;
 
 pub use history::Entry;
+pub(crate) use unfinished::{Recording, read as read_recording};
 
 const SETTINGS: &str = "settings.json";
 const HISTORY: &str = "history.jsonl";
 const VOCABULARY: &str = "vocabulary.json";
+const UNFINISHED: &str = "unfinished";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
@@ -92,5 +95,13 @@ impl Library {
 
     pub fn history(&self, newest: usize) -> Result<Vec<Entry>> {
         history::newest(&self.dir.join(HISTORY), newest)
+    }
+
+    pub(crate) fn start_recording(&self) -> Result<Recording> {
+        Recording::start(&self.dir.join(UNFINISHED))
+    }
+
+    pub(crate) fn unfinished(&self) -> Vec<PathBuf> {
+        unfinished::left_over(&self.dir.join(UNFINISHED))
     }
 }

@@ -3387,6 +3387,7 @@ name = "speechify-core"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "hound",
  "serde",
  "serde_json",
  "sha2",

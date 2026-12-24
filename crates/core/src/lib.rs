@@ -12,6 +12,7 @@ mod shortcut;
 mod start;
 mod text;
 mod transcript;
+mod transcription;
 
 pub use dictate::run;
 pub use event::Event;

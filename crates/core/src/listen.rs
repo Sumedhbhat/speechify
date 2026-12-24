@@ -2,6 +2,7 @@ use crate::insight;
 use crate::platform::{Released, Sound, Tail};
 use crate::shortcut::{Gesture, Shortcut};
 use crate::{KeyEvent, Library, Listener, Microphone, Result, Settings, Term};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -20,17 +21,25 @@ pub struct Press<R> {
     pub settings: Settings,
     pub vocabulary: Vec<Term>,
     sounds: Receiver<Sound>,
+    lost: Cell<Option<String>>,
     recording: OpenMicrophone<R>,
 }
 
 impl<R> Press<R> {
     pub fn hear(&self) -> Result<(Vec<f32>, Option<Released>)> {
+        if let Some(reason) = self.lost.take() {
+            return Err(reason.into());
+        }
         let mut samples = Vec::new();
         let first = self.sounds.recv()?;
         for sound in std::iter::once(first).chain(self.sounds.try_iter()) {
             match sound {
                 Sound::Heard(more) => samples.extend(more),
-                Sound::Lost(reason) => return Err(reason.into()),
+                Sound::Lost(reason) if samples.is_empty() => return Err(reason.into()),
+                Sound::Lost(reason) => {
+                    self.lost.set(Some(reason));
+                    return Ok((samples, None));
+                }
                 Sound::Released(released) => return Ok((samples, Some(released))),
             }
         }
@@ -143,6 +152,7 @@ fn open<M: Microphone>(microphone: &M, library: &Library) -> (Listening<M::Recor
         settings: library.settings(),
         vocabulary: library.vocabulary(),
         sounds,
+        lost: Cell::new(None),
         recording: OpenMicrophone(Arc::clone(&recording)),
     };
     let listening = Listening {
