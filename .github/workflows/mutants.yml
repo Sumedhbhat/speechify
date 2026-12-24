@@ -85,8 +85,10 @@ jobs:
           pattern: mutants-*
           path: shards
       - name: Merge the shards
+        env:
+          SHARDS: ${{ needs.mutants.result }}
         run: |
-          mkdir -p mutants
+          mkdir -p mutants shards
           for kind in caught missed timeout unviable; do
             cat shards/*/"$kind".txt 2>/dev/null | sort > "mutants/$kind.txt"
           done
@@ -94,10 +96,21 @@ jobs:
           caught=$(count caught) missed=$(count missed) timeout=$(count timeout) unviable=$(count unviable)
           tested=$((caught + missed))
           score=$([ "$tested" -gt 0 ] && echo "$((100 * caught / tested))%" || echo "n/a")
+          reported=$(find shards -mindepth 1 -maxdepth 1 -type d | wc -l)
+          if [ "$SHARDS" = success ]; then
+            status="Complete: all 16 shards finished."
+          else
+            status="Incomplete: at least one shard failed, so these counts and the score cover only the mutants that finished. Rerun the failed shards before relying on them."
+            score="$score (partial)"
+          fi
+          if [ $((tested + timeout + unviable)) -eq 0 ]; then
+            status="$status No mutants were selected; check the file glob."
+          fi
+          echo "$status" > mutants/status.txt
           {
             echo "## Mutation testing"
             echo
-            echo "Shards reported: $(ls shards | wc -l) of 16. Not a gate: nothing fails on a missed mutant."
+            echo "$status Shards reported: $reported of 16. Not a gate: nothing fails on a missed mutant."
             echo
             echo "| Caught | Missed | Timed out | Did not build | Score (caught of caught + missed) |"
             echo "| --- | --- | --- | --- | --- |"
