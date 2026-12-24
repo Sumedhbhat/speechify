@@ -51,6 +51,8 @@ struct Stage {
     in_flight: Option<(Listener, Vec<f32>)>,
     pasted: Vec<String>,
     pasted_with_key_down: bool,
+    released_at: Option<Instant>,
+    closed_with_key_down: usize,
 }
 
 #[derive(Clone, Default)]
@@ -96,6 +98,9 @@ impl Desk {
             stage.opened_before_press = stage.listeners.len();
         }
         let at = Instant::now();
+        if !down {
+            stage.released_at = Some(at);
+        }
         if let Some(keys) = &stage.keys {
             let _ = keys.send(KeyEvent { key, down, at });
         }
@@ -167,6 +172,14 @@ impl Desk {
         self.stage().pasted_with_key_down
     }
 
+    pub fn released_at(&self) -> Option<Instant> {
+        self.stage().released_at
+    }
+
+    pub fn microphones_closed_with_key_down(&self) -> usize {
+        self.stage().closed_with_key_down
+    }
+
     pub fn moments(&self) -> Vec<Moment> {
         std::mem::take(&mut self.stage().moments)
     }
@@ -206,14 +219,25 @@ impl Platform for Desk {
 pub struct Microphone(Desk);
 
 impl speechify_core::Microphone for Microphone {
-    type Recording = ();
+    type Recording = Open;
 
-    fn record(&self, listener: Listener) -> Result<()> {
+    fn record(&self, listener: Listener) -> Result<Open> {
         let mut stage = self.0.stage();
         stage.listeners.push(listener);
         stage.moments.push(Moment::MicrophoneOpened);
         drop(stage);
         self.0.changed();
-        Ok(())
+        Ok(Open(self.0.clone()))
+    }
+}
+
+pub struct Open(Desk);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let mut stage = self.0.0.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if stage.key_down {
+            stage.closed_with_key_down += 1;
+        }
     }
 }
