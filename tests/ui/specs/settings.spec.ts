@@ -11,6 +11,15 @@ test.describe("with the bar switched off", () => {
     await expect(page.getByRole("checkbox", { name: /Show the bar/ })).not.toBeChecked()
     await cleanup.uncheck()
     await expect.poll(backend.savedSettings).toEqual({ ...defaultSettings, cleanup: false, bar: false })
+    await page.getByRole("checkbox", { name: /Use learned words/ }).check()
+    await page.getByRole("checkbox", { name: /Keep recordings/ }).uncheck()
+    await expect.poll(backend.savedSettings).toEqual({
+      ...defaultSettings,
+      cleanup: false,
+      bar: false,
+      learnedWords: true,
+      keepRecordings: false
+    })
     await page.reload()
     await page.getByRole("button", { name: "Settings" }).click()
     await expect(page.getByRole("checkbox", { name: /Clean up text/ })).not.toBeChecked()

@@ -16,17 +16,42 @@ pub struct Entry {
     pub words: u32,
 }
 
-pub fn append(path: &Path, text: &str) -> Result<Entry> {
+#[derive(Serialize)]
+struct Line<'a> {
+    #[serde(flatten)]
+    entry: &'a Entry,
+    raw: &'a str,
+    model: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio: Option<&'a str>,
+    ms: u64,
+}
+
+pub struct Kept<'a> {
+    pub text: &'a str,
+    pub raw: &'a str,
+    pub model: &'a str,
+    pub ms: u64,
+}
+
+pub fn append(path: &Path, at: u64, kept: &Kept<'_>, audio: Option<&str>) -> Result<Entry> {
     let entry = Entry {
-        text: text.to_string(),
-        at: now_millis(),
-        words: count_words(text),
+        text: kept.text.to_string(),
+        at,
+        words: count_words(kept.text),
+    };
+    let line = Line {
+        entry: &entry,
+        raw: kept.raw,
+        model: kept.model,
+        audio,
+        ms: kept.ms,
     };
     let mut file = OpenOptions::new().create(true).read(true).append(true).open(path)?;
     if !ends_with_newline(&mut file)? {
         file.write_all(b"\n")?;
     }
-    writeln!(file, "{}", serde_json::to_string(&entry)?)?;
+    writeln!(file, "{}", serde_json::to_string(&line)?)?;
     Ok(entry)
 }
 
@@ -51,7 +76,7 @@ fn ends_with_newline(file: &mut fs::File) -> Result<bool> {
     Ok(last[0] == b'\n')
 }
 
-fn now_millis() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)

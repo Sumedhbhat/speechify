@@ -1,4 +1,4 @@
-use crate::{Event, Feedback, Library, ModelFile, Platform, Recognizer, Remembering, Result, run};
+use crate::{Event, Feedback, Library, ModelFile, Platform, Recognizer, Result, run};
 use std::path::Path;
 
 const UNKNOWN_SIZE_STEP: u64 = 8 << 20;
@@ -26,11 +26,6 @@ pub fn start(
         feedback.report(Event::Loading);
     }
     let mut recognizer = Recognizer::load(path)?;
-    run(
-        &mut recognizer,
-        library,
-        platform,
-        &mut Remembering::new(library, feedback),
-    )?;
+    run(&mut recognizer, library, platform, feedback)?;
     Err("Speechify can no longer hear the keyboard. Quit it and start it again.".into())
 }
