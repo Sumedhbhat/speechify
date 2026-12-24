@@ -85,6 +85,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: ./.github/actions/vulkan
       - name: Install Node packages
         run: npm ci
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

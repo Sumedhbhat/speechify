@@ -9,6 +9,7 @@ You need:
 - **Rust**, through [rustup](https://rustup.rs). `rust-toolchain.toml` pins the exact version.
 - **Node 24**, from [nodejs.org](https://nodejs.org) or a version manager. It runs moon, the task runner, and builds the window.
 - **CMake and a C++ compiler**, because the speech library is built from source.
+- On Linux and Windows, the **Vulkan headers and `glslc`**, because the speech library runs on the graphics card through Vulkan. macOS uses Metal and needs nothing extra.
 - On an Intel or AMD processor, one with AVX2 (most since about 2013).
 
 ### Linux (Ubuntu 24.04 or newer)
@@ -19,7 +20,8 @@ Install these before the first build. Without the `-dev` packages the build stop
 sudo apt-get update
 sudo apt-get install -y build-essential cmake curl git pkg-config \
   libasound2-dev libxkbcommon-dev \
-  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+  libvulkan-dev glslc spirv-headers
 ```
 
 Then install Node 24 from [nodejs.org](https://nodejs.org), and Rust:
@@ -43,6 +45,7 @@ Then install Rust and Node as above. The first time you dictate, macOS asks for 
 
 - [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++**
 - [CMake](https://cmake.org/download/), added to `PATH`
+- The [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) (CI uses 1.4.363.1). Open a new terminal after installing it so that `VULKAN_SDK` is set.
 - [rustup](https://rustup.rs) and [Node 24](https://nodejs.org)
 - [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), which Windows 11 already has
 
@@ -146,6 +149,7 @@ ollama pull gemma3:4b
 | `The system library … was not found`, or `Package … was not found in the pkg-config search path` | Install the Linux packages in step 1. |
 | rust-analyzer: `Failed to run build scripts of some packages` | Run `cargo check --workspace --all-targets` to see the real error, which is usually a missing package from step 1. Fix it, then restart the language server. |
 | rust-analyzer: `Failed to discover workspace` | It started before `Cargo.toml` was there, for example on another branch. Restart the language server. |
+| `Could NOT find Vulkan` or `Could not find a package configuration file provided by "SPIRV-Headers"` | Install the Vulkan packages (Linux) or the Vulkan SDK (Windows) from step 1, then open a new terminal. |
 | `cannot read the keyboard` | Use an X11 session on Linux. |
 | `Speechify needs permission to hear its key` | Allow Accessibility on macOS, then start Speechify again. |
 
