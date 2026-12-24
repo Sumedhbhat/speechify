@@ -119,6 +119,8 @@ cargo mutants --in-place --file 'crates/core/src/text/rules/*.rs'
 
 Every mutant costs a build and a full test run, so pick files with `--file`, or only the lines your branch changed with `git diff main > branch.diff` and `--in-diff branch.diff`. The results are in `mutants.out`: `missed.txt` lists what the tests didn't notice.
 
+cargo-mutants checks the untouched code first, but only with the tests of the package it mutates, and `speechify-core` has none. That is why the e2e tests must pass before you start, and why the test time limit is a fixed ten minutes rather than measured. A mutant that only makes the tests hang shows up as a timeout.
+
 ## 5. Build an installer
 
 ```sh

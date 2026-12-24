@@ -3,4 +3,4 @@ test_package = ["speechify-e2e"]
 profile = "mutants"
 additional_cargo_args = ["--locked"]
 additional_cargo_test_args = ["--", "--test-threads=1"]
-minimum_test_timeout = 120
+minimum_test_timeout = 600

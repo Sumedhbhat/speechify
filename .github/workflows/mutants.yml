@@ -50,6 +50,8 @@ jobs:
         with:
           path: .build/models
           key: models-${{ hashFiles('crates/core/model.json') }}
+      - name: Check the tests pass before mutating
+        run: cargo test --profile mutants --locked -p speechify-e2e -- --test-threads=1
       - name: Run this shard's mutants
         env:
           SHARD: ${{ matrix.shard }}
