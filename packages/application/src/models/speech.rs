@@ -54,4 +54,28 @@ impl Library {
         }
         Ok(())
     }
+
+    pub fn remove_superseded_models(&self) -> Vec<String> {
+        let dir = self.models_dir();
+        let kept: Vec<String> = catalog::models()
+            .iter()
+            .map(|model| catalog::path(&dir, model))
+            .flat_map(|path| [path.with_extension("part"), path])
+            .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().to_lowercase()))
+            .collect();
+        let Ok(entries) = std::fs::read_dir(&dir) else { return vec![] };
+        entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.file_name().map(|name| name.to_string_lossy().to_lowercase());
+                path.is_file()
+                    && name.is_some_and(|name| {
+                        !kept.contains(&name) && (name.ends_with(".gguf") || name.ends_with(".part"))
+                    })
+            })
+            .filter(|path| std::fs::remove_file(path).is_ok())
+            .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .collect()
+    }
 }

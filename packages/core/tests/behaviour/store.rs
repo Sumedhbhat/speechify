@@ -1,3 +1,5 @@
+mod recordings;
+
 use rusqlite::Connection;
 use speechify_core::context::{Category, Rule};
 use speechify_core::format::Replacement;

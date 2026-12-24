@@ -17,7 +17,7 @@ fn the_recording_is_kept_with_the_dictation() {
     rig.dictate();
     let saved = rig.desk().saved.clone();
     assert_eq!(saved.len(), 1);
-    assert!(saved[0].0.ends_with(".wav"));
+    assert!(saved[0].0.ends_with(".flac"));
     assert_eq!(saved[0].1, 32_000);
     assert_eq!(rig.last().audio, saved[0].0);
 }

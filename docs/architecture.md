@@ -99,14 +99,14 @@ npx moon query projects                                    # projects and their 
 
 Neither crate touches a device. The controller asks for what it needs through traits in `packages/application/src/services/`, one file each, and the tests supply fakes. The fakes of the engine's recogniser and rewriter live in `core` behind the `fakes` feature, which only `application`'s tests turn on.
 
-- **`Platform`** is the operating system: start and stop capture, report the focused app and whether it takes text, read the selection, paste, copy, press Enter, play a chime, mute audio, show the bar, save and load WAV files, and tell the time. It is the union of small service traits, and anything that implements them all is a `Platform`: `Microphone` (`start_capture`, `stop_capture`, `recorded`), `FocusedApp` (`target`, `focus`, `selection`), `Paster` (`paste`, `press_enter`), `Clipboard` (`copy`), `Sounds` (`chime`, `mute`), `Overlay` (`show`, with the `Bar` states), `AudioFiles` (`save_audio`, `load_audio`, `delete_audio`) and `Time` (`clock`, `monotonic_ms`).
+- **`Platform`** is the operating system: start and stop capture, report the focused app and whether it takes text, read the selection, paste, copy, press Enter, play a chime, mute audio, show the bar, save and load recordings, and tell the time. It is the union of small service traits, and anything that implements them all is a `Platform`: `Microphone` (`start_capture`, `stop_capture`, `recorded`), `FocusedApp` (`target`, `focus`, `selection`), `Paster` (`paste`, `press_enter`), `Clipboard` (`copy`), `Sounds` (`chime`, `mute`), `Overlay` (`show`, with the `Bar` states), `AudioFiles` (`save_audio`, `load_audio`, `delete_audio`) and `Time` (`clock`, `monotonic_ms`).
 - **`Engines`** is the loaded models: the everyday recogniser and rewriter, the teacher's larger pair, and a `warm` hook.
 
 `Controller<P: Platform, E: Engines>` owns the state machine and drives the pipeline. The state machine, `Session` in `dictation/session/`, is pure: an event and the time in, a list of effects out, with each state's transitions in its own file. The controller runs each effect through its handler in `dictation/controller/`, one file per effect, joined by one `match`. Its tests run whole dictations with a fake `Platform` and fake engines. The clock is also passed in (`Clock { now, offset_min }`), so nothing in `core` reads the time itself.
 
 The commands the interface calls are use cases too. `Library` in `packages/application/src/library/` holds the interface's database connection and builds the worker's `Controller` on a connection of its own, choosing the first run's models. The operations behind the pages live beside it: history, editing and learning from a correction, deleting dictations with their recordings (`history/`), the nightly review's status and training export (`review/`), the model catalog, downloads and the language model server (`models/`), the Style page's preview (`preview/`), and saving settings, which checks the shortcuts, then sets the login item, then stores. Each Tauri command in `desktop/src/commands/`, one file per feature, translates its request into one of these calls and its result into the reply or event the interface expects.
 
-`os` has no dependency on `core`. `desktop` joins them. `desktop/src/wiring/` is its composition root, the only place that may use `core` directly and the only place that picks concrete types: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `mod.rs` holds `Desktop`, and one file per service trait (`microphone.rs`, `focused_app.rs`, `paster.rs`, `clipboard.rs`, `sounds.rs`, `overlay.rs`, `audio_files.rs`, `time.rs`) implements it for `Desktop` with the `os` adapters, converting capture to the engine's 16 kHz samples and WAV; and `engines.rs` implements `Engines` with the real runtime and Ollama client, wrapped by `diagnosed.rs` so each recognition and rewrite writes its stage to the diagnostics log as it happens.
+`os` has no dependency on `core`. `desktop` joins them. `desktop/src/wiring/` is its composition root, the only place that may use `core` directly and the only place that picks concrete types: `startup.rs` opens the `Library` and has it build the `Controller`, handing it the device probe it uses to plan the first run's models; `mod.rs` holds `Desktop`, and one file per service trait (`microphone.rs`, `focused_app.rs`, `paster.rs`, `clipboard.rs`, `sounds.rs`, `overlay.rs`, `audio_files.rs`, `time.rs`) implements it for `Desktop` with the `os` adapters, converting capture to the engine's 16 kHz samples and saving recordings through `application`'s `storage::Recordings`; and `engines.rs` implements `Engines` with the real runtime and Ollama client, wrapped by `diagnosed.rs` so each recognition and rewrite writes its stage to the diagnostics log as it happens.
 
 ## Modules
 
@@ -121,7 +121,8 @@ The commands the interface calls are use cases too. `Library` in `packages/appli
 | `library/` | `Library`: the interface's database connection (`connection.rs`), settings and rules, the vocabulary (dictionary, suggestions, snippets) and notes |
 | `history/` | History, edits and what they teach, deleting with recordings, statistics |
 | `review/` | The nightly review's last run and report, its status and training export |
-| `models/` | Speech model catalog and deletion, downloads, progress; the language model server's status and pulls |
+| `models/` | Speech model catalog and deletion (including files of models the catalog no longer lists), downloads, progress; the language model server's status and pulls |
+| `storage/` | Recordings on disk: `recordings.rs` (save, load, play back and delete, finding a recording under its compressed name) and `compaction.rs` (compressing older WAV recordings to FLAC in the background, checking each one decodes to the same samples before the WAV is removed) |
 | `preview/` | The Style page's formatting preview (private; an operation on `Library`) |
 | `pointer/` | Which parts of the bar take clicks |
 | `insights/` | Statistics from history |
@@ -143,12 +144,13 @@ The commands the interface calls are use cases too. `Library` in `packages/appli
 | `asr/` | `recognizer.rs` (the `Recognizer` trait), `shared.rs`, `isolate.rs` (the speech step's rule), `prompt.rs`, `phantom.rs` (phantom-phrase guard), `remote.rs` (server client), `fakes.rs` |
 | `native/` | On-device recognition through the transcribe.cpp library, loaded at run time: `ffi.rs` and `api.rs` (the C interface), `runtime.rs` (loading it per backend), `engine.rs` and `recognizer.rs` (the `Recognizer`), `stream.rs`, `detector.rs` (the voice detector), `devices.rs`, `words.rs`, `strings.rs`, `status.rs` |
 | `catalog` | Pinned model list, download with resume and checksum |
-| `store/` | SQLite, one file per table or concern: `schema.rs`, `dictations.rs`, `attempts.rs`, `retention.rs`, `dictionary.rs`, `replacements.rs`, `snippets.rs`, `notes.rs`, `suggestions.rs`, `review.rs`, `examples.rs`; settings and rules in `mod.rs` |
+| `store/` | SQLite, one file per table or concern: `schema.rs`, `dictations.rs`, `recordings.rs` (recording names and the write-ahead log checkpoint), `attempts.rs`, `retention.rs`, `dictionary.rs`, `replacements.rs`, `snippets.rs`, `notes.rs`, `suggestions.rs`, `review.rs`, `examples.rs`; settings and rules in `mod.rs` |
 | `learn`, `diff` | Word alignment, finding corrections worth keeping, word error rate |
 | `teacher` | The nightly review, learning from edits, training export |
 | `context` | Sorting apps into categories, paste keys, clipboard restore delay |
 | `settings` | Every setting and its default |
 | `audio`, `http` | Sample conversion, trimming, WAV, chimes; a small blocking HTTP client |
+| `recording` | The stored recording format: lossless FLAC (`flacenc` to write, `claxon` to read), still reading WAV, and WAV for playback |
 | `trace` | One private `Trace` per dictation, with request metadata, stage timings (`Span`) and step records (`StepSpan`) |
 | `job` | `Job`: work on a thread of its own that can be polled, waited for, or dropped to cancel it |
 | `testing` | Helpers for tests in this crate and `application` (a sample dictation, temporary folders, a scripted HTTP server, test audio); built only with the `fakes` feature |
@@ -158,7 +160,7 @@ The commands the interface calls are use cases too. `Library` in `packages/appli
 | Module | Role |
 | --- | --- |
 | `wiring/` | The composition root: `startup.rs` (the `Library`, the `Controller`, the device probe, the runtime folder), `engines.rs` and `diagnosed.rs` (`Engines`), `mod.rs` (`Desktop`) and one adapter file per service trait |
-| `worker/` | The worker thread, the single owner of the `Controller`: `mod.rs` (`Shared`, `start`), `queue.rs` (sending messages, quitting, releasing the models at exit), `key_poller.rs` (the keyboard thread), `run.rs` (the loop), and one handler per message beside it (`input.rs`, `reload.rs`, `teacher.rs`, `startup_toggle.rs`, and `idle.rs` for a quiet channel), joined by one `match` |
+| `worker/` | The worker thread, the single owner of the `Controller`: `mod.rs` (`Shared`, `start`), `queue.rs` (sending messages, quitting, releasing the models at exit), `key_poller.rs` (the keyboard thread), `run.rs` (the loop), `housekeeping.rs` (tidying storage once at start), and one handler per message beside it (`input.rs`, `reload.rs`, `teacher.rs`, `startup_toggle.rs`, and `idle.rs` for a quiet channel), joined by one `match` |
 | `commands/` | The Tauri commands, one file per feature: `settings.rs`, `status.rs`, `updates.rs`, `history.rs`, `insights.rs`, `vocabulary.rs`, `notes.rs`, `rules.rs`, `models.rs`, `review.rs`, `preview.rs`, `bar.rs`, `diagnostics.rs` |
 | `shell/` | Windows and menus: `bar/` (placing and showing the bar, `pointer.rs` for click-through), `main_window.rs`, `tray.rs`, and `menu.rs` (the macOS app menu) |
 | `diagnostics/` | The diagnostics log and the support file |
@@ -174,7 +176,7 @@ Three threads matter, all started in `desktop/src/worker/`.
 2. **Keyboard thread** (`key_poller.rs`). Polls the key state every 12 ms. When it changes, the `Tracker` turns it into `Down`, `Up` and `Released` edges and sends them to the worker. It does not read keys at all on Wayland.
 3. **Worker thread** (`run.rs`). Owns the microphone, the models and the `Controller`, with its own database connection. It waits on a channel for input events, settings reloads and "run the teacher". With nothing to do it sends a `Tick` (every 100 ms while recording or processing) to drive tap timeouts and the 20-minute limit, and once a minute checks whether the nightly review is due.
 
-Model downloads and Ollama pulls run on their own short-lived threads and report progress as events. The mute call and the clipboard restore also run off-thread.
+Model downloads and Ollama pulls run on their own short-lived threads and report progress as events. At start, `housekeeping.rs` runs one more short-lived thread: it deletes model files the catalog no longer lists, compresses WAV recordings to FLAC one at a time with a pause between each, stopping if the app quits, and then checkpoints the database's write-ahead log. The mute call and the clipboard restore also run off-thread.
 
 `Shared::send` counts each input event it queues in `queued_inputs`, and the worker counts it off when it takes the event. A review starts only when no input is queued, and between dictations it checks that none has arrived since and that `quitting` is not set, so a review yields as soon as you want to dictate or quit. The message handlers return whether to run a review afterwards: `Review::Forced` for the "run the teacher" message, `Review::Due` from the once-a-minute idle check, which also applies the retention setting.
 
@@ -193,7 +195,7 @@ The app starts a second instance only to talk to the first one: `speechify --tog
 9. `Controller::deliver` checks `FocusedApp::focus`. If the focus is clearly not a text field, the bar shows a copy card. Otherwise it calls `Paster::paste` with the paste keys for the category and OS. A failed paste also shows the card.
 10. `paste` puts the text on the clipboard (excluded from clipboard history where the OS supports it), waits for modifier keys to be released, sends the paste keys, and restores your previous text clipboard after a delay if nothing else was copied in the meantime.
 11. If "press enter" was said, Enter is sent.
-12. `Controller::remember` first prunes history (and its recordings) by the retention setting. Unless history is off, it then saves the recording as a WAV if recordings are kept, and writes the dictation row. The bar shows a check and the word count.
+12. `Controller::remember` first prunes history (and its recordings) by the retention setting. Unless history is off, it then saves the recording as FLAC if recordings are kept, and writes the dictation row. The bar shows a check and the word count.
 
 `compose` runs the text stage. Every step is a `TextStep`: text in, text out, with the dictation's `TextContext` beside it (the destination's category, its part: `Part::Dictation` for a dictation cleaned in one go or `Part::Block` for one block, the words as spoken, and the counters below). Steps register themselves with `inventory::submit!`, and `TextChain` builds them from the `Services` and folds the text through them in priority order:
 
@@ -247,7 +249,7 @@ One SQLite file, `speechify.db`, in the app data folder. The schema is the `SCHE
 | `suggestions` | Corrections seen but not yet seen `learn_after` times, with a count and a status |
 | `examples` | Worked examples: category, `raw`, `gold`. The newest 200 are kept |
 
-Next to the database, in the same folder: `audio/` (16 kHz mono WAV files), `models/` (GGUF files), and `training.jsonl` once you export. The folder is the one Tauri picks for the identifier `org.sumedhbhat.speechify`: `%APPDATA%\org.sumedhbhat.speechify` on Windows, `~/Library/Application Support/org.sumedhbhat.speechify` on macOS, `~/.local/share/org.sumedhbhat.speechify` on Linux.
+Next to the database, in the same folder: `audio/` (16 kHz mono FLAC files; recordings from before FLAC are WAV until the app compresses them after it starts), `models/` (GGUF files; files of models the catalog no longer lists are deleted at start), and `training.jsonl` once you export. The folder is the one Tauri picks for the identifier `org.sumedhbhat.speechify`: `%APPDATA%\org.sumedhbhat.speechify` on Windows, `~/Library/Application Support/org.sumedhbhat.speechify` on macOS, `~/.local/share/org.sumedhbhat.speechify` on Linux.
 
 Times are stored as Unix seconds plus the local offset at the time, so day boundaries in Insights and the nightly schedule follow the user's own clock.
 
@@ -295,9 +297,9 @@ Otherwise `Engines::teacher` loads the larger speech model on the same device as
 ```
 for each dictation, oldest first
   stop if the user wants to dictate
-  load WAV ─▶ teacher transcribes ─▶ WER against the everyday transcript
-           ─▶ compose(teacher words, rewrite always on) = the ideal text
-           ─▶ save_review
+  load audio ─▶ teacher transcribes ─▶ WER against the everyday transcript
+             ─▶ compose(teacher words, rewrite always on) = the ideal text
+             ─▶ save_review
   corrections(everyday raw, teacher raw) ─▶ suggest(); at learn_after, accept into the dictionary
   gold = user's edit, else ideal; if it differs from what was typed ─▶ add_example
 ```

@@ -10,3 +10,4 @@ mod preview;
 mod review;
 mod services;
 mod shortcuts;
+mod storage;

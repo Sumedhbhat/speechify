@@ -10,6 +10,7 @@ pub mod learn;
 pub mod llm;
 pub mod native;
 pub mod pipeline;
+pub mod recording;
 pub mod services;
 pub mod settings;
 pub mod store;
