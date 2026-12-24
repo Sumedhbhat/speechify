@@ -82,13 +82,12 @@ pub fn old_storage_is_tidied_after_launch(world: &World) {
             .into_iter()
             .find(|dictation| dictation["text"] == OLD_RECORDING);
         let old = old.expect("the seeded dictation is kept");
-        if old["audio"] == "old.flac" {
+        if old["audio"] == "old.flac" && !data_dir().join("audio/old.wav").exists() {
             break old;
         }
         assert!(Instant::now() < deadline, "the old recording was never compressed");
         std::thread::sleep(Duration::from_millis(100));
     };
-    assert!(!data_dir().join("audio/old.wav").exists());
     assert!(!data_dir().join("models").join(REPLACED_MODEL).exists());
     assert!(catalog::installed(&data_dir().join("models"), &catalog::dictation()));
     let played = call(&world.app, "dictation_audio", json!({"id": old["id"]}));

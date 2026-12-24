@@ -67,3 +67,12 @@ fn damaged_or_unusual_recordings_are_refused() {
     .flac()
     .is_err());
 }
+
+#[test]
+fn recordings_of_any_length_decode_after_they_are_compressed() {
+    for length in [5, 4096, 16_385, 16_400, 20_479] {
+        let samples = Pcm::from_samples(&tone(2000, 0.3)[..length]);
+        let flac = samples.flac().unwrap();
+        assert_eq!(Pcm::read(&flac).unwrap(), samples, "{length} samples");
+    }
+}

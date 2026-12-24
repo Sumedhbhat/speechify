@@ -8,7 +8,7 @@ const PAUSE_BETWEEN_RECORDINGS: Duration = Duration::from_millis(50);
 pub(super) fn spawn(shared: Arc<Shared>) {
     std::thread::spawn(move || {
         let removed = shared.library.remove_superseded_models();
-        crate::diagnostics::event("storage.models_removed", &removed.join(", "));
+        crate::diagnostics::event("storage.models_removed", &removed.len().to_string());
         let compaction = shared.library.compact_recordings(&|| {
             std::thread::sleep(PAUSE_BETWEEN_RECORDINGS);
             !shared.quitting.load(Ordering::SeqCst)

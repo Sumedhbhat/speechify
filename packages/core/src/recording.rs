@@ -66,7 +66,11 @@ impl Pcm {
         let wide: Vec<i32> = self.samples.iter().map(|sample| i32::from(*sample)).collect();
         let source =
             flacenc::source::MemSource::from_samples(&wide, self.channels.into(), BITS as usize, self.rate as usize);
-        let stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size).map_err(err)?;
+        let mut stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size).map_err(err)?;
+        stream
+            .stream_info_mut()
+            .set_block_sizes(config.block_size, config.block_size)
+            .map_err(err)?;
         let mut sink = flacenc::bitsink::ByteSink::new();
         stream.write(&mut sink).map_err(err)?;
         Ok(sink.into_inner())

@@ -30,8 +30,11 @@ impl Recordings {
     }
 
     pub fn delete(&self, name: &str) {
-        let _ = std::fs::remove_file(self.dir.join(name));
-        let _ = std::fs::remove_file(self.compressed(name));
+        let path = self.dir.join(name);
+        for extension in [EXTENSION, "wav", "part"] {
+            let _ = std::fs::remove_file(path.with_extension(extension));
+        }
+        let _ = std::fs::remove_file(path);
     }
 
     fn read(&self, name: &str) -> Result<Vec<u8>> {

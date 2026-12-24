@@ -90,3 +90,39 @@ fn a_recording_that_cannot_be_written_next_to_the_original_is_left_alone() {
     assert_eq!(store(&library).dictation(id).unwrap().audio, "stuck.wav");
     assert!(library.audio_dir().join("stuck.wav").exists());
 }
+
+#[test]
+fn a_wav_left_beside_its_compressed_copy_is_removed_on_the_next_start() {
+    let library = library("compaction-leftover");
+    let wav = encode_wav(&speech());
+    kept(
+        &library,
+        "left.flac",
+        Some(&speechify_core::recording::encode(&speech()).unwrap()),
+    );
+    std::fs::write(library.audio_dir().join("left.wav"), &wav).unwrap();
+    kept(
+        &library,
+        "other.flac",
+        Some(&speechify_core::recording::encode(&speech()).unwrap()),
+    );
+    std::fs::write(library.audio_dir().join("other.wav"), encode_wav(&speech()[..800])).unwrap();
+    let compaction = library.compact_recordings(&|| true);
+    assert_eq!((compaction.converted, compaction.failed), (1, 1));
+    assert!(!library.audio_dir().join("left.wav").exists());
+    assert!(
+        library.audio_dir().join("other.wav").exists(),
+        "a WAV with different audio is kept"
+    );
+}
+
+#[test]
+fn deleting_a_dictation_removes_every_copy_of_its_recording() {
+    let library = library("compaction-copies");
+    let id = kept(&library, "all.flac", Some(b"fLaC"));
+    for leftover in ["all.wav", "all.part"] {
+        std::fs::write(library.audio_dir().join(leftover), b"left").unwrap();
+    }
+    library.delete_dictations(Some(&[id])).unwrap();
+    assert_eq!(std::fs::read_dir(library.audio_dir()).unwrap().count(), 0);
+}
