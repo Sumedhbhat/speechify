@@ -161,6 +161,12 @@ def split_by_time(clips: list[Clip], test_share: float = 0.2) -> Split:
     return Split(ordered[:cut], ordered[cut:])
 
 
+def dev_tail(train: list[Clip], share: float = 0.1) -> tuple[list[Clip], list[Clip]]:
+    ordered = sorted(train, key=lambda clip: (clip.at, clip.id))
+    cut = len(ordered) - max(1, round(len(ordered) * share))
+    return ordered[:cut], ordered[cut:]
+
+
 def snapshot_hash(clips: list[Clip]) -> str:
     digest = hashlib.sha256()
     for clip in sorted(clips, key=lambda clip: clip.id):

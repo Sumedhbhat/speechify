@@ -45,11 +45,14 @@ def quantise(tool: Path, source: Path, out: Path, preset: str = "Q8_0") -> Path:
     return out
 
 
-def transcribe(model: Path, audio_batch: list[np.ndarray]) -> list[str]:
+def transcribe(model: Path, audio_batch: list[np.ndarray], family: str, backend: str = "auto") -> list[str]:
     import transcribe_cpp
 
+    greedy = transcribe_cpp.WhisperRunOptions(temperature=0.0, temperature_inc=0.0, seed=0)
+    options = {"family": greedy} if family == "whisper" else {}
     said = []
-    with transcribe_cpp.Model(str(model), backend="auto") as loaded, loaded.session() as session:
+    with transcribe_cpp.Model(str(model), backend=backend) as loaded, loaded.session() as session:
         for audio in audio_batch:
-            said.append(session.run(np.ascontiguousarray(audio, dtype=np.float32), language="en").text.strip())
+            pcm = np.ascontiguousarray(audio, dtype=np.float32)
+            said.append(session.run(pcm, language="en", **options).text.strip())
     return said

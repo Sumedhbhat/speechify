@@ -84,9 +84,9 @@ The user's error profile is mostly vocabulary, and the speaker is typical, which
 
 - **The LoRA itself** (`lora.py`) is written out by hand rather than taken from PEFT. Parakeet has no PEFT recipe, and one implementation for both families means the code the smoke run proves is the code Parakeet uses. It wraps chosen `nn.Linear` layers with `W + (alpha/r)·B·A`, trains only A and B, and folds the product back into `W` when merging. After merging, the model is an ordinary checkpoint, which is all transcribe.cpp can load, because it has no runtime adapters.
 - **Whisper** (`train_whisper.py`) targets the attention and feed-forward projections of the encoder and decoder, with rank 8 and alpha 16 by default.
-- **Parakeet** (`train_parakeet.py`) targets the encoder's attention and feed-forward layers through NeMo, keeps BatchNorm in eval mode on every batch (a published Parakeet LoRA lost accuracy when its running statistics drifted), and uses lr 5e-5 with early stopping on the held-out clips. It saves a merged `.nemo`.
+- **Parakeet** (`train_parakeet.py`) targets the encoder's attention and feed-forward layers through NeMo, keeps BatchNorm in eval mode on every batch (a published Parakeet LoRA lost accuracy when its running statistics drifted), and uses lr 5e-5 for three epochs, stopping early on the newest 10% of the training part, which it then leaves out of training. The test clips are never used to pick when to stop. It saves a merged `.nemo`.
 - **Export** (`gguf.py`) fetches transcribe.cpp's own converters at the tag the app pins (v0.5.2), converts the merged model to GGUF, and quantises it with `transcribe-quantize` when given its path.
-- **Gate before use.** Ship an adapter only if the held-out rate improves by at least one point over the stock model with the learned table, and a public-speech set gets no more than 0.3 points worse. Check after quantising to Q8_0, because Q8_0 scores differently from F32.
+- **Gate before use.** Ship an adapter only if the held-out rate improves by at least one point over the stock model with the learned table, and a public-speech set gets no more than 0.3 points worse. Score the file the app will run: `gguf --check` transcribes the quantised GGUF when it makes one, and `--baseline` scores the stock GGUF at the same quantisation, on the same backend and clips, so the comparison is like for like. Q8_0 can score differently from F32.
 
 ### The smoke run on a 5 GB box without a GPU
 
@@ -98,9 +98,9 @@ The real models can't train on the development box: 5 GB of memory, no GPU, and 
 | whisper-tiny + LoRA, PyTorch | 14.13% |
 | whisper-tiny + LoRA, merged, PyTorch | 14.13% (same text on all 24) |
 | whisper-tiny, GGUF through transcribe.cpp | 16.25% |
-| whisper-tiny + LoRA, merged GGUF through transcribe.cpp | 22.79% (same text as PyTorch on 12 of 24) |
+| whisper-tiny + LoRA, merged GGUF through transcribe.cpp | 14.84% |
 
-What this proves: the pipeline works from the app's data to a GGUF that transcribe.cpp loads; merging is exact; and the GGUF holds exactly the merged weights. The summed absolute change from stock is 2290.74 in both the merged safetensors and the GGUF. The stock model scores the same in PyTorch and transcribe.cpp. The tuned one does not: on long clips the two runtimes differ only in punctuation, but a few short clips fall apart in transcribe.cpp. The weights are identical, so the cause is a difference in decoding, such as how timestamps or the prompt are handled, and a model trained only in no-timestamp mode is more fragile there. That is why the gate scores the converted model in the runtime the app uses, not in PyTorch. The 2.3-point PyTorch gain on 24 clips is within noise and says nothing about the 0.6B models.
+What this proves: the pipeline works from the app's data to a GGUF that transcribe.cpp loads; merging is exact; and the GGUF holds exactly the merged weights. The summed absolute change from stock is 2290.74 in both the merged safetensors and the GGUF. Both GGUFs score as they do in PyTorch, on the CPU and on the default backend alike, and the same score repeats run after run. A first check had the tuned GGUF at 22.79%. That came from transcribe.cpp's Whisper temperature fallback, which samples at random when a decode looks unreliable: the same file then scored between 14.8% and 22.8% from run to run, and the stock model's score moved by 13 points between two runs. Scoring now decodes greedily with a fixed seed. The 2.3-point PyTorch gain on 24 clips is within noise and says nothing about the 0.6B models.
 
 ### Regenerating per model
 
@@ -125,7 +125,6 @@ Verified on this box:
 Not verified:
 - Parakeet training. `train_parakeet.py` follows NeMo's API and the published Parakeet LoRA recipe, but NeMo was never installed or run here, and the layer names in `PARAKEET_TARGETS` come from NeMo's FastConformer source, not from a loaded model. Whether the merged unified `.nemo` converts unchanged is also open.
 - Any gain from LoRA on a 0.6B model, and quantisation to Q8_0, because `transcribe-quantize` is a C++ tool that wasn't built here.
-- Why the tuned whisper-tiny decodes worse in transcribe.cpp than in PyTorch.
 - The teacher step on Rust-app data (`teach`). It shares the transcription code that the smoke run used, but it was never run on real history.
 - Syncing between two real devices. The merge is tested on files, not through a real sync tool.
 
@@ -142,7 +141,7 @@ uv run --extra train speechify-learn select
 uv run --extra train speechify-learn train --family whisper --model openai/whisper-large-v3-turbo --steps 2000 --batch 8
 uv pip install "nemo-toolkit[asr]"
 uv run --extra train speechify-learn train --family parakeet --model nvidia/parakeet-unified-en-0.6b
-uv run --extra gguf speechify-learn gguf --family parakeet --source <merged.nemo> --out parakeet-personal-F32.gguf --quantise-tool <transcribe.cpp>/build/bin/transcribe-quantize
+uv run --extra gguf speechify-learn gguf --family parakeet --source <merged.nemo> --out parakeet-personal-F32.gguf --quantise-tool <transcribe.cpp>/build/bin/transcribe-quantize --check 150 --baseline parakeet-unified-en-0.6b-Q8_0.gguf
 ```
 
 The app's data folder is `~/.local/share/org.sumedhbhat.speechify` on Linux, `~/Library/Application Support/org.sumedhbhat.speechify` on macOS and `%APPDATA%\org.sumedhbhat.speechify` on Windows.

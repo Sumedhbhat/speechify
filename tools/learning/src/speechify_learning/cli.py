@@ -92,13 +92,25 @@ def train(args: Namespace) -> dict:
         ]
         test = test[: args.evaluate]
     if args.family == "parakeet":
-        from .train_parakeet import PARAKEET_TARGETS
-        from .train_parakeet import train as train_parakeet
+        from . import train_parakeet as parakeet
 
-        recipe = Recipe(args.rank, args.alpha, PARAKEET_TARGETS)
+        recipe = Recipe(args.rank, args.alpha, parakeet.PARAKEET_TARGETS)
         key = Key(model_identity(args.model), recipe.name(), snapshot)
         folder = record(args.adapters, key, {"family": "parakeet"})
-        return {"merged": str(train_parakeet(args.data, picks, test, recipe, folder, args.model, lr_or(args, 5e-5)))}
+        _, dev = dataset.dev_tail(dataset.split_by_time(dataset.labelled(dataset.load_all(args.data))).train)
+        held = {clip.id for clip in dev}
+        merged = parakeet.train(
+            data=args.data,
+            picks=[pick for pick in picks if pick.clip.id not in held],
+            dev=dev,
+            recipe=recipe,
+            out=folder,
+            model_name=args.model,
+            epochs=args.epochs,
+            learning_rate=lr_or(args, 5e-5),
+            batch=args.batch,
+        )
+        return {"merged": str(merged), "dev_clips": len(dev)}
     from . import train_whisper as whisper
 
     recipe = Recipe(args.rank, args.alpha, whisper.WHISPER_TARGETS)
@@ -134,18 +146,27 @@ def to_gguf(args: Namespace) -> dict:
 
     out = gguf.convert(args.family, args.source, args.out, CACHE, args.variant)
     report = {"gguf": str(out), "bytes": out.stat().st_size}
+    shipped = out
     if args.quantise_tool:
-        quantised = gguf.quantise(args.quantise_tool, out, out.with_name(out.stem + "-Q8_0.gguf"))
-        report["quantised"] = str(quantised)
-    if args.check:
-        held = dataset.split_by_time(dataset.labelled(dataset.load_all(args.data))).test
-        clips = [clip for clip in held if 0 < clip.duration_ms <= 30_000][: args.check]
-        said = gguf.transcribe(out, [dataset.read_audio(args.data, clip)[: 30 * 16000] for clip in clips])
-        report["gguf_wer"] = round(100 * words.error_rate(list(zip(said, [c.target for c in clips], strict=True))), 2)
-        if args.compare:
-            reference = json.loads(args.compare.read_text())
-            report["same_as_pytorch"] = sum(a == b for a, b in zip(said, reference, strict=False))
-            report["compared"] = min(len(said), len(reference))
+        shipped = gguf.quantise(args.quantise_tool, out, out.with_name(out.stem + "-Q8_0.gguf"))
+        report["quantised"] = str(shipped)
+    if not args.check:
+        return report
+    held = dataset.split_by_time(dataset.labelled(dataset.load_all(args.data))).test
+    clips = [clip for clip in held if 0 < clip.duration_ms <= 30_000][: args.check]
+    audio = [dataset.read_audio(args.data, clip)[: 30 * 16000] for clip in clips]
+    targets = [clip.target for clip in clips]
+    said = gguf.transcribe(shipped, audio, args.family, args.backend)
+    report["checked"] = str(shipped)
+    report["checked_wer"] = round(100 * words.error_rate(list(zip(said, targets, strict=True))), 2)
+    if args.baseline:
+        stock = gguf.transcribe(args.baseline, audio, args.family, args.backend)
+        report["baseline"] = str(args.baseline)
+        report["baseline_wer"] = round(100 * words.error_rate(list(zip(stock, targets, strict=True))), 2)
+    if args.compare:
+        reference = json.loads(args.compare.read_text())
+        report["same_as_pytorch"] = sum(a == b for a, b in zip(said, reference, strict=False))
+        report["compared"] = min(len(said), len(reference))
     return report
 
 
@@ -190,6 +211,7 @@ def parser() -> ArgumentParser:
     step.add_argument("--alpha", type=float, default=16)
     step.add_argument("--lr", type=float)
     step.add_argument("--steps", type=int, default=300)
+    step.add_argument("--epochs", type=int, default=3)
     step.add_argument("--batch", type=int, default=4)
     step.add_argument("--keep-weight", type=float, default=0.3)
     step.add_argument("--evaluate", type=int, default=40)
@@ -202,6 +224,12 @@ def parser() -> ArgumentParser:
     step.add_argument("--quantise-tool", type=Path)
     step.add_argument("--check", type=int, default=0)
     step.add_argument("--compare", type=Path)
+    step.add_argument(
+        "--backend", default="auto", help="cpu, auto or a named backend; score both models on the same one"
+    )
+    step.add_argument(
+        "--baseline", type=Path, help="the stock model's GGUF, at the same quantisation, to score alongside"
+    )
     step.set_defaults(run=to_gguf)
     step = commands.add_parser("average")
     step.add_argument("--out", type=Path, required=True)
