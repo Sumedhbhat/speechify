@@ -47,7 +47,9 @@ pub fn read(path: &PathBuf) -> crate::Result<Vec<Reading>> {
     };
     let mut readings = Vec::new();
     for line in file.lines() {
-        let reading: Reading = serde_json::from_str(&line?).map_err(|error| format!("{}: {error}", path.display()))?;
+        let in_file = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
+        let line = line.map_err(|error| in_file(&error))?;
+        let reading: Reading = serde_json::from_str(&line).map_err(|error| in_file(&error))?;
         if reading.item != "warm-up" {
             readings.push(reading);
         }

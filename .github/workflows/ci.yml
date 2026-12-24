@@ -201,6 +201,7 @@ jobs:
         run: tests/perf/scripts/report.sh
       - name: Post the report on the pull request
         if: github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
