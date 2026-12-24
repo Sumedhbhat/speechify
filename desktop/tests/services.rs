@@ -7,7 +7,7 @@ mod linux {
     use crate::support::world::*;
     use crate::support::*;
     use serde_json::{json, Value};
-    use speechify_core::audio;
+    use speechify_core::recording::{is_flac, playable, Pcm};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
     use tauri::{Manager, WebviewWindow};
 
@@ -184,10 +184,10 @@ mod linux {
         });
         let dictation = dictate_into(world, "booth", &desk::tone(1.0, 0.5));
         let bytes = std::fs::read(audio_file(&dictation)).unwrap();
-        assert_eq!(&bytes[..4], b"RIFF");
-        assert_eq!(u16::from_le_bytes([bytes[22], bytes[23]]), 1);
-        assert_eq!(u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]), 16_000);
-        let samples = audio::decode_wav(&bytes).unwrap();
+        let recorded = Pcm::read(&bytes).unwrap();
+        assert!(is_flac(&bytes));
+        assert_eq!((recorded.channels, recorded.rate), (1, 16_000));
+        let samples = recorded.to_mono_16k();
         let seconds = samples.len() as f32 / 16_000.0;
         assert!((1.0..6.0).contains(&seconds), "{seconds}");
         let peak = samples.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
@@ -214,7 +214,7 @@ mod linux {
         assert!(name.ends_with(".flac"), "{name}");
         let file = audio_file(&dictation);
         let played = call(&world.app, "dictation_audio", json!({"id": dictation["id"]}));
-        let wav = speechify_core::recording::playable(std::fs::read(&file).unwrap()).unwrap();
+        let wav = playable(std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(played, json!(format!("data:audio/wav;base64,{}", base64(&wav))));
         call(&world.app, "delete_dictations", json!({"ids": [dictation["id"]]}));
         assert!(!file.exists());
