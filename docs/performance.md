@@ -60,6 +60,10 @@ What calibration changed on the way:
 - CPU time is not calmer than wall time here: ggml's threads spin while they wait, so CPU time grows with wall time. It is reported as its own row rather than as a quieter stand-in.
 - Instruction and cycle counts read zero on GitHub's macOS virtual machines, so they are not collected.
 
+## When the report fails
+
+The Performance report fails when a row is ⚠️, when a row had too few paired rounds to judge, or when a system's Measure job sent nothing (a cancelled macOS job, for instance); the comment names what is missing. A worker that fails stops its Measure job rather than leaving a partial comparison. The report is computed in a step without a token; only the last step, which posts the comment, gets one, and it is skipped for pull requests from forks, whose token can't comment, so they get the job summary only. If the two builds pin different speech models, each gets its own model folder instead of the shared one.
+
 ## Where the numbers live
 
 - Pull requests: the comment, the job summary, and the `perf-readings-<OS>` artifacts with every raw reading.

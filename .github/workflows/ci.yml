@@ -168,13 +168,13 @@ jobs:
       contents: read
       pull-requests: write
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
       PR: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       BASE_REF: ${{ github.event.pull_request.base.ref }}
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,16 +182,40 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
         with:
-          pattern: perf-*
-          path: .build/perf
+          name: perf-readings-Linux
+          path: .build/perf/perf-readings-Linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: perf-readings-macOS
+          path: .build/perf/perf-readings-macOS
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: perf-readings-Windows
+          path: .build/perf/perf-readings-Windows
       - name: Report
-        shell: bash
+        id: report
         run: tests/perf/scripts/report.sh
+      - name: Post the report on the pull request
+        if: github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: tests/perf/scripts/post.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.report.outputs.verdict == ''
         with:
           name: performance
           path: .build/perf/performance.json
           if-no-files-found: ignore
           retention-days: 30
+      - name: Fail on a slower or unjudged measurement
+        if: steps.report.outputs.verdict != ''
+        env:
+          VERDICT: ${{ steps.report.outputs.verdict }}
+        run: |
+          echo "::error::$VERDICT See the table above."
+          exit 1

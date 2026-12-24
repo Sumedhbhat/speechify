@@ -3,7 +3,6 @@ use serde_json::{Map, Value};
 use speechify_core::Result;
 use speechify_harness::{Clip, model};
 use speechify_perf_report::Reading;
-use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Lines, Write};
 use std::path::{Path, PathBuf};
@@ -20,6 +19,17 @@ pub struct Plan {
     pub warm_up_rounds: usize,
     pub scratch: PathBuf,
     pub out: PathBuf,
+    pub separate_models: bool,
+}
+
+impl Plan {
+    fn models(&self, side: &Side) -> PathBuf {
+        if self.separate_models {
+            self.scratch.join(format!("models-{}", side.name))
+        } else {
+            model::folder()
+        }
+    }
 }
 
 pub const START: &str = "start";
@@ -32,11 +42,11 @@ struct Worker {
 }
 
 impl Worker {
-    fn spawn(side: &Side, dir: &Path) -> Result<(Worker, Map<String, Value>)> {
+    fn spawn(side: &Side, dir: &Path, models: &Path) -> Result<(Worker, Map<String, Value>)> {
         let mut child = Command::new(&side.program)
             .arg("worker")
             .arg(dir)
-            .env(model::FOLDER, model::folder())
+            .env(model::FOLDER, models)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -105,7 +115,6 @@ impl Recorder {
 struct Session<'a> {
     plan: &'a Plan,
     workers: Vec<Option<Worker>>,
-    dropped: BTreeSet<usize>,
     recorder: Recorder,
 }
 
@@ -116,18 +125,9 @@ impl Session<'_> {
         item: &str,
         step: impl FnOnce(&mut Option<Worker>) -> Result<Map<String, Value>>,
     ) -> Result<()> {
-        if self.dropped.contains(&side) {
-            return Ok(());
-        }
-        match step(&mut self.workers[side]) {
-            Ok(readings) => self.recorder.record(&self.plan.sides[side], item, &readings),
-            Err(error) => {
-                eprintln!("perf: dropping {}: {error}", self.plan.sides[side].name);
-                self.workers[side] = None;
-                self.dropped.insert(side);
-                Ok(())
-            }
-        }
+        let name = &self.plan.sides[side].name;
+        let readings = step(&mut self.workers[side]).map_err(|error| format!("{name} failed at {item}: {error}"))?;
+        self.recorder.record(&self.plan.sides[side], item, &readings)
     }
 
     fn round(&mut self, round: usize, clips: &[String]) -> Result<()> {
@@ -139,8 +139,9 @@ impl Session<'_> {
                 .scratch
                 .join(format!("{}-{round}", self.plan.sides[side].name));
             let program = &self.plan.sides[side];
+            let models = self.plan.models(program);
             self.step(side, START, |worker| {
-                let (spawned, started) = Worker::spawn(program, &dir)?;
+                let (spawned, started) = Worker::spawn(program, &dir, &models)?;
                 *worker = Some(spawned);
                 Ok(started)
             })?;
@@ -158,9 +159,6 @@ impl Session<'_> {
             self.step(side, QUIT, |worker| worker.as_mut().ok_or("no worker")?.ask(QUIT))?;
             self.workers[side] = None;
         }
-        if self.dropped.len() == sides {
-            return Err("every side failed".into());
-        }
         Ok(())
     }
 }
@@ -173,7 +171,6 @@ pub fn measure(plan: &Plan) -> Result<()> {
     let mut session = Session {
         plan,
         workers: plan.sides.iter().map(|_| None).collect(),
-        dropped: BTreeSet::new(),
         recorder: Recorder {
             file: File::create(&plan.out)?,
             round: None,

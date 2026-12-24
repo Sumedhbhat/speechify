@@ -188,4 +188,10 @@ jobs:
       - name: Attach the performance measurements
         if: env.CHANNEL == 'nightly' && hashFiles('performance/performance.json') != ''
         continue-on-error: true
-        run: gh release upload "v$VERSION" performance/performance.json --clobber
+        run: |
+          tagged="$(gh api "repos/$GH_REPO/git/ref/tags/v$VERSION" --jq .object.sha)"
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::warning::v$VERSION points at $tagged, not $GITHUB_SHA, so its performance record is left alone."
+            exit 0
+          fi
+          gh release upload "v$VERSION" performance/performance.json --clobber

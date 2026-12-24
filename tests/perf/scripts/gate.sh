@@ -9,7 +9,7 @@ out=.build/perf
 rm -f "$out/unchanged" "$out/readings.jsonl"
 mkdir -p "$out"
 
-if [ -n "$base" ] && git diff --quiet "$base" HEAD -- crates apps Cargo.toml Cargo.lock rust-toolchain.toml .cargo; then
+if [ -n "$base" ] && git diff --quiet "$base" -- crates apps Cargo.toml Cargo.lock rust-toolchain.toml .cargo; then
   echo "No production code changed since $base, so nothing is measured."
   touch "$out/unchanged"
   exit 0
@@ -18,10 +18,13 @@ fi
 npx moon run ui:build
 tests/perf/scripts/build-side.sh head .
 sides=()
+models=shared
 if [ -n "$base" ]; then
-  git worktree remove --force "$out/base-src" 2>/dev/null || true
-  git worktree add --detach "$out/base-src" "$base"
-  if OVERLAY=1 tests/perf/scripts/build-side.sh base "$out/base-src"; then
+  checkout="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/speechify-perf-base"
+  git worktree remove --force "$checkout" 2>/dev/null || rm -rf "$checkout"
+  git worktree add --detach "$checkout" "$base"
+  git diff --quiet "$base" -- crates/core/model.json || models=separate
+  if OVERLAY=1 tests/perf/scripts/build-side.sh base "$checkout"; then
     sides+=(--side "base=$out/base/perf$exe")
   else
     echo "::warning::$base doesn't build with this branch's harness, so only this branch is measured."
@@ -29,5 +32,5 @@ if [ -n "$base" ]; then
 fi
 sides+=(--side "head=$out/head/perf$exe")
 
-"$out/head/perf$exe" measure "${sides[@]}" --rounds "$rounds" --warm-up 2 \
+"$out/head/perf$exe" measure "${sides[@]}" --rounds "$rounds" --warm-up 2 --models "$models" \
   --scratch "${RUNNER_TEMP:-$out}/perf-scratch" --out "$out/readings.jsonl"

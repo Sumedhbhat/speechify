@@ -25,6 +25,7 @@ pub enum Verdict {
     Worse,
     Better,
     Unchanged,
+    Incomplete,
     HeadOnly,
 }
 
@@ -39,10 +40,14 @@ pub struct Cell {
 type Rounds = BTreeMap<usize, BTreeMap<String, f64>>;
 
 pub fn read(path: &PathBuf) -> crate::Result<Vec<Reading>> {
-    let file = std::io::BufReader::new(std::fs::File::open(path)?);
+    let file = match std::fs::File::open(path) {
+        Ok(file) => std::io::BufReader::new(file),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("{}: {error}", path.display()).into()),
+    };
     let mut readings = Vec::new();
     for line in file.lines() {
-        let reading: Reading = serde_json::from_str(&line?)?;
+        let reading: Reading = serde_json::from_str(&line?).map_err(|error| format!("{}: {error}", path.display()))?;
         if reading.item != "warm-up" {
             readings.push(reading);
         }
@@ -105,7 +110,8 @@ pub fn judge(readings: &[Reading], metric: &Metric, base: &str, head: &str) -> O
     let verdict = match interval {
         Some(range) if beyond_floor && range.low > 1.0 + metric.margin => Verdict::Worse,
         Some(range) if beyond_floor && range.high < 1.0 - metric.margin => Verdict::Better,
-        _ => Verdict::Unchanged,
+        Some(_) => Verdict::Unchanged,
+        None => Verdict::Incomplete,
     };
     Some(Cell {
         head: head_value,
@@ -117,8 +123,14 @@ pub fn judge(readings: &[Reading], metric: &Metric, base: &str, head: &str) -> O
 
 fn cell_text(metric: &Metric, cell: &Cell) -> String {
     let now = show(metric.unit, cell.head);
-    let (Some(base), Some(interval)) = (cell.base, cell.interval) else {
+    let Some(base) = cell.base else {
         return now;
+    };
+    let Some(interval) = cell.interval else {
+        return format!(
+            "{now} (base {}), too few paired rounds to judge",
+            show(metric.unit, base)
+        );
     };
     let mark = match cell.verdict {
         Verdict::Worse => " ⚠️",
@@ -135,7 +147,7 @@ fn cell_text(metric: &Metric, cell: &Cell) -> String {
 pub fn report(options: &Options) -> crate::Result<bool> {
     let mut table: Vec<(String, BTreeMap<&str, Cell>)> = Vec::new();
     for (os, path) in &options.columns {
-        let readings = read(path).unwrap_or_default();
+        let readings = read(path)?;
         let cells: BTreeMap<&str, Cell> = METRICS
             .iter()
             .filter_map(|metric| Some((metric.key, judge(&readings, metric, &options.base, &options.head)?)))
@@ -163,9 +175,11 @@ pub fn report(options: &Options) -> crate::Result<bool> {
         markdown.push_str(" |\n");
     }
     std::fs::write(&options.markdown, markdown)?;
-    let worse = table
-        .iter()
-        .any(|(_, cells)| cells.values().any(|cell| cell.verdict == Verdict::Worse));
+    let worse = table.iter().any(|(_, cells)| {
+        cells
+            .values()
+            .any(|cell| matches!(cell.verdict, Verdict::Worse | Verdict::Incomplete))
+    });
     if let Some(path) = &options.json {
         let json: Map<String, Value> = table.iter().map(|(os, cells)| (os.clone(), json!(cells))).collect();
         std::fs::write(path, serde_json::to_string_pretty(&json)?)?;
