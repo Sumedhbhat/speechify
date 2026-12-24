@@ -52,3 +52,15 @@ uninlined_format_args = "warn"
 [profile.release]
 lto = "thin"
 strip = true
+
+[profile.mutants]
+inherits = "release"
+lto = false
+strip = false
+incremental = true
+opt-level = 1
+codegen-units = 256
+
+[profile.mutants.package."*"]
+opt-level = 3
+codegen-units = 16

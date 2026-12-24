@@ -1,0 +1,113 @@
+name: Mutation testing
+
+on:
+  schedule:
+    - cron: "17 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      files:
+        description: Only mutate files matching this glob, such as crates/core/src/text/**
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutants-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutants:
+    name: Mutants (shard ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libasound2-dev libxkbcommon-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: cargo-mutants@27.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: mutants-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: mutants-${{ runner.os }}-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/models
+          key: models-${{ hashFiles('crates/core/model.json') }}
+      - name: Run this shard's mutants
+        env:
+          SHARD: ${{ matrix.shard }}
+          FILES: ${{ inputs.files }}
+        run: |
+          set +e
+          cargo mutants --in-place --shard "$SHARD/16" --output ".build/mutants/$SHARD" ${FILES:+--file "$FILES"}
+          status=$?
+          echo "cargo mutants exited with $status"
+          case $status in 0 | 2 | 3) exit 0 ;; *) exit "$status" ;; esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-${{ matrix.shard }}
+          path: .build/mutants/${{ matrix.shard }}/mutants.out
+          if-no-files-found: ignore
+          retention-days: 30
+
+  summary:
+    name: Mutation report
+    needs: mutants
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-*
+          path: shards
+      - name: Merge the shards
+        run: |
+          mkdir -p mutants
+          for kind in caught missed timeout unviable; do
+            cat shards/*/"$kind".txt 2>/dev/null | sort > "mutants/$kind.txt"
+          done
+          count() { wc -l < "mutants/$1.txt"; }
+          caught=$(count caught) missed=$(count missed) timeout=$(count timeout) unviable=$(count unviable)
+          tested=$((caught + missed))
+          score=$([ "$tested" -gt 0 ] && echo "$((100 * caught / tested))%" || echo "n/a")
+          {
+            echo "## Mutation testing"
+            echo
+            echo "Shards reported: $(ls shards | wc -l) of 16. Not a gate: nothing fails on a missed mutant."
+            echo
+            echo "| Caught | Missed | Timed out | Did not build | Score (caught of caught + missed) |"
+            echo "| --- | --- | --- | --- | --- |"
+            echo "| $caught | $missed | $timeout | $unviable | $score |"
+            echo
+            if [ "$missed" -gt 0 ]; then
+              echo "### Missed mutants"
+              echo
+              echo '```'
+              cat mutants/missed.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-report
+          path: mutants
+          retention-days: 30
