@@ -18,14 +18,13 @@ impl Store {
     }
 
     pub fn rename_recording(&self, id: i64, from: &str, to: &str) -> Result<bool> {
-        let changed = self
-            .conn
-            .execute(
-                "UPDATE dictations SET audio = ?3 WHERE id = ?1 AND audio = ?2",
-                params![id, from, to],
-            )
-            .map_err(err)?;
-        Ok(changed == 1)
+        self.conn.execute_batch("PRAGMA synchronous = FULL").map_err(err)?;
+        let changed = self.conn.execute(
+            "UPDATE dictations SET audio = ?3 WHERE id = ?1 AND audio = ?2",
+            params![id, from, to],
+        );
+        self.conn.execute_batch("PRAGMA synchronous = NORMAL").map_err(err)?;
+        Ok(changed.map_err(err)? == 1)
     }
 
     pub fn checkpoint(&self) -> Result<()> {

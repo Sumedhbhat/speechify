@@ -32,7 +32,20 @@ fn a_recording_still_named_wav_is_found_after_it_was_compressed() {
     recordings.save("old.flac", &speech()).unwrap();
     assert_eq!(recordings.playable("old.wav").unwrap(), encode_wav(&speech()));
     recordings.delete("old.wav");
-    assert!(!dir.join("old.flac").exists());
+    assert!(dir.join("old.flac").exists(), "only the named file is deleted");
+}
+
+#[test]
+fn recordings_stay_inside_their_folder() {
+    let dir = speechify_core::testing::temp_dir("recordings-confined");
+    let recordings = Recordings::new(dir.join("audio"));
+    std::fs::write(dir.join("outside.flac"), b"kept").unwrap();
+    for name in ["../outside.flac", "/etc/hostname", "..", "sub/x.flac"] {
+        assert!(recordings.save(name, &speech()).is_err(), "{name}");
+        assert!(recordings.load(name).is_err(), "{name}");
+        recordings.delete(name);
+    }
+    assert_eq!(std::fs::read(dir.join("outside.flac")).unwrap(), b"kept");
 }
 
 #[test]
