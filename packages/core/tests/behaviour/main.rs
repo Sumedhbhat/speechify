@@ -10,6 +10,7 @@ mod learn;
 mod llm;
 mod native;
 mod pipeline;
+mod recording;
 mod services;
 mod settings;
 mod store;

@@ -623,13 +623,6 @@ mod linux {
         assert!(history(world).is_empty());
     }
 
-    fn chrono_free_now() -> i64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64
-    }
-
     fn quitting_while_a_dictation_is_processed(world: &World) {
         world.app.get_webview_window("bar").unwrap().destroy().unwrap();
         settings(world, |_| {});
@@ -656,6 +649,7 @@ mod linux {
                 a_full_log_rotates_once_its_old_copy_can_go,
             ),
             ("starts quietly in the tray", starts_quietly_in_the_tray),
+            ("old storage is tidied after launch", old_storage_is_tidied_after_launch),
             (
                 "a panic is logged without its message",
                 a_panic_is_logged_without_its_message,

@@ -3,6 +3,7 @@ mod dictations;
 mod dictionary;
 mod examples;
 mod notes;
+mod recordings;
 mod replacements;
 mod retention;
 mod review;
@@ -53,8 +54,10 @@ impl Store {
     }
 
     fn init(conn: Connection) -> Result<Store> {
-        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
-            .map_err(err)?;
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 4194304;",
+        )
+        .map_err(err)?;
         conn.execute_batch(SCHEMA).map_err(err)?;
         add_column(&conn, "heard", "TEXT NOT NULL DEFAULT '[]'")?;
         add_column(&conn, "trace", "TEXT NOT NULL DEFAULT '[]'")?;

@@ -1,0 +1,35 @@
+use speechify_core::store::*;
+use speechify_core::testing::dictation;
+
+#[test]
+fn recordings_are_listed_and_renamed_only_while_unchanged() {
+    let store = Store::memory();
+    let kept = store
+        .add_dictation(&Dictation {
+            audio: "kept.wav".into(),
+            ..dictation("kept", "A", 1)
+        })
+        .unwrap();
+    store.add_dictation(&dictation("text only", "A", 2)).unwrap();
+    assert_eq!(store.recordings().unwrap(), vec![(kept, "kept.wav".to_string())]);
+    assert!(!store.rename_recording(kept, "other.wav", "kept.flac").unwrap());
+    assert!(store.rename_recording(kept, "kept.wav", "kept.flac").unwrap());
+    assert_eq!(store.dictation(kept).unwrap().audio, "kept.flac");
+    assert!(!store.rename_recording(kept, "kept.wav", "kept.flac").unwrap());
+    store.delete_dictations(Some(&[kept])).unwrap();
+    assert!(!store.rename_recording(kept, "kept.flac", "again.flac").unwrap());
+}
+
+#[test]
+fn checkpointing_empties_the_write_ahead_log() {
+    let path = speechify_core::testing::temp_dir("checkpoint").join("speechify.db");
+    let store = Store::open(&path).unwrap();
+    for at in 0..50 {
+        store.add_dictation(&dictation(&"words ".repeat(400), "A", at)).unwrap();
+    }
+    let wal = path.with_extension("db-wal");
+    assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+    store.checkpoint().unwrap();
+    assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
+    assert_eq!(store.all().unwrap().len(), 50);
+}

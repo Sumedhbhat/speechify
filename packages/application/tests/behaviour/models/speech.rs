@@ -79,3 +79,27 @@ fn a_model_that_cannot_be_removed_says_so() {
         "{error}"
     );
 }
+
+#[test]
+fn models_the_app_no_longer_uses_are_removed_and_the_current_ones_kept() {
+    let library = library("models-superseded");
+    assert!(library.remove_superseded_models().is_empty());
+    let dir = library.models_dir();
+    std::fs::create_dir_all(dir.join("folder.gguf")).unwrap();
+    let current = catalog::path(&dir, &catalog::dictation());
+    let resuming = catalog::path(&dir, &catalog::teacher()).with_extension("part");
+    for kept in [&current, &resuming, &dir.join("notes.txt")] {
+        std::fs::write(kept, b"kept").unwrap();
+    }
+    for replaced in ["whisper-large-v3-turbo-Q8_0.gguf", "parakeet-tdt-0.6b-v3-Q8_0.part"] {
+        std::fs::write(dir.join(replaced), b"replaced").unwrap();
+    }
+    let mut removed = library.remove_superseded_models();
+    removed.sort();
+    assert_eq!(
+        removed,
+        ["parakeet-tdt-0.6b-v3-Q8_0.part", "whisper-large-v3-turbo-Q8_0.gguf"]
+    );
+    assert!(current.exists() && resuming.exists() && dir.join("notes.txt").exists());
+    assert!(dir.join("folder.gguf").is_dir());
+}

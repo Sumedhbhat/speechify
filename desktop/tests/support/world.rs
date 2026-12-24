@@ -45,6 +45,58 @@ pub fn install(source: &str, model: &catalog::Model) {
         .unwrap();
 }
 
+const REPLACED_MODEL: &str = "whisper-large-v3-turbo-Q8_0.gguf";
+const OLD_RECORDING: &str = "An old recording";
+
+fn seed_old_storage() {
+    std::fs::write(data_dir().join("models").join(REPLACED_MODEL), b"replaced").unwrap();
+    std::fs::create_dir_all(data_dir().join("audio")).unwrap();
+    let speech: Vec<f32> = (0..16_000).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
+    std::fs::write(
+        data_dir().join("audio/old.wav"),
+        speechify_core::audio::encode_wav(&speech),
+    )
+    .unwrap();
+    speechify_core::store::Store::open(&data_dir().join("speechify.db"))
+        .unwrap()
+        .add_dictation(&speechify_core::store::Dictation {
+            audio: "old.wav".into(),
+            text: OLD_RECORDING.into(),
+            created_at: chrono_free_now(),
+            ..Default::default()
+        })
+        .unwrap();
+}
+
+pub fn chrono_free_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+pub fn old_storage_is_tidied_after_launch(world: &World) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let old = loop {
+        let old = history(world)
+            .into_iter()
+            .find(|dictation| dictation["text"] == OLD_RECORDING);
+        let old = old.expect("the seeded dictation is kept");
+        if old["audio"] == "old.flac" {
+            break old;
+        }
+        assert!(Instant::now() < deadline, "the old recording was never compressed");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(!data_dir().join("audio/old.wav").exists());
+    assert!(!data_dir().join("models").join(REPLACED_MODEL).exists());
+    assert!(catalog::installed(&data_dir().join("models"), &catalog::dictation()));
+    let played = call(&world.app, "dictation_audio", json!({"id": old["id"]}));
+    assert!(played.as_str().unwrap().starts_with("data:audio/wav;base64,UklGR"));
+    call(&world.app, "delete_dictations", json!({"ids": [old["id"]]}));
+    assert!(!data_dir().join("audio/old.flac").exists());
+}
+
 pub fn feed(version: &str) -> Value {
     json!({
         "version": version,
@@ -85,6 +137,7 @@ fn prepare() -> (Server, Panel, tauri::Context) {
     let panel = Panel::start();
     install("SPEECHIFY_TEST_STREAM_MODEL", &catalog::dictation());
     install("SPEECHIFY_TEST_MODEL", &catalog::teacher());
+    seed_old_storage();
     let mut context = speechify_desktop::context();
     context.set_default_window_icon(None);
     context.config_mut().plugins.0.insert(

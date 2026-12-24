@@ -166,58 +166,11 @@ fn loudness(samples: &[f32]) -> Option<(std::ops::Range<usize>, u64, f32)> {
 }
 
 pub fn encode_wav(samples: &[f32]) -> Vec<u8> {
-    let pcm_byte_count = samples.len() as u32 * 2;
-    let mut wav = Vec::with_capacity(44 + pcm_byte_count as usize);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + pcm_byte_count).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&RATE.to_le_bytes());
-    wav.extend_from_slice(&(RATE * 2).to_le_bytes());
-    wav.extend_from_slice(&2u16.to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&pcm_byte_count.to_le_bytes());
-    for sample in samples {
-        wav.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
-    }
-    wav
+    crate::recording::Pcm::from_samples(samples).wav()
 }
 
 pub fn decode_wav(bytes: &[u8]) -> Result<Vec<f32>> {
-    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err("Not a WAV file".into());
-    }
-    let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
-    let u32_at = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-    let (mut at, mut format) = (12, None);
-    while at + 8 <= bytes.len() {
-        let size = u32_at(at + 4) as usize;
-        let body = at + 8;
-        let end = (body + size).min(bytes.len());
-        match &bytes[at..at + 4] {
-            b"fmt " if size >= 16 && end - body >= 16 => {
-                format = Some((u16_at(body), u16_at(body + 2), u32_at(body + 4), u16_at(body + 14)));
-            }
-            b"data" => {
-                let Some((1, channels, rate, 16)) = format else {
-                    return Err("Only 16-bit PCM WAV files are supported".into());
-                };
-                let samples: Vec<f32> = bytes[body..end]
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
-                    .collect();
-                return Ok(to_mono_16k(&samples, channels, rate));
-            }
-            _ => {}
-        }
-        at = body + size + (size & 1);
-    }
-    Err("The WAV file has no audio".into())
+    Ok(crate::recording::Pcm::from_wav(bytes)?.to_mono_16k())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

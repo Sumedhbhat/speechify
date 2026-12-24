@@ -1,5 +1,6 @@
 use super::{Dictation, Replacement};
 use crate::library::Library;
+use crate::storage::Recordings;
 use speechify_core::{teacher, Result};
 
 const PAGE_LIMIT: u32 = 500;
@@ -15,8 +16,9 @@ impl Library {
     }
 
     pub fn delete_dictations(&self, ids: Option<&[i64]>) -> Result<()> {
+        let recordings = Recordings::new(self.audio_dir());
         for audio in self.store().delete_dictations(ids)? {
-            let _ = std::fs::remove_file(self.audio_dir().join(audio));
+            recordings.delete(&audio);
         }
         Ok(())
     }
@@ -30,6 +32,6 @@ impl Library {
         if audio.is_empty() {
             return Ok(None);
         }
-        Ok(std::fs::read(self.audio_dir().join(audio)).ok())
+        Ok(Recordings::new(self.audio_dir()).playable(&audio).ok())
     }
 }

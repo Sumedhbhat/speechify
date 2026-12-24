@@ -8,5 +8,6 @@ mod preview;
 pub mod review;
 pub mod services;
 pub mod shortcuts;
+pub mod storage;
 
 pub use speechify_core::Result;

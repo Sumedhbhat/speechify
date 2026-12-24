@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
+mod housekeeping;
 mod idle;
 mod input;
 mod key_poller;
@@ -95,6 +96,7 @@ pub fn start(app: AppHandle) -> Result<Arc<Shared>, Box<dyn std::error::Error>> 
     });
     let _ = shared.rebind();
     key_poller::spawn(shared.clone());
+    housekeeping::spawn(shared.clone());
     run::spawn(app, shared.clone(), message_receiver);
     Ok(shared)
 }

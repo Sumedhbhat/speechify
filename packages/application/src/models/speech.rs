@@ -3,6 +3,7 @@ use crate::library::Library;
 use serde::Serialize;
 use speechify_core::catalog;
 use speechify_core::Result;
+use std::path::PathBuf;
 
 #[derive(Debug, Serialize)]
 pub struct SpeechModel {
@@ -53,5 +54,26 @@ impl Library {
             })?;
         }
         Ok(())
+    }
+
+    pub fn remove_superseded_models(&self) -> Vec<String> {
+        let dir = self.models_dir();
+        let kept: Vec<PathBuf> = catalog::models()
+            .iter()
+            .map(|model| catalog::path(&dir, model))
+            .flat_map(|path| [path.with_extension("part"), path])
+            .collect();
+        let Ok(entries) = std::fs::read_dir(&dir) else { return vec![] };
+        entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file() && !kept.contains(path))
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "gguf" || extension == "part")
+            })
+            .filter(|path| std::fs::remove_file(path).is_ok())
+            .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .collect()
     }
 }

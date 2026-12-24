@@ -8,7 +8,7 @@ fn a_kept_recording_is_named_by_when_it_was_made() {
     rig.wait(5000);
     rig.dictate();
     let (name, samples) = rig.desk().saved[0].clone();
-    assert_eq!(name, format!("{}-7000.wav", EPOCH + 7));
+    assert_eq!(name, format!("{}-7000.flac", EPOCH + 7));
     assert_eq!(samples, 32_000);
 }
 
