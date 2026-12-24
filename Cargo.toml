@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/os", "apps/speechify", "tests/harness", "tests/e2e", "tests/perf"]
+members = ["crates/core", "crates/os", "apps/speechify", "tests/harness", "tests/e2e", "tests/perf", "tests/perf-report"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,7 +1,8 @@
-use crate::protocol::{self, Reading};
+use crate::protocol;
 use serde_json::{Map, Value};
 use speechify_core::Result;
 use speechify_harness::Clip;
+use speechify_perf_report::Reading;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Lines, Write};

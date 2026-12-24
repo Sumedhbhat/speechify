@@ -3521,6 +3521,15 @@ dependencies = [
  "serde_json",
  "speechify-core",
  "speechify-harness",
+ "speechify-perf-report",
+]
+
+[[package]]
+name = "speechify-perf-report"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

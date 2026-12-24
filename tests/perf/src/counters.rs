@@ -49,6 +49,21 @@ pub fn resident_mb() -> f64 {
 }
 
 #[cfg(target_os = "macos")]
+pub fn hardware_status() -> String {
+    use libproc::libproc::pid_rusage::{RUsageInfoV4, pidrusage};
+    let pid = i32::try_from(std::process::id()).unwrap_or_default();
+    match pidrusage::<RUsageInfoV4>(pid) {
+        Ok(usage) => format!("instructions {} cycles {}", usage.ri_instructions, usage.ri_cycles),
+        Err(error) => format!("proc_pid_rusage failed: {error}"),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn hardware_status() -> String {
+    "no hardware counters on this system".to_string()
+}
+
+#[cfg(target_os = "macos")]
 fn hardware() -> Option<Hardware> {
     use libproc::libproc::pid_rusage::{RUsageInfoV4, pidrusage};
     let pid = i32::try_from(std::process::id()).ok()?;
