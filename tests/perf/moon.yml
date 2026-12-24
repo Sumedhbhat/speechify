@@ -1,0 +1,11 @@
+language: rust
+layer: automation
+
+tasks:
+  measure:
+    script: "bash tests/perf/scripts/gate.sh ${PERF_ROUNDS:-10} ${PERF_BASE:-}"
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+      unixShell: bash
+      windowsShell: bash

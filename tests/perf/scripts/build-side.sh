@@ -5,7 +5,7 @@ name="$1"
 source="$2"
 root="$PWD"
 exe=""
-[ "${RUNNER_OS:-}" = Windows ] && exe=".exe"
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
 locked="--locked"
 mkdir -p .build/perf .build/models
 

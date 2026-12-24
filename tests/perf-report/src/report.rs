@@ -129,35 +129,35 @@ fn cell_text(metric: &Metric, cell: &Cell) -> String {
         _ => "",
     };
     format!(
-        "{now} vs {}, {:+.1}%{mark}",
+        "{now} (base {}) {:+.1}%{mark}",
         show(metric.unit, base),
         (interval.estimate - 1.0) * 100.0
     )
 }
 
 pub fn report(options: &Options) -> crate::Result<bool> {
-    let mut table = BTreeMap::new();
+    let mut table: Vec<(String, BTreeMap<&str, Cell>)> = Vec::new();
     for (os, path) in &options.columns {
         let readings = read(path).unwrap_or_default();
         let cells: BTreeMap<&str, Cell> = METRICS
             .iter()
             .filter_map(|metric| Some((metric.key, judge(&readings, os, metric, &options.base, &options.head)?)))
             .collect();
-        table.insert(os.clone(), cells);
+        table.push((os.clone(), cells));
     }
     let mut markdown = format!("## {}\n\n|", options.title);
-    for os in table.keys() {
+    for (os, _) in &table {
         write!(markdown, " | {os}")?;
     }
     markdown.push_str(" |\n| ---");
     markdown.push_str(&" | ---:".repeat(table.len()));
     markdown.push_str(" |\n");
     for metric in &METRICS {
-        if table.values().all(|cells| !cells.contains_key(metric.key)) {
+        if table.iter().all(|(_, cells)| !cells.contains_key(metric.key)) {
             continue;
         }
         write!(markdown, "| {}", metric.label)?;
-        for cells in table.values() {
+        for (_, cells) in &table {
             let text = cells
                 .get(metric.key)
                 .map_or_else(|| "not measured".to_string(), |cell| cell_text(metric, cell));
@@ -167,8 +167,8 @@ pub fn report(options: &Options) -> crate::Result<bool> {
     }
     std::fs::write(&options.markdown, markdown)?;
     let worse = table
-        .values()
-        .any(|cells| cells.values().any(|cell| cell.verdict == Verdict::Worse));
+        .iter()
+        .any(|(_, cells)| cells.values().any(|cell| cell.verdict == Verdict::Worse));
     if let Some(path) = &options.json {
         let json: Map<String, Value> = table.iter().map(|(os, cells)| (os.clone(), json!(cells))).collect();
         std::fs::write(path, serde_json::to_string_pretty(&json)?)?;

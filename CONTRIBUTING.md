@@ -98,6 +98,14 @@ npx moon run e2e:keyboard
 
 If you change a type the window receives from Rust, run `npx moon run speechify:bindings` and commit the result.
 
+To compare the speed of your branch with another commit on your own machine, as CI does on every pull request, run this. It builds both, runs them in turns through the clips and writes `.build/perf/readings.jsonl`. It takes about ten minutes and needs room for two copies of the model in memory.
+
+```sh
+PERF_BASE=main npx moon run perf:measure
+cargo run --release -p speechify-perf-report -- --column here=.build/perf/readings.jsonl \
+  --base base --head head --title "This branch" --markdown /dev/stdout
+```
+
 ## 5. Build an installer
 
 ```sh

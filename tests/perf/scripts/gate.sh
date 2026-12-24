@@ -4,8 +4,9 @@ set -euo pipefail
 rounds="$1"
 base="${2:-}"
 exe=""
-[ "${RUNNER_OS:-}" = Windows ] && exe=".exe"
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
 out=.build/perf
+rm -f "$out/unchanged" "$out/readings.jsonl"
 mkdir -p "$out"
 
 if [ -n "$base" ] && git diff --quiet "$base" HEAD -- crates apps Cargo.toml Cargo.lock rust-toolchain.toml .cargo; then
@@ -18,6 +19,7 @@ npx moon run ui:build
 tests/perf/scripts/build-side.sh head .
 sides=()
 if [ -n "$base" ]; then
+  git worktree remove --force "$out/base-src" 2>/dev/null || true
   git worktree add --detach "$out/base-src" "$base"
   if OVERLAY=1 tests/perf/scripts/build-side.sh base "$out/base-src"; then
     sides+=(--side "base=$out/base/perf$exe")

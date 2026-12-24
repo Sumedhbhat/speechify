@@ -1,0 +1,2 @@
+
+Each cell is this branch's value, then the base branch's, then the change. Both builds ran on the same runner, taking turns clip by clip in A B B A order, after one discarded warm-up round. ⚠️ (slower) and 🟢 (faster) appear only when the 95% bootstrap interval of the paired change lies entirely beyond ±5%. ℹ️ marks a row that is shown but never judged on that system. See [docs/performance.md](../blob/main/docs/performance.md).
