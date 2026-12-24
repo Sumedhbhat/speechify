@@ -29,7 +29,36 @@ Pairing clip by clip is what makes macOS usable: its runners drift by hundreds o
 
 `perf-calibrate.yml` runs three builds side by side in the same way: this commit, a second build of the same commit from another folder, and a canary with `tests/perf/canary.patch` applied, which spins for an extra 30% of the time spent in every model feed, finish, model load and language model call. Rates come from resampling ten of the twelve rounds of each job many times and judging each sample with the same rule.
 
-RESULTS
+Calibration run [51489041224](https://github.com/Sumedhbhat/speechify/actions/runs/51489041224), with this gate's final code: six jobs each on Linux and Windows and five on macOS, twelve rounds each. "Same build" is how often a row was marked at all when comparing a commit with a second build of itself (any mark is a false mark). "Canary" is how often the 30% canary was marked slower; its real effect differs by row, as shown. "Shifted" multiplies the second build's readings by 1.2 or 1.3, which shows what a clean 20% or 30% change would get through the same noise.
+
+| Row | | Linux | Windows | macOS |
+| --- | --- | ---: | ---: | ---: |
+| Key release to pasted text | same build | 0% | 0% | 0% |
+| | canary (+33%) | 100% | 100% | 100% |
+| | shifted +20% / +30% | 100% / 100% | 100% / 100% | 88% / 100% |
+| CPU time per dictation | same build | 0% | 0% | 0% |
+| | canary (+8%) | 100% | 100% | 41% |
+| | shifted +20% / +30% | 100% / 100% | 100% / 100% | 100% / 100% |
+| Polish step | same build | 0% | 0% | 0% |
+| | canary (+40%) | 100% | 100% | 100% |
+| | shifted +20% / +30% | 85% / 100% | 100% / 100% | 47% / 99% |
+| Start | same build | 0% | 0% | 0% |
+| | canary (+10%) | 100% | 100% | 9% |
+| | shifted +20% / +30% | 100% / 100% | 100% / 100% | 64% / 100% |
+| Speech model load | same build | 0% | 0% | 0% |
+| | canary (+27%) | 100% | 100% | 94% |
+| | shifted +20% / +30% | 100% / 100% | 99% / 100% | 8% / 90% |
+| Memory after dictating | same build | 0% | 0% | 0% |
+| | shifted +10% | 100% | 100% | 100% |
+
+Judging each whole twelve-round job with `perf-report` itself agrees: none of the sixteen same-build comparisons has a mark, and every canary comparison is marked slower on release, polish and model load.
+
+What calibration changed on the way:
+- The first canary loaded a second model and came out 50–150% slower, far from 30%; the canary now spins for 30% of the time each step took.
+- On Windows the second build loaded the model 4–6% faster in every round, which marked 20% of same-build runs better. Git Bash's `ln -s` copies, so each checkout read its own copy of the model; every worker now reads the same file.
+- On macOS a build's first starts can take 20–33 s, so two warm-up rounds are discarded.
+- CPU time is not calmer than wall time here: ggml's threads spin while they wait, so CPU time grows with wall time. It is reported as its own row rather than as a quieter stand-in.
+- Instruction and cycle counts read zero on GitHub's macOS virtual machines, so they are not collected.
 
 ## Where the numbers live
 
