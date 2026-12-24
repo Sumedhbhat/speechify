@@ -8,6 +8,7 @@ projects:
   e2e: tests/e2e
   perf: tests/perf
   perf-report: tests/perf-report
+  learning: tools/learning
 
 vcs:
   client: git
