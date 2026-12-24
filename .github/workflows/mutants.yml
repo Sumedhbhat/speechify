@@ -59,6 +59,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           FILES: ${{ inputs.files }}
         run: |
+          mkdir -p .build/mutants
           set +e
           cargo mutants --in-place --shard "$SHARD/16" --output ".build/mutants/$SHARD" ${FILES:+--file "$FILES"}
           status=$?
