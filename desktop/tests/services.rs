@@ -211,16 +211,11 @@ mod linux {
         let dictation = dictate(world);
         let name = dictation["audio"].as_str().unwrap();
         assert!(name.starts_with(&format!("{}-", dictation["created_at"])), "{name}");
-        assert!(name.ends_with(".wav"), "{name}");
+        assert!(name.ends_with(".flac"), "{name}");
         let file = audio_file(&dictation);
         let played = call(&world.app, "dictation_audio", json!({"id": dictation["id"]}));
-        assert_eq!(
-            played,
-            json!(format!(
-                "data:audio/wav;base64,{}",
-                base64(&std::fs::read(&file).unwrap())
-            ))
-        );
+        let wav = speechify_core::recording::playable(std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(played, json!(format!("data:audio/wav;base64,{}", base64(&wav))));
         call(&world.app, "delete_dictations", json!({"ids": [dictation["id"]]}));
         assert!(!file.exists());
         let lost = dictate(world);

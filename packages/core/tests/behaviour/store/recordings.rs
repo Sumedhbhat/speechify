@@ -33,3 +33,19 @@ fn checkpointing_empties_the_write_ahead_log() {
     assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
     assert_eq!(store.all().unwrap().len(), 50);
 }
+
+#[test]
+fn checkpointing_gives_way_to_another_connection_instead_of_waiting() {
+    let path = speechify_core::testing::temp_dir("checkpoint-busy").join("speechify.db");
+    let store = Store::open(&path).unwrap();
+    store.add_dictation(&dictation("first", "A", 1)).unwrap();
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN; SELECT count(*) FROM dictations;").unwrap();
+    store.add_dictation(&dictation("second", "A", 2)).unwrap();
+    let started = std::time::Instant::now();
+    assert!(store.checkpoint().is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    other.execute_batch("COMMIT;").unwrap();
+    store.add_dictation(&dictation("third", "A", 3)).unwrap();
+    store.checkpoint().unwrap();
+}

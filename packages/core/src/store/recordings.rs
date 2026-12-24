@@ -1,6 +1,9 @@
 use super::Store;
 use crate::{err, Result};
 use rusqlite::params;
+use std::time::Duration;
+
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl Store {
     pub fn recordings(&self) -> Result<Vec<(i64, String)>> {
@@ -26,8 +29,14 @@ impl Store {
     }
 
     pub fn checkpoint(&self) -> Result<()> {
-        self.conn
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-            .map_err(err)
+        self.conn.busy_timeout(Duration::ZERO).map_err(err)?;
+        let checkpointed = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get::<_, i64>(0));
+        self.conn.busy_timeout(BUSY_TIMEOUT).map_err(err)?;
+        match checkpointed.map_err(err)? {
+            0 => Ok(()),
+            _ => Err("The database is busy; the log is checkpointed next time".into()),
+        }
     }
 }
