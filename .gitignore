@@ -9,3 +9,4 @@ playwright-report/
 .fake/
 coverage/
 *.profraw
+__pycache__/
