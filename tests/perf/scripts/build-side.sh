@@ -7,12 +7,11 @@ root="$PWD"
 exe=""
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
 locked="--locked"
-mkdir -p .build/perf .build/models
+mkdir -p .build/perf
 
 if [ "$source" != . ]; then
-  mkdir -p "$source/.build" "$source/packages/ui"
-  rm -rf "$source/.build/models" "$source/packages/ui/dist"
-  ln -s "$root/.build/models" "$source/.build/models"
+  mkdir -p "$source/packages/ui"
+  rm -rf "$source/packages/ui/dist"
   cp -R packages/ui/dist "$source/packages/ui/dist"
   if [ "${OVERLAY:-}" = 1 ]; then
     rm -rf "$source/tests/harness" "$source/tests/fixtures" "$source/tests/perf" "$source/tests/perf-report"
@@ -27,6 +26,3 @@ fi
 rm -rf ".build/perf/$name"
 mkdir -p ".build/perf/$name"
 cp "target/release/perf$exe" ".build/perf/$name/"
-if [ -n "$exe" ]; then
-  cp target/release/*.dll ".build/perf/$name/" 2>/dev/null || true
-fi

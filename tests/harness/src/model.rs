@@ -6,8 +6,13 @@ use std::io::Read;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 
+pub const FOLDER: &str = "SPEECHIFY_TEST_MODELS";
+
 pub fn folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.build/models")
+    std::env::var_os(FOLDER).map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.build/models"),
+        PathBuf::from,
+    )
 }
 
 pub fn path() -> PathBuf {

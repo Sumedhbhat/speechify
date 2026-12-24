@@ -1,7 +1,7 @@
 use crate::protocol;
 use serde_json::{Map, Value};
 use speechify_core::Result;
-use speechify_harness::Clip;
+use speechify_harness::{Clip, model};
 use speechify_perf_report::Reading;
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -36,6 +36,7 @@ impl Worker {
         let mut child = Command::new(&side.program)
             .arg("worker")
             .arg(dir)
+            .env(model::FOLDER, model::folder())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

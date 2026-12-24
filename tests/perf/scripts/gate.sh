@@ -29,5 +29,5 @@ if [ -n "$base" ]; then
 fi
 sides+=(--side "head=$out/head/perf$exe")
 
-"$out/head/perf$exe" measure "${sides[@]}" --rounds "$rounds" --warm-up 1 \
+"$out/head/perf$exe" measure "${sides[@]}" --rounds "$rounds" --warm-up 2 \
   --scratch "${RUNNER_TEMP:-$out}/perf-scratch" --out "$out/readings.jsonl"

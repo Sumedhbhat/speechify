@@ -30,7 +30,7 @@ fn plan(arguments: &[String]) -> Result<Plan> {
     let mut plan = Plan {
         sides: Vec::new(),
         rounds: 10,
-        warm_up_rounds: 1,
+        warm_up_rounds: 2,
         scratch: PathBuf::new(),
         out: PathBuf::new(),
     };
