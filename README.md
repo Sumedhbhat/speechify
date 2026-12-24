@@ -231,6 +231,8 @@ Set `PERF_MAIN_BIN` to another `perf` binary and add `--main-sha <commit>` to co
 
 `.github/workflows/ci.yml` runs on pull requests and, through `release.yml`, on pushes. On a pull request moon picks the affected tasks; pushes run all of them. `Test (ubuntu-24.04)`, `Test (windows-2025)` and `Tauri full coverage gate` are required checks. A pull request must contain the latest commit of its base branch, so rebase when CI says "This branch is behind main".
 
+GitHub sometimes runs out of macOS runners, and a job then fails with "The job was not acquired by Runner of type hosted even after multiple attempts" before any step runs. `.github/workflows/retry-unstarted.yml` watches `CI` and `Release`: when a first attempt fails and every failed job never got a runner, it retries the failed jobs once. A job that ran and failed is never retried. A newer push to a pull request cancels its older CI and release runs, which frees their runners.
+
 ## Releasing
 
 `.github/workflows/release.yml` publishes a nightly prerelease (`<version>-nightly.<run>`) on every push to `main`, and a stable release (the exact version) on every push to the current `release/X.Y` branch. The version lives only in `[workspace.package]` in the root `Cargo.toml`. A commit message containing `[no-release]` skips publishing, and an existing tag is never replaced.
