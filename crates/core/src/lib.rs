@@ -1,3 +1,4 @@
+mod cleanup;
 mod dictate;
 mod event;
 mod listen;
@@ -7,6 +8,7 @@ mod recognizer;
 mod start;
 mod transcript;
 
+pub use cleanup::{TextPipeline, TextStage};
 pub use dictate::run;
 pub use event::Event;
 pub use models::ModelFile;

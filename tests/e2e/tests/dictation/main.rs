@@ -3,7 +3,7 @@ mod replay;
 mod words;
 
 use replay::{Clip, Events, Moment, Replay, Step};
-use speechify_core::{Recognizer, run};
+use speechify_core::{Recognizer, TextPipeline, run};
 
 const MOST_WORDS_WRONG: f32 = 0.15;
 
@@ -14,7 +14,7 @@ fn dictating_recorded_speech_streams_then_pastes_what_was_said() {
     for clip in Clip::all() {
         let mut replay = Replay::holding_key_through(&clip);
         let mut events = Events::default();
-        run(&mut recognizer, &mut replay, &mut events).unwrap();
+        run(&mut recognizer, &TextPipeline::rules(), &mut replay, &mut events).unwrap();
         assert!(
             events.heard_before_finish > 0,
             "{}: no live text before release",
@@ -43,7 +43,7 @@ fn a_quick_tap_pastes_nothing() {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
     let mut replay = Replay::new(vec![Step::Press, Step::Release]);
     let mut events = Events::default();
-    run(&mut recognizer, &mut replay, &mut events).unwrap();
+    run(&mut recognizer, &TextPipeline::rules(), &mut replay, &mut events).unwrap();
     assert_eq!(events.cancelled, 1);
     assert!(replay.pasted.is_empty());
 }
@@ -61,7 +61,13 @@ fn a_press_while_the_last_dictation_is_finishing_records_at_once_and_pastes_in_o
         Step::Release,
     ];
     let mut replay = Replay::new(steps);
-    run(&mut recognizer, &mut replay, &mut Events::default()).unwrap();
+    run(
+        &mut recognizer,
+        &TextPipeline::rules(),
+        &mut replay,
+        &mut Events::default(),
+    )
+    .unwrap();
     use Moment::{MicrophoneOpened, Pasted};
     assert_eq!(replay.moments(), [MicrophoneOpened, MicrophoneOpened, Pasted, Pasted]);
     assert!(!replay.pasted_with_key_down, "a paste never meets the held key");

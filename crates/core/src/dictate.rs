@@ -1,11 +1,16 @@
 use crate::listen::{Job, Press, listen};
 use crate::platform::Released;
-use crate::{Event, Feedback, Platform, Recognizer, Result};
+use crate::{Event, Feedback, Platform, Recognizer, Result, TextPipeline};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 
-pub fn run(recognizer: &mut Recognizer, platform: &mut impl Platform, feedback: &mut impl Feedback) -> Result<()> {
+pub fn run(
+    recognizer: &mut Recognizer,
+    cleanup: &TextPipeline,
+    platform: &mut impl Platform,
+    feedback: &mut impl Feedback,
+) -> Result<()> {
     let keys = platform.keys()?;
     let microphone = platform.microphone();
     let key_down = &AtomicBool::new(false);
@@ -16,6 +21,7 @@ pub fn run(recognizer: &mut Recognizer, platform: &mut impl Platform, feedback: 
             listen(&keys, &microphone, key_down, &sender);
         });
         let mut writer = Writer {
+            cleanup,
             platform,
             feedback,
             key_down,
@@ -32,6 +38,7 @@ pub fn run(recognizer: &mut Recognizer, platform: &mut impl Platform, feedback: 
 }
 
 struct Writer<'a, P, F> {
+    cleanup: &'a TextPipeline,
     platform: &'a mut P,
     feedback: &'a mut F,
     key_down: &'a AtomicBool,
@@ -63,7 +70,7 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
             return Ok(());
         }
         dictation.feed(&tail)?;
-        let text = dictation.finish()?;
+        let text = self.cleanup.apply(&dictation.finish()?);
         self.feedback.report(Event::Finished(text.clone()));
         if !text.is_empty() {
             self.unpasted.push_back(text);
