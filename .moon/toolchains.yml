@@ -1,1 +1,9 @@
 rust: {}
+javascript:
+  packageManager: npm
+node: {}
+npm: {}
+typescript:
+  syncProjectReferences: false
+  routeOutDirToCache: false
+  createMissingConfig: false

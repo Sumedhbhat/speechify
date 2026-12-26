@@ -1,0 +1,19 @@
+use crate::bridge::WindowFeedback;
+use speechify_core::{Event, Feedback, Result};
+use speechify_os::Desktop;
+use tauri::{AppHandle, Manager};
+
+pub fn spawn(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut feedback = WindowFeedback(app.clone());
+        if let Err(error) = start(&app, &mut feedback) {
+            feedback.report(Event::Failed(error.to_string()));
+        }
+    });
+}
+
+fn start(app: &AppHandle, feedback: &mut WindowFeedback) -> Result<()> {
+    let models = app.path().app_data_dir()?.join("models");
+    let mut desktop = Desktop::new()?;
+    speechify_core::start(&models, &mut desktop, feedback)
+}

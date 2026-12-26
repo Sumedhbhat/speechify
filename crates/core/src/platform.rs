@@ -1,15 +1,7 @@
-use crate::{Result, Transcript};
+use crate::{Event, Result};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
-
-pub enum Event {
-    Ready,
-    Heard(Transcript),
-    Finished(String),
-    Cancelled,
-    Failed(String),
-}
 
 #[derive(Clone, Copy, Debug)]
 pub struct KeyEvent {

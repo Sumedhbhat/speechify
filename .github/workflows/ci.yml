@@ -40,7 +40,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libasound2-dev libxkbcommon-dev xvfb
+          sudo apt-get install -y libasound2-dev libxkbcommon-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb
       - name: Install the pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -54,10 +54,22 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/models
-          key: models-${{ hashFiles('tests/e2e/model.json') }}
+          key: models-${{ hashFiles('crates/core/model.json') }}
       - name: Lint
-        run: npx moon run :lint
-      - name: Test
+        run: npx moon run :lint :format :typecheck
+      - name: Check the generated TypeScript types
+        if: runner.os == 'Linux'
+        run: |
+          npx moon run speechify:bindings
+          git add --intent-to-add packages/ui/src/bindings
+          git diff --exit-code packages/ui/src/bindings
+      - name: Test dictation
         run: npx moon run e2e:test
       - name: Press real keys
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npx moon run e2e:keyboard
+      - name: Install Chromium
+        if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium
+      - name: Test the window
+        if: runner.os == 'Linux'
+        run: npx moon run ui-e2e:test
