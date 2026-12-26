@@ -90,10 +90,14 @@ impl Feedback for WindowFeedback {
     fn report(&mut self, event: Event) {
         let bridge = self.0.state::<Bridge>();
         let mut state = bridge.lock();
+        let was_dictating = state.live.is_some();
         state.seq += 1;
         state.remember(&event);
         if let Err(error) = self.0.emit(EVENT, Numbered { seq: state.seq, event }) {
             eprintln!("speechify: the window missed an event: {error}");
+        }
+        if state.live.is_some() != was_dictating {
+            crate::bar::set_visible(&self.0, !was_dictating);
         }
     }
 }

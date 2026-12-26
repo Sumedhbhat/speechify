@@ -1,7 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app"
-import { useEffect, useReducer, useState } from "react"
-import { connect } from "./bridge.ts"
-import { initial, next, type Status } from "./status.ts"
+import { useEffect, useState } from "react"
+import type { Status } from "./status.ts"
+import { useStatus } from "./useStatus.ts"
 
 const headline: Record<Status["phase"], string> = {
   starting: "Starting",
@@ -19,29 +19,17 @@ const Download = ({ progress }: { readonly progress: number | undefined }) =>
     ? <progress aria-label="Download" />
     : <progress aria-label="Download" max={1} value={progress}>{percent(progress)}</progress>
 
-export const App = () => {
-  const [status, dispatch] = useReducer(next, initial)
-  const [connected, setConnected] = useState(false)
+const useVersion = () => {
   const [version, setVersion] = useState<string>()
-
   useEffect(() => {
     void getVersion().then(setVersion, () => undefined)
   }, [])
+  return version
+}
 
-  useEffect(() => {
-    let active = true
-    const disconnect = connect({
-      onEvent: (event) => active && dispatch(event),
-      onFailure: (message) => active && dispatch({ kind: "Failed", data: message })
-    }).then((unlisten) => {
-      if (active) setConnected(true)
-      return unlisten
-    })
-    return () => {
-      active = false
-      void disconnect.then((unlisten) => unlisten())
-    }
-  }, [])
+export const App = () => {
+  const { status, connected } = useStatus()
+  const version = useVersion()
 
   return (
     <main className="app" data-phase={status.phase} data-connected={connected}>

@@ -15,6 +15,7 @@ speechify-os = { path = "crates/os" }
 arboard = { version = "=3.7.0", default-features = false }
 cpal = "=0.18.2"
 enigo = "=0.6.1"
+gtk = "=0.19.0"
 handy-keys = "=0.3.6"
 hex = "=0.4.3"
 hound = "=3.5.1"

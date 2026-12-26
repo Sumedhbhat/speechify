@@ -14,9 +14,12 @@ tauri-build = { workspace = true }
 speechify-core = { workspace = true }
 speechify-os = { workspace = true }
 serde = { workspace = true }
-tauri = { workspace = true, features = ["tray-icon", "image-png"] }
+tauri = { workspace = true, features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = { workspace = true }
 ts-rs = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { workspace = true }
 
 [lints]
 workspace = true
