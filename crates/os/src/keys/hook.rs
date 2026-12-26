@@ -1,25 +1,36 @@
 use handy_keys::{KeyboardListener, Modifiers};
-use speechify_core::{KeyEvent, Result};
+use speechify_core::{Key, KeyEvent, Result};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
+const KEYS: [(Modifiers, Key); 3] = [
+    (Modifiers::SHIFT_RIGHT, Key::RightShift),
+    (Modifiers::OPT_RIGHT, Key::RightAlt),
+    (Modifiers::CTRL_RIGHT, Key::RightControl),
+];
 const PASTED: handy_keys::Key = handy_keys::Key::V;
 
 pub fn listen() -> Result<Receiver<KeyEvent>> {
     let listener = KeyboardListener::new().map_err(refused)?;
     let (sender, keys) = channel();
     std::thread::spawn(move || {
-        let mut held = false;
+        let mut held = Modifiers::empty();
         while let Ok(event) = listener.recv() {
             let at = Instant::now();
-            let down = match event.changed_modifier {
-                Some(Modifiers::SHIFT_RIGHT) => event.is_key_down,
-                None if held && event.key != Some(PASTED) && !event.modifiers.contains(Modifiers::SHIFT_RIGHT) => false,
-                _ => continue,
+            let changed = match event.changed_modifier {
+                Some(modifier) => modifier,
+                None if event.key == Some(PASTED) => continue,
+                None => held - event.modifiers,
             };
-            held = down;
-            if sender.send(KeyEvent { down, at }).is_err() {
-                return;
+            for (modifier, key) in KEYS {
+                if !changed.contains(modifier) {
+                    continue;
+                }
+                let down = event.is_key_down && event.changed_modifier.is_some();
+                held.set(modifier, down);
+                if sender.send(KeyEvent { key, down, at }).is_err() {
+                    return;
+                }
             }
         }
     });

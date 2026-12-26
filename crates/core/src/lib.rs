@@ -7,6 +7,7 @@ mod models;
 mod platform;
 mod recognizer;
 mod remembering;
+mod shortcut;
 mod start;
 mod transcript;
 
@@ -18,6 +19,7 @@ pub use models::ModelFile;
 pub use platform::{Feedback, KeyEvent, Listener, Microphone, Platform};
 pub use recognizer::{Dictation, Recognizer};
 pub use remembering::Remembering;
+pub use shortcut::Key;
 pub use start::start;
 pub use transcript::Transcript;
 

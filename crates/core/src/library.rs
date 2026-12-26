@@ -1,4 +1,4 @@
-use crate::Result;
+use crate::{Key, Result};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -16,6 +16,8 @@ const HISTORY: &str = "history.jsonl";
 pub struct Settings {
     pub cleanup: bool,
     pub bar: bool,
+    pub key: Key,
+    pub hands_free: bool,
 }
 
 impl Default for Settings {
@@ -23,6 +25,8 @@ impl Default for Settings {
         Settings {
             cleanup: true,
             bar: true,
+            key: Key::RightShift,
+            hands_free: false,
         }
     }
 }

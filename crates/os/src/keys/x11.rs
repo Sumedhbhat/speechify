@@ -1,4 +1,4 @@
-use speechify_core::{KeyEvent, Result};
+use speechify_core::{Key, KeyEvent, Result};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 use x11rb::connection::Connection;
@@ -6,6 +6,8 @@ use x11rb::protocol::Event;
 use x11rb::protocol::xinput::{ConnectionExt, Device, EventMask, XIEventMask};
 
 const RIGHT_SHIFT: u32 = 62;
+const RIGHT_CONTROL: u32 = 105;
+const RIGHT_ALT: u32 = 108;
 
 pub fn listen() -> Result<Receiver<KeyEvent>> {
     let (server, screen) =
@@ -26,13 +28,20 @@ pub fn listen() -> Result<Receiver<KeyEvent>> {
                 Event::XinputRawKeyRelease(release) => (release.detail, false),
                 _ => continue,
             };
-            if code != RIGHT_SHIFT {
-                continue;
-            }
-            if sender.send(KeyEvent { down, at }).is_err() {
+            let Some(key) = key(code) else { continue };
+            if sender.send(KeyEvent { key, down, at }).is_err() {
                 return;
             }
         }
     });
     Ok(keys)
+}
+
+fn key(code: u32) -> Option<Key> {
+    match code {
+        RIGHT_SHIFT => Some(Key::RightShift),
+        RIGHT_ALT => Some(Key::RightAlt),
+        RIGHT_CONTROL => Some(Key::RightControl),
+        _ => None,
+    }
 }

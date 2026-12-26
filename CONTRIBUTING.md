@@ -76,7 +76,7 @@ npx moon run e2e:test ui-e2e:test
 
 `e2e:test` holds a replayed key through eight recorded clips, feeds them to the real model and checks the live and pasted text against the human transcripts. It needs no microphone. `ui-e2e:test` drives the window in Chromium with a fake of Tauri's IPC.
 
-To check that real key presses arrive, run this in a desktop session. It taps the real Right Shift key. On macOS, allow Accessibility for the terminal first. On Linux it needs X11, or a virtual screen (`sudo apt-get install -y xvfb`, then put `xvfb-run -a` in front).
+To check that real key presses arrive, run this in a desktop session. It taps the real Right Shift and Right Ctrl keys. On macOS, allow Accessibility for the terminal first. On Linux it needs X11, or a virtual screen (`sudo apt-get install -y xvfb`, then put `xvfb-run -a` in front).
 
 ```sh
 npx moon run e2e:keyboard

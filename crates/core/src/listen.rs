@@ -1,11 +1,11 @@
 use crate::platform::{Released, Sound, Tail};
+use crate::shortcut::{Gesture, Shortcut};
 use crate::{KeyEvent, Library, Listener, Microphone, Result, Settings};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-const SHORTEST_PRESS: Duration = Duration::from_millis(300);
 const LONGEST_TAIL: Duration = Duration::from_millis(300);
 
 pub enum Job<R> {
@@ -45,26 +45,29 @@ impl<R> OpenMicrophone<R> {
         let recording = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
         drop(recording);
     }
+
+    fn is_open(&self) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+    }
 }
 
 struct Listening<R> {
-    since: Instant,
     listener: Listener,
     recording: OpenMicrophone<R>,
 }
 
 impl<R: Send + 'static> Listening<R> {
-    fn release(self, key_up: Instant) {
-        if key_up.duration_since(self.since) < SHORTEST_PRESS {
-            std::thread::spawn(move || self.close(Released::TooSoon));
-            return;
-        }
+    fn finish(self, key_up: Instant) {
         let (heard, tail) = channel();
         let _ = self.listener.tail.set(Tail { key_up, heard });
         std::thread::spawn(move || {
             let _ = tail.recv_timeout(LONGEST_TAIL);
             self.close(Released::Spoken);
         });
+    }
+
+    fn cancel(self) {
+        std::thread::spawn(move || self.close(Released::TooSoon));
     }
 
     fn close(&self, released: Released) {
@@ -80,34 +83,44 @@ pub fn listen<M: Microphone>(
     key_down: &AtomicBool,
     jobs: &Sender<Job<M::Recording>>,
 ) {
+    let mut shortcut = Shortcut::new();
     let mut listening: Option<Listening<M::Recording>> = None;
-    for KeyEvent { down, at } in keys {
-        key_down.store(down, Ordering::SeqCst);
-        if !down {
-            if let Some(now) = listening.take() {
-                now.release(at);
+    for event in keys {
+        if !listening.as_ref().is_some_and(|now| now.recording.is_open()) {
+            shortcut.stop_hands_free();
+        }
+        let gesture = shortcut.on(event, &library.settings());
+        key_down.store(shortcut.key_down(), Ordering::SeqCst);
+        match gesture {
+            Some(Gesture::Start) => {
+                let (now, press) = open(microphone, library);
+                listening = Some(now);
+                if jobs.send(Job::Dictate(press)).is_err() {
+                    return;
+                }
             }
-            if jobs.send(Job::KeyUp).is_err() {
-                return;
+            Some(Gesture::Finish) => {
+                if let Some(now) = listening.take() {
+                    now.finish(event.at);
+                }
             }
-        } else if listening.is_none() {
-            let (now, press) = open(microphone, library, at);
-            listening = Some(now);
-            if jobs.send(Job::Dictate(press)).is_err() {
-                return;
+            Some(Gesture::Cancel) => {
+                if let Some(now) = listening.take() {
+                    now.cancel();
+                }
             }
+            None => {}
+        }
+        if !event.down && jobs.send(Job::KeyUp).is_err() {
+            return;
         }
     }
     if let Some(now) = listening.take() {
-        now.release(Instant::now());
+        now.finish(Instant::now());
     }
 }
 
-fn open<M: Microphone>(
-    microphone: &M,
-    library: &Library,
-    since: Instant,
-) -> (Listening<M::Recording>, Press<M::Recording>) {
+fn open<M: Microphone>(microphone: &M, library: &Library) -> (Listening<M::Recording>, Press<M::Recording>) {
     let (sound, sounds) = channel();
     let listener = Listener {
         sound,
@@ -124,7 +137,6 @@ fn open<M: Microphone>(
         recording: OpenMicrophone(Arc::clone(&recording)),
     };
     let listening = Listening {
-        since,
         listener,
         recording: OpenMicrophone(recording),
     };

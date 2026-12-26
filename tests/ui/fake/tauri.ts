@@ -26,14 +26,22 @@ const replay = async () => {
   return window.speechifySnapshot
 }
 
+const saveMillis = 150
+
+const slowSave = (settings: Settings) =>
+  new Promise<void>((resolve) =>
+    setTimeout(() => {
+      window.speechifySavedSettings.push(settings)
+      resolve()
+    }, saveMillis)
+  )
+
 mockIPC((command, args) => {
   if (command === "replay") return replay()
   if (command === "plugin:app|version") return "0.1.0-test"
   if (command === "history") return window.speechifyHistory
   if (command === "settings") return window.speechifySettings
-  if (command === "set_settings") {
-    return void window.speechifySavedSettings.push((args as { settings: Settings }).settings)
-  }
+  if (command === "set_settings") return slowSave((args as { settings: Settings }).settings)
   throw new Error(`the fake Tauri has no command ${command}`)
 }, { shouldMockEvents: true })
 

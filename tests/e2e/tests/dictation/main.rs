@@ -3,7 +3,7 @@ mod replay;
 mod words;
 
 use replay::{Clip, Events, Moment, Replay, Step};
-use speechify_core::{Library, Recognizer, run};
+use speechify_core::{Key, Library, Recognizer, Settings, run};
 
 const MOST_WORDS_WRONG: f32 = 0.15;
 
@@ -42,7 +42,7 @@ fn dictating_recorded_speech_streams_then_pastes_what_was_said() {
 #[test]
 fn a_quick_tap_pastes_nothing() {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
-    let mut replay = Replay::new(vec![Step::Press, Step::Release]);
+    let mut replay = Replay::new(Key::RightShift, vec![Step::Press, Step::Release]);
     let mut events = Events::default();
     run(&mut recognizer, &library("tap"), &mut replay, &mut events).unwrap();
     assert_eq!(events.cancelled, 1);
@@ -61,7 +61,7 @@ fn a_press_while_the_last_dictation_is_finishing_records_at_once_and_pastes_in_o
         clips[1].spoken_into(2),
         Step::Release,
     ];
-    let mut replay = Replay::new(steps);
+    let mut replay = Replay::new(Key::RightShift, steps);
     run(
         &mut recognizer,
         &library("overlap"),
@@ -82,4 +82,86 @@ fn library(name: &str) -> Library {
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     Library::open(&dir).unwrap()
+}
+
+fn double_tap(gap_millis: u64, between: Step) -> Vec<Step> {
+    vec![
+        Step::Press,
+        Step::Wait(60),
+        Step::Release,
+        Step::Wait(gap_millis),
+        Step::Press,
+        Step::Wait(60),
+        Step::Release,
+        between,
+        Step::Press,
+        Step::Wait(60),
+        Step::Release,
+    ]
+}
+
+fn hands_free_run(settings: Settings, steps: Vec<Step>) -> (Replay, Events) {
+    let mut recognizer = Recognizer::load(model::path()).unwrap();
+    let library = library("hands-free");
+    library.set_settings(settings).unwrap();
+    let mut replay = Replay::new(Key::RightAlt, steps);
+    let mut events = Events::default();
+    run(&mut recognizer, &library, &mut replay, &mut events).unwrap();
+    (replay, events)
+}
+
+fn hands_free(on: bool) -> Settings {
+    Settings {
+        key: Key::RightAlt,
+        hands_free: on,
+        ..Settings::default()
+    }
+}
+
+#[test]
+fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
+    let clip = Clip::all().remove(0);
+    let (replay, events) = hands_free_run(hands_free(true), double_tap(60, clip.spoken_into(2)));
+    assert_eq!(events.cancelled, 1, "the first tap is a short press");
+    assert_eq!(
+        replay.pasted.len(),
+        1,
+        "one paste after the closing tap: {:?}",
+        replay.pasted
+    );
+    assert!(
+        !replay.pasted_with_key_down,
+        "the paste waits until the closing tap is released"
+    );
+    assert!(words::error_rate(&clip.transcript, &replay.pasted[0]) <= MOST_WORDS_WRONG);
+}
+
+#[test]
+fn a_tap_then_a_hold_dictates_while_held() {
+    let clip = Clip::all().remove(0);
+    let steps = vec![
+        Step::Press,
+        Step::Wait(60),
+        Step::Release,
+        Step::Wait(60),
+        Step::Press,
+        clip.spoken_into(2),
+        Step::Release,
+    ];
+    let (replay, _) = hands_free_run(hands_free(true), steps);
+    assert_eq!(
+        replay.pasted.len(),
+        1,
+        "the hold pastes on release: {:?}",
+        replay.pasted
+    );
+    assert!(words::error_rate(&clip.transcript, &replay.pasted[0]) <= MOST_WORDS_WRONG);
+}
+
+#[test]
+fn a_double_tap_does_nothing_when_hands_free_is_off_or_the_taps_are_too_far_apart() {
+    for (settings, gap) in [(hands_free(false), 60), (hands_free(true), 600)] {
+        let (replay, _) = hands_free_run(settings, double_tap(gap, Step::Wait(500)));
+        assert!(replay.pasted.is_empty(), "nothing is pasted: {:?}", replay.pasted);
+    }
 }

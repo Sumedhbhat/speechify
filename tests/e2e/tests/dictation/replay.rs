@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use speechify_core::{Event, Feedback, KeyEvent, Listener, Platform, Result};
+use speechify_core::{Event, Feedback, Key, KeyEvent, Listener, Platform, Result};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -43,6 +43,7 @@ fn fixtures() -> PathBuf {
 pub enum Step {
     Press,
     Release,
+    Wait(u64),
     Speak { recording: usize, audio: Vec<f32> },
 }
 
@@ -79,6 +80,7 @@ impl Shared {
 }
 
 pub struct Replay {
+    key: Key,
     steps: Vec<Step>,
     shared: Shared,
     pub pasted: Vec<String>,
@@ -86,8 +88,9 @@ pub struct Replay {
 }
 
 impl Replay {
-    pub fn new(steps: Vec<Step>) -> Replay {
+    pub fn new(key: Key, steps: Vec<Step>) -> Replay {
         Replay {
+            key,
             steps,
             shared: Shared::default(),
             pasted: Vec::new(),
@@ -96,7 +99,7 @@ impl Replay {
     }
 
     pub fn holding_key_through(clip: &Clip) -> Replay {
-        Replay::new(vec![Step::Press, clip.spoken_into(1), Step::Release])
+        Replay::new(Key::RightShift, vec![Step::Press, clip.spoken_into(1), Step::Release])
     }
 
     pub fn moments(&self) -> Vec<Moment> {
@@ -109,11 +112,11 @@ impl Platform for Replay {
 
     fn keys(&mut self) -> Result<Receiver<KeyEvent>> {
         let (sender, keys) = channel();
-        let shared = self.shared.clone();
+        let (key, shared) = (self.key, self.shared.clone());
         let steps = std::mem::take(&mut self.steps);
         std::thread::spawn(move || {
             for step in steps {
-                play(step, &shared, &sender);
+                play(step, key, &shared, &sender);
             }
         });
         Ok(keys)
@@ -132,11 +135,11 @@ impl Platform for Replay {
     }
 }
 
-fn play(step: Step, shared: &Shared, keys: &Sender<KeyEvent>) {
+fn play(step: Step, key: Key, shared: &Shared, keys: &Sender<KeyEvent>) {
     let press = |down| {
         shared.stage().key_down = down;
         let at = Instant::now();
-        keys.send(KeyEvent { down, at }).unwrap();
+        keys.send(KeyEvent { key, down, at }).unwrap();
     };
     match step {
         Step::Press => press(true),
@@ -147,6 +150,7 @@ fn play(step: Step, shared: &Shared, keys: &Sender<KeyEvent>) {
                 listener.hear(last, Instant::now());
             }
         }
+        Step::Wait(millis) => sleep(Duration::from_millis(millis)),
         Step::Speak { recording, audio } => {
             let listener = shared.listener(recording);
             let (now, last) = audio.split_at(audio.len() - IN_FLIGHT);

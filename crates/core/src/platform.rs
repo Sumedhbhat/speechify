@@ -1,10 +1,11 @@
-use crate::{Event, Result};
+use crate::{Event, Key, Result};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug)]
 pub struct KeyEvent {
+    pub key: Key,
     pub down: bool,
     pub at: Instant,
 }
