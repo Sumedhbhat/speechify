@@ -57,6 +57,7 @@ test.describe("on a preview", () => {
 test.describe("on a stable release", () => {
   test.use({
     seed: {
+      installed: "0.1.0",
       releases: {
         latest: stable,
         pages: [Array<unknown>(100).fill(current), [older, release("0.2.0-nightly.7", 11), nightly]]

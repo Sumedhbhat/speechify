@@ -53,6 +53,7 @@ export const App = () => {
       {page === "Settings" && <Settings saved={settings} />}
       {version && settings.value && (
         <Updates
+          key={settings.value.channel ?? "installed"}
           visible={page === "Settings"}
           version={version}
           preference={settings.value.channel}

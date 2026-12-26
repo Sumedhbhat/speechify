@@ -70,7 +70,6 @@ pub async fn download_update<R: Runtime>(
     releases::channel_of(&version).ok_or("This is not a Speechify release.")?;
     let base = format!("{}/v{version}/", updates.downloads);
     let endpoint = Url::parse(&format!("{base}update.json")).map_err(text)?;
-    let closing = app.clone();
     let mut update = app
         .updater_builder()
         .endpoints(vec![endpoint])
@@ -79,7 +78,7 @@ pub async fn download_update<R: Runtime>(
         .version_comparator(move |current, release| {
             release.version.to_string() == version && current.to_string() != version
         })
-        .on_before_exit(move || closing.cleanup_before_exit())
+        .on_before_exit(|| {})
         .build()
         .map_err(text)?
         .check()
