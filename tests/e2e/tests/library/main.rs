@@ -1,4 +1,4 @@
-use speechify_core::{Event, Feedback, Library, Remembering, Settings, Term, TextPipeline};
+use speechify_core::{Event, Feedback, Key, Library, Remembering, Settings, Term, TextPipeline};
 use std::path::PathBuf;
 
 struct Ignore;
@@ -48,6 +48,20 @@ fn settings_are_saved_and_turn_cleanup_off() {
             .text,
         raw
     );
+}
+
+#[test]
+fn the_chosen_key_and_hands_free_survive_a_restart() {
+    let (dir, library) = fresh_library("key");
+    for key in [Key::RightAlt, Key::RightControl, Key::RightShift] {
+        let chosen = Settings {
+            key,
+            hands_free: true,
+            ..Settings::default()
+        };
+        library.set_settings(chosen.clone()).unwrap();
+        assert_eq!(Library::open(&dir).unwrap().settings(), chosen);
+    }
 }
 
 #[test]
