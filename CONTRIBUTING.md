@@ -139,6 +139,25 @@ Polishing is off by default, and nothing else needs it. To try it, install [Olla
 ollama pull gemma3:4b
 ```
 
+## Optional: the learning tools
+
+`tools/learning` is a Python tool that learns from your own dictations: a table of corrections the app can apply, a subset of clips worth training on, and a LoRA for a speech model. [docs/learning.md](docs/learning.md) explains how it works. It needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches Python 3.12 and the pinned packages from `tools/learning/uv.lock` itself. Check it with:
+
+```sh
+npx moon run learning:check
+```
+
+Run it from `tools/learning`. Your data never goes into the repository: by default everything lands in `~/.cache/speechify-learning`.
+
+```sh
+cd tools/learning
+uv run speechify-learn --device laptop export --library "<the app's data folder>"
+uv run --extra train speechify-learn --device laptop teach
+uv run speechify-learn --device laptop table --out "<the app's data folder>/learned"
+```
+
+Training a LoRA needs an NVIDIA GPU with 8 GB or more. On Windows, `uv sync --extra train` installs the CUDA build of PyTorch; elsewhere it installs the CPU build. The NeMo packages for Parakeet are not in the lock file. Install them as `docs/learning.md` describes.
+
 ## If something goes wrong
 
 | What you see | What to do |

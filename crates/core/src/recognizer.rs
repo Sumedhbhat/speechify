@@ -6,14 +6,24 @@ const FEED_SAMPLES: usize = SAMPLE_RATE as usize / 10;
 
 pub struct Recognizer {
     session: Session,
+    name: String,
 }
 
 impl Recognizer {
     pub fn load(path: impl AsRef<Path>) -> Result<Recognizer> {
-        let model = Model::load(path.as_ref())?;
+        let path = path.as_ref();
+        let model = Model::load(path)?;
         Ok(Recognizer {
             session: model.session()?,
+            name: path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default(),
         })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn dictation(&mut self) -> Result<Dictation<'_>> {

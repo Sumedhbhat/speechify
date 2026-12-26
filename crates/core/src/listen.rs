@@ -138,10 +138,11 @@ fn open<M: Microphone>(microphone: &M, library: &Library) -> (Listening<M::Recor
         .map_err(|error| listener.fail(error.to_string()))
         .ok();
     let recording = Arc::new(Mutex::new(recording));
+    let settings = library.settings();
     let press = Press {
         span: span.clone(),
-        settings: library.settings(),
-        vocabulary: library.vocabulary(),
+        vocabulary: library.words(&settings),
+        settings,
         sounds,
         recording: OpenMicrophone(Arc::clone(&recording)),
     };

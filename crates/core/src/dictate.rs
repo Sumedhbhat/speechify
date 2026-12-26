@@ -1,7 +1,10 @@
 use crate::insight;
 use crate::listen::{Job, Press, listen};
 use crate::platform::Released;
-use crate::{Chat, Event, Feedback, Library, Platform, Recognizer, Result, Rewriter, Settings, TextPipeline};
+use crate::{
+    Chat, Cleaned, Entry, Event, Feedback, Kept, Library, Platform, Recognizer, Result, Rewriter, SAMPLE_RATE,
+    Settings, TextPipeline,
+};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
@@ -26,6 +29,7 @@ pub fn run(
             });
         });
         let mut writer = Writer {
+            library,
             platform,
             feedback,
             key_down,
@@ -42,6 +46,7 @@ pub fn run(
 }
 
 struct Writer<'a, P, F> {
+    library: &'a Library,
     platform: &'a mut P,
     feedback: &'a mut F,
     key_down: &'a AtomicBool,
@@ -66,10 +71,17 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
     fn write_down<R>(&mut self, recognizer: &mut Recognizer, press: &Press<R>) -> Result<()> {
         let settings = &press.settings;
         let pipeline = TextPipeline::for_dictation(settings.cleanup, &press.vocabulary, polisher(settings));
+        let model = recognizer.name().to_string();
         let mut dictation = recognizer.dictation()?;
+        let mut audio = Vec::new();
+        let mut length = 0;
         let (tail, released) = loop {
             let (samples, released) = press.hear()?;
             self.paste_unless_key_is_down();
+            length += samples.len();
+            if settings.keep_recordings {
+                audio.extend_from_slice(&samples);
+            }
             if let Some(released) = released {
                 break (samples, released);
             }
@@ -87,30 +99,58 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
             dictation.feed(&tail)?;
             dictation.finish()?
         };
-        let text = self.clean(&pipeline, &heard);
+        if pipeline.polishes() {
+            self.feedback.report(Event::Polishing);
+        }
+        let cleaned = pipeline.apply(&heard);
+        let kept = Kept {
+            text: &cleaned.text,
+            raw: &heard,
+            model: &model,
+            ms: audio_millis(length),
+        };
+        let entry = self.remember(&kept, settings.keep_recordings);
+        let text = self.report(cleaned);
         drop(timed);
-        if !text.is_empty() {
-            self.unpasted.push_back(Unpasted {
-                text,
-                dictation: press.span.clone(),
-                released,
-            });
-            self.paste_unless_key_is_down();
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.unpasted.push_back(Unpasted {
+            text,
+            dictation: press.span.clone(),
+            released,
+        });
+        self.paste_unless_key_is_down();
+        if let Some(entry) = entry.filter(|_| settings.keep_recordings)
+            && let Err(error) = self.library.keep_recording(&entry, &audio)
+        {
+            self.fail_to_save(error.as_ref());
         }
         Ok(())
     }
 
-    fn clean(&mut self, pipeline: &TextPipeline, heard: &str) -> String {
-        if pipeline.polishes() {
-            self.feedback.report(Event::Polishing);
+    fn remember(&mut self, kept: &Kept<'_>, with_recording: bool) -> Option<Entry> {
+        if kept.text.is_empty() {
+            return None;
         }
-        let cleaned = pipeline.apply(heard);
+        self.library
+            .record(kept, with_recording)
+            .map_err(|error| self.fail_to_save(error.as_ref()))
+            .ok()
+    }
+
+    fn report(&mut self, cleaned: Cleaned) -> String {
         self.feedback.report(Event::Finished(cleaned.text.clone()));
         for problem in cleaned.problems {
             tracing::warn!(%problem, "pasted without polishing");
             self.feedback.report(Event::Unpolished(problem));
         }
         cleaned.text
+    }
+
+    fn fail_to_save(&mut self, error: &(dyn std::error::Error + Send + Sync)) {
+        self.feedback
+            .report(Event::Failed(format!("could not save the dictation: {error}")));
     }
 
     fn paste_unless_key_is_down(&mut self) {
@@ -130,6 +170,10 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
         tracing::error!(%error, "dictation failed");
         self.feedback.report(Event::Failed(error.to_string()));
     }
+}
+
+fn audio_millis(samples: usize) -> u64 {
+    samples as u64 * 1000 / u64::from(SAMPLE_RATE)
 }
 
 fn polisher(settings: &Settings) -> Option<Box<dyn Rewriter>> {

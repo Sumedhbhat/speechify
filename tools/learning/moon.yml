@@ -1,0 +1,10 @@
+language: python
+layer: tool
+
+tasks:
+  check:
+    script: "uv run --locked ruff format --check . && uv run --locked ruff check . && uv run --locked --extra train pytest -q"
+    inputs:
+      - "**/*"
+    options:
+      cache: false
