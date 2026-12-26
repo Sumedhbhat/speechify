@@ -1,7 +1,7 @@
 use speechify_core::{Term, TextPipeline};
 
 fn cleaned(text: &str) -> String {
-    TextPipeline::rules().apply(text)
+    TextPipeline::rules().apply(text).text
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn with_words(text: &str, terms: &[(&str, &[&str])], cleanup: bool) -> String {
             heard: heard.iter().map(|form| (*form).into()).collect(),
         })
         .collect();
-    TextPipeline::for_dictation(cleanup, &terms).apply(text)
+    TextPipeline::for_dictation(cleanup, &terms, None).apply(text).text
 }
 
 #[test]

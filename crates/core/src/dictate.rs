@@ -1,6 +1,6 @@
 use crate::listen::{Job, Press, listen};
 use crate::platform::Released;
-use crate::{Event, Feedback, Library, Platform, Recognizer, Result, TextPipeline};
+use crate::{Chat, Event, Feedback, Library, Platform, Recognizer, Result, Rewriter, Settings, TextPipeline};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
@@ -52,7 +52,8 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
     }
 
     fn write_down<R>(&mut self, recognizer: &mut Recognizer, press: &Press<R>) -> Result<()> {
-        let pipeline = TextPipeline::for_dictation(press.settings.cleanup, &press.vocabulary);
+        let settings = &press.settings;
+        let pipeline = TextPipeline::for_dictation(settings.cleanup, &press.vocabulary, polisher(settings));
         let mut dictation = recognizer.dictation()?;
         let (tail, released) = loop {
             let (samples, released) = press.hear()?;
@@ -69,13 +70,25 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
             return Ok(());
         }
         dictation.feed(&tail)?;
-        let text = pipeline.apply(&dictation.finish()?);
-        self.feedback.report(Event::Finished(text.clone()));
+        let heard = dictation.finish()?;
+        let text = self.clean(&pipeline, &heard);
         if !text.is_empty() {
             self.unpasted.push_back(text);
             self.paste_unless_key_is_down();
         }
         Ok(())
+    }
+
+    fn clean(&mut self, pipeline: &TextPipeline, heard: &str) -> String {
+        if pipeline.polishes() {
+            self.feedback.report(Event::Polishing);
+        }
+        let cleaned = pipeline.apply(heard);
+        self.feedback.report(Event::Finished(cleaned.text.clone()));
+        for problem in cleaned.problems {
+            self.feedback.report(Event::Unpolished(problem));
+        }
+        cleaned.text
     }
 
     fn paste_unless_key_is_down(&mut self) {
@@ -90,4 +103,12 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
     fn fail(&mut self, error: &(dyn std::error::Error + Send + Sync)) {
         self.feedback.report(Event::Failed(error.to_string()));
     }
+}
+
+fn polisher(settings: &Settings) -> Option<Box<dyn Rewriter>> {
+    let chat = settings
+        .polish
+        .then(|| Chat::new(&settings.polish_url, &settings.polish_model))?;
+    chat.warm_up();
+    Some(Box::new(chat))
 }
