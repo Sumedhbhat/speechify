@@ -23,6 +23,7 @@ const replay = async () => {
 
 mockIPC((command) => {
   if (command === "replay") return replay()
+  if (command === "plugin:app|version") return "0.1.0-test"
   throw new Error(`the fake Tauri has no command ${command}`)
 }, { shouldMockEvents: true })
 

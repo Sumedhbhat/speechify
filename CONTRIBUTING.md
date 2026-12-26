@@ -84,6 +84,16 @@ npx moon run e2e:keyboard
 
 If you change a type the window receives from Rust, run `npx moon run speechify:bindings` and commit the result.
 
+## 5. Build an installer
+
+```sh
+npx moon run speechify:build
+```
+
+The installers land in `target/release/bundle`. CI builds one for Linux, macOS and Windows on every pull request. [docs/releases.md](docs/releases.md) covers versions, signing and publishing.
+
+A library the finished app loads on Linux must also be listed under `bundle.linux.deb.depends` in `apps/speechify/tauri.conf.json`. People who install the `.deb` don't have the `-dev` packages from step 1, so a missing entry only breaks on their machine.
+
 ## If something goes wrong
 
 | What you see | What to do |
@@ -96,4 +106,4 @@ If you change a type the window receives from Rust, run `npx moon run speechify:
 
 ## Keep this guide true
 
-A pull request that changes what someone has to install, or how they run or check the project, updates this file in the same pull request. Every Linux package that `.github/workflows/ci.yml` installs must be listed here too. CI installs from its own list, so it won't notice one missing from this guide.
+A pull request that changes what someone has to install, or how they run or check the project, updates this file in the same pull request. Every Linux package that `.github/workflows/ci.yml` and `.github/workflows/release.yml` installs must be listed here too. CI installs from its own list, so it won't notice one missing from this guide.
