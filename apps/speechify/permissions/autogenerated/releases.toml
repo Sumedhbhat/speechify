@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-releases"
+description = "Enables the releases command without any pre-configured scope."
+commands.allow = ["releases"]
+
+[[permission]]
+identifier = "deny-releases"
+description = "Denies the releases command without any pre-configured scope."
+commands.deny = ["releases"]

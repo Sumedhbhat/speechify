@@ -1,4 +1,4 @@
-use crate::{FakeChat, Hold};
+use crate::{FakeChat, Hold, Published};
 use serde::Deserialize;
 use speechify_core::{Entry, Library, Result, Settings, Term};
 use std::io::Write;
@@ -16,6 +16,8 @@ pub struct Seed {
     pub keyboard_fails: Option<String>,
     pub download: bool,
     pub blocked: Vec<String>,
+    pub installed: Option<String>,
+    pub releases: Published,
 }
 
 #[derive(Clone, Default, Deserialize)]

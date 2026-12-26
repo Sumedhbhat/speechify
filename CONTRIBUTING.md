@@ -109,6 +109,12 @@ cargo run --release -p speechify-perf-report -- --column here=.build/perf/readin
   --base base --head head --title "This branch" --markdown /dev/stdout
 ```
 
+### Checking the updater
+
+`ui-e2e:test` includes `updates.spec.ts`, which drives Settings → Updates against a fake GitHub release feed in the harness. The real updater downloads a small test file and checks its signature against a throwaway test key in `tests/fixtures/updates.json`; installing is replaced by a fixture. It needs no signing key, no GitHub access, and installs nothing. Only try a real update from an installed copy on a machine you can throw away.
+
+To publish a preview of a branch for others to try, push it and use **Actions → Release → Run workflow** on that branch. [docs/releases.md](docs/releases.md) covers publishing, signing and switching channels.
+
 ### Mutation testing
 
 [cargo-mutants](https://mutants.rs) shows how much the tests in `tests/e2e` would notice if the code in `crates/core` were wrong. It makes one small change at a time, such as turning `<` into `<=` or deleting a function's body, then builds and runs the tests. A change that no test fails on is "missed" and points at behaviour nothing checks. It is a report, not a gate: CI runs it every Sunday in sixteen shards, on demand from the **Mutation testing** workflow, and on any push to a `mutants/` branch, and nothing fails when a mutant is missed. The summary lists the missed ones.

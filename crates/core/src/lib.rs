@@ -18,7 +18,7 @@ pub use dictate::run;
 pub use event::Event;
 pub use insight::{Timing, Timings};
 pub use language_model::Chat;
-pub use library::{Entry, Library, Settings};
+pub use library::{Channel, Entry, Library, Settings};
 pub use models::ModelFile;
 pub use platform::{Feedback, KeyEvent, Listener, Microphone, Platform};
 pub use recognizer::{Dictation, Recognizer};

@@ -14,6 +14,13 @@ export interface Seed {
   readonly keyboardFails?: string
   readonly download?: boolean
   readonly blocked?: Array<string>
+  readonly installed?: string
+  readonly releases?: {
+    readonly pages?: Array<Array<unknown>>
+    readonly latest?: unknown
+    readonly latestFails?: boolean
+    readonly installFails?: string
+  }
 }
 
 const repository = fileURLToPath(new URL("../../..", import.meta.url))
@@ -59,6 +66,8 @@ export const startBackend = async (seed: Seed, folder: string) => {
     finishDownload: () => call("POST", "/download"),
     pasted: () => call("GET", "/pasted") as Promise<Array<string>>,
     chats: () => call("GET", "/chats") as Promise<Array<unknown>>,
+    releasePages: () => call("GET", "/releases") as Promise<Array<number | null>>,
+    installs: () => call("GET", "/installs") as Promise<Array<string>>,
     savedSettings: () => saved("settings.json"),
     savedVocabulary: () => saved("vocabulary.json"),
     quit: async () => {

@@ -1,7 +1,7 @@
 use crate::model::{self, ModelServer};
-use crate::{Clip, Desk, FakeChat, Hold, Seed};
+use crate::{Clip, Desk, FakeChat, Hold, ReleaseServer, Seed};
 use serde_json::{Value, json};
-use speechify_app::{Computer, EVENT, Folders};
+use speechify_app::{Computer, EVENT, Folders, Updates};
 use speechify_core::{Key, Library, ModelFile, Result};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -16,6 +16,7 @@ struct Fixture {
     model: ModelFile,
     desk: Desk,
     keyboard_fails: Option<String>,
+    releases: ReleaseServer,
 }
 
 impl Computer<MockRuntime> for Fixture {
@@ -35,6 +36,10 @@ impl Computer<MockRuntime> for Fixture {
             None => Ok(self.desk.clone()),
         }
     }
+
+    fn updates(&self) -> Updates<MockRuntime> {
+        self.releases.updates()
+    }
 }
 
 type Subscribers = Arc<Mutex<Vec<Sender<String>>>>;
@@ -46,6 +51,7 @@ pub struct Backend {
     chat: Option<FakeChat>,
     answer: Hold,
     download: Option<ModelServer>,
+    releases: ReleaseServer,
     subscribers: Subscribers,
 }
 
@@ -70,6 +76,7 @@ impl Backend {
             None => (model::folder(), ModelFile::reference()),
         };
         let desk = Desk::default();
+        let releases = ReleaseServer::serving(seed.releases.clone());
         let fixture = Fixture {
             folders: Folders {
                 data: data.clone(),
@@ -78,8 +85,18 @@ impl Backend {
             model,
             desk: desk.clone(),
             keyboard_fails: seed.keyboard_fails.clone(),
+            releases: releases.clone(),
         };
-        let app = speechify_app::app(tauri::test::mock_builder(), fixture).build(speechify_app::context())?;
+        let mut context = speechify_app::context();
+        if let Some(version) = &seed.installed {
+            context.package_info_mut().version = version.parse()?;
+        }
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".to_string(), releases.plugin_config());
+        let app = speechify_app::app(tauri::test::mock_builder(), fixture).build(context)?;
         let subscribers = Subscribers::default();
         let heard = Arc::clone(&subscribers);
         app.listen_any(EVENT, move |event| {
@@ -89,9 +106,9 @@ impl Backend {
                 .unwrap()
                 .retain(|sender| sender.send(payload.clone()).is_ok());
         });
-        let mut waiting = Some((work, data, desk, chat, answer, download, subscribers));
+        let mut waiting = Some((work, data, desk, chat, answer, download, releases, subscribers));
         app.run(move |app, event| {
-            if let (RunEvent::Ready, Some((work, data, desk, chat, answer, download, subscribers))) =
+            if let (RunEvent::Ready, Some((work, data, desk, chat, answer, download, releases, subscribers))) =
                 (event, waiting.take())
             {
                 let backend = Backend {
@@ -101,6 +118,7 @@ impl Backend {
                     chat,
                     answer,
                     download,
+                    releases,
                     subscribers,
                 };
                 std::thread::spawn(move || work(Arc::new(backend)));
@@ -158,6 +176,14 @@ impl Backend {
         if let Some(server) = &self.download {
             server.let_through();
         }
+    }
+
+    pub fn release_pages(&self) -> Vec<Option<u32>> {
+        self.releases.pages()
+    }
+
+    pub fn installs(&self) -> Vec<String> {
+        self.releases.installs()
     }
 
     pub fn unplug_microphone(&self) {

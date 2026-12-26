@@ -1,3 +1,4 @@
+use crate::Updates;
 use speechify_core::{ModelFile, Platform};
 use speechify_os::Desktop;
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ pub trait Computer<R: Runtime>: Send + 'static {
     fn folders(&self, app: &AppHandle<R>) -> tauri::Result<Folders>;
     fn speech_model(&self) -> ModelFile;
     fn platform(&self) -> speechify_core::Result<Self::Platform>;
+    fn updates(&self) -> Updates<R>;
 }
 
 pub struct ThisComputer;
@@ -36,5 +38,9 @@ impl<R: Runtime> Computer<R> for ThisComputer {
 
     fn platform(&self) -> speechify_core::Result<Desktop> {
         Desktop::new()
+    }
+
+    fn updates(&self) -> Updates<R> {
+        Updates::github()
     }
 }

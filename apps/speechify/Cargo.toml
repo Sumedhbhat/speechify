@@ -17,12 +17,15 @@ tauri-build = { workspace = true }
 speechify-core = { workspace = true }
 speechify-os = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 tauri = { workspace = true, features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = { workspace = true }
+tauri-plugin-updater = { workspace = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true }
 ts-rs = { workspace = true }
+ureq = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { workspace = true }
