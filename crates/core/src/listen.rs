@@ -1,6 +1,6 @@
 use crate::platform::{Released, Sound, Tail};
 use crate::shortcut::{Gesture, Shortcut};
-use crate::{KeyEvent, Library, Listener, Microphone, Result, Settings};
+use crate::{KeyEvent, Library, Listener, Microphone, Result, Settings, Term};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -15,6 +15,7 @@ pub enum Job<R> {
 
 pub struct Press<R> {
     pub settings: Settings,
+    pub vocabulary: Vec<Term>,
     sounds: Receiver<Sound>,
     recording: OpenMicrophone<R>,
 }
@@ -133,6 +134,7 @@ fn open<M: Microphone>(microphone: &M, library: &Library) -> (Listening<M::Recor
     let recording = Arc::new(Mutex::new(recording));
     let press = Press {
         settings: library.settings(),
+        vocabulary: library.vocabulary(),
         sounds,
         recording: OpenMicrophone(Arc::clone(&recording)),
     };

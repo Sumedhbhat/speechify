@@ -52,7 +52,7 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
     }
 
     fn write_down<R>(&mut self, recognizer: &mut Recognizer, press: &Press<R>) -> Result<()> {
-        let cleanup = TextPipeline::for_settings(&press.settings);
+        let pipeline = TextPipeline::for_dictation(press.settings.cleanup, &press.vocabulary);
         let mut dictation = recognizer.dictation()?;
         let (tail, released) = loop {
             let (samples, released) = press.hear()?;
@@ -69,7 +69,7 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
             return Ok(());
         }
         dictation.feed(&tail)?;
-        let text = cleanup.apply(&dictation.finish()?);
+        let text = pipeline.apply(&dictation.finish()?);
         self.feedback.report(Event::Finished(text.clone()));
         if !text.is_empty() {
             self.unpasted.push_back(text);

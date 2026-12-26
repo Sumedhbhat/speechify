@@ -1,12 +1,14 @@
 import { getVersion } from "@tauri-apps/api/app"
 import { useEffect, useState } from "react"
+import { loadSettings, loadVocabulary, saveSettings, saveVocabulary } from "./library.ts"
 import { History } from "./pages/History.tsx"
 import { Settings } from "./pages/Settings.tsx"
 import { Status } from "./pages/Status.tsx"
-import { useSettings } from "./useSettings.ts"
+import { Words } from "./pages/Words.tsx"
+import { useSaved } from "./useSaved.ts"
 import { useStatus } from "./useStatus.ts"
 
-const pages = ["Status", "History", "Settings"] as const
+const pages = ["Status", "History", "Words", "Settings"] as const
 type Page = (typeof pages)[number]
 
 const useVersion = () => {
@@ -21,7 +23,8 @@ export const App = () => {
   const { status, connected } = useStatus()
   const version = useVersion()
   const [page, setPage] = useState<Page>("Status")
-  const settings = useSettings()
+  const settings = useSaved(loadSettings, saveSettings)
+  const vocabulary = useSaved(loadVocabulary, saveVocabulary)
 
   return (
     <main className="app" data-phase={status.phase} data-connected={connected}>
@@ -40,12 +43,13 @@ export const App = () => {
       {page === "Status" && (
         <Status
           status={status}
-          dictationKey={settings.settings?.key ?? "RightShift"}
-          handsFree={settings.settings?.handsFree ?? false}
+          dictationKey={settings.value?.key ?? "RightShift"}
+          handsFree={settings.value?.handsFree ?? false}
         />
       )}
       {page === "History" && <History key={status.finished} />}
-      {page === "Settings" && <Settings {...settings} />}
+      {page === "Words" && <Words saved={vocabulary} />}
+      {page === "Settings" && <Settings saved={settings} />}
       {version && <footer className="version">Speechify {version}</footer>}
     </main>
   )

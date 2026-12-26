@@ -1,4 +1,3 @@
-mod cleanup;
 mod dictate;
 mod event;
 mod library;
@@ -9,9 +8,9 @@ mod recognizer;
 mod remembering;
 mod shortcut;
 mod start;
+mod text;
 mod transcript;
 
-pub use cleanup::{TextPipeline, TextStage};
 pub use dictate::run;
 pub use event::Event;
 pub use library::{Entry, Library, Settings};
@@ -21,6 +20,7 @@ pub use recognizer::{Dictation, Recognizer};
 pub use remembering::Remembering;
 pub use shortcut::Key;
 pub use start::start;
+pub use text::{Term, TextPipeline, TextStage};
 pub use transcript::Transcript;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;

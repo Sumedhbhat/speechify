@@ -1,4 +1,4 @@
-use speechify_core::{Entry, Library, Settings};
+use speechify_core::{Entry, Library, Settings, Term};
 use tauri::{AppHandle, State};
 
 const HISTORY_SHOWN: usize = 200;
@@ -26,4 +26,19 @@ pub fn set_settings(app: AppHandle, library: State<'_, Library>, settings: Setti
         crate::bar::set_visible(&app, false);
     }
     Ok(())
+}
+
+#[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri passes managed state by value")]
+pub fn vocabulary(library: State<'_, Library>) -> Vec<Term> {
+    library.vocabulary()
+}
+
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri passes managed state and arguments by value"
+)]
+pub fn set_vocabulary(library: State<'_, Library>, terms: Vec<Term>) -> Result<Vec<Term>, String> {
+    library.set_vocabulary(&terms).map_err(|error| error.to_string())
 }
