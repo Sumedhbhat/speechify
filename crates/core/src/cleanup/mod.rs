@@ -24,6 +24,10 @@ impl TextPipeline {
         ])
     }
 
+    pub fn for_settings(settings: &crate::Settings) -> TextPipeline {
+        if settings.cleanup { TextPipeline::rules() } else { TextPipeline::none() }
+    }
+
     pub fn none() -> TextPipeline {
         TextPipeline::new(Vec::new())
     }

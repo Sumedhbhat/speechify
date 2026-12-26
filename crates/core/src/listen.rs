@@ -1,5 +1,5 @@
 use crate::platform::{Released, Sound, Tail};
-use crate::{KeyEvent, Listener, Microphone, Result};
+use crate::{KeyEvent, Library, Listener, Microphone, Result, Settings};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -14,6 +14,7 @@ pub enum Job<R> {
 }
 
 pub struct Press<R> {
+    pub settings: Settings,
     sounds: Receiver<Sound>,
     recording: OpenMicrophone<R>,
 }
@@ -75,6 +76,7 @@ impl<R: Send + 'static> Listening<R> {
 pub fn listen<M: Microphone>(
     keys: &Receiver<KeyEvent>,
     microphone: &M,
+    library: &Library,
     key_down: &AtomicBool,
     jobs: &Sender<Job<M::Recording>>,
 ) {
@@ -89,7 +91,7 @@ pub fn listen<M: Microphone>(
                 return;
             }
         } else if listening.is_none() {
-            let (now, press) = open(microphone, at);
+            let (now, press) = open(microphone, library, at);
             listening = Some(now);
             if jobs.send(Job::Dictate(press)).is_err() {
                 return;
@@ -101,7 +103,11 @@ pub fn listen<M: Microphone>(
     }
 }
 
-fn open<M: Microphone>(microphone: &M, since: Instant) -> (Listening<M::Recording>, Press<M::Recording>) {
+fn open<M: Microphone>(
+    microphone: &M,
+    library: &Library,
+    since: Instant,
+) -> (Listening<M::Recording>, Press<M::Recording>) {
     let (sound, sounds) = channel();
     let listener = Listener {
         sound,
@@ -113,6 +119,7 @@ fn open<M: Microphone>(microphone: &M, since: Instant) -> (Listening<M::Recordin
         .ok();
     let recording = Arc::new(Mutex::new(recording));
     let press = Press {
+        settings: library.settings(),
         sounds,
         recording: OpenMicrophone(Arc::clone(&recording)),
     };

@@ -1,11 +1,16 @@
 import { emit } from "@tauri-apps/api/event"
 import { mockIPC } from "@tauri-apps/api/mocks"
+import type { Entry } from "../../../packages/ui/src/bindings/Entry.ts"
 import type { Numbered } from "../../../packages/ui/src/bindings/Numbered.ts"
+import type { Settings } from "../../../packages/ui/src/bindings/Settings.ts"
 import type { Snapshot } from "../../../packages/ui/src/bindings/Snapshot.ts"
 
 declare global {
   interface Window {
     speechifySnapshot: Snapshot
+    speechifyHistory: Array<Entry>
+    speechifySettings: Settings
+    speechifySavedSettings: Array<Settings>
     speechifyHoldReplay?: boolean
     speechifyReleaseReplay: () => void
     speechifyEmit: (numbered: Numbered) => Promise<void>
@@ -21,9 +26,14 @@ const replay = async () => {
   return window.speechifySnapshot
 }
 
-mockIPC((command) => {
+mockIPC((command, args) => {
   if (command === "replay") return replay()
   if (command === "plugin:app|version") return "0.1.0-test"
+  if (command === "history") return window.speechifyHistory
+  if (command === "settings") return window.speechifySettings
+  if (command === "set_settings") {
+    return void window.speechifySavedSettings.push((args as { settings: Settings }).settings)
+  }
   throw new Error(`the fake Tauri has no command ${command}`)
 }, { shouldMockEvents: true })
 
