@@ -1,18 +1,18 @@
 [package]
 name = "speechify-e2e"
-description = "Test backend for the Playwright UI suite"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish = false
+repository.workspace = true
+publish.workspace = true
 
-[dependencies]
-speechify-core = { path = "../../packages/core" }
-speechify-application = { path = "../../packages/application" }
-serde = { workspace = true, features = ["derive"] }
-serde_json.workspace = true
-chrono = { workspace = true, features = ["clock"] }
+[dev-dependencies]
+enigo = { workspace = true }
+hound = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+speechify-core = { workspace = true }
+speechify-os = { workspace = true }
 
-[[bin]]
-name = "seed"
-path = "src/main.rs"
+[lints]
+workspace = true

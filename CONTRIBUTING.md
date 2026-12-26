@@ -1,0 +1,94 @@
+# Contributing
+
+This guide takes you from a fresh machine to a running copy of Speechify. [docs/design.md](docs/design.md) explains how the code is put together.
+
+## 1. Install the tools
+
+You need:
+
+- **Rust**, through [rustup](https://rustup.rs). `rust-toolchain.toml` pins the exact version.
+- **Node 24**, from [nodejs.org](https://nodejs.org) or a version manager. It runs moon, the task runner.
+- **CMake and a C++ compiler**, because the speech library is built from source.
+- On an Intel or AMD processor, one with AVX2 (most since about 2013).
+
+### Linux (Ubuntu 24.04 or newer)
+
+Install these before the first build. Without the `-dev` packages the build stops with an error such as `The system library alsa required by crate alsa-sys was not found`.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential cmake curl git pkg-config \
+  libasound2-dev libxkbcommon-dev
+```
+
+Then install Node 24 from [nodejs.org](https://nodejs.org), and Rust:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Use an X11 session. On Wayland, the global key and pasting into other apps don't work: Speechify starts, but only hears the key while an X11 app has the focus.
+
+### macOS
+
+```sh
+xcode-select --install
+brew install cmake
+```
+
+Then install Rust and Node as above. The first time you dictate, macOS asks for **Microphone** and **Accessibility** access. When you run from source, grant them to the terminal you started it from, then start it again.
+
+### Windows
+
+- [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++**
+- [CMake](https://cmake.org/download/), added to `PATH`
+- [rustup](https://rustup.rs) and [Node 24](https://nodejs.org)
+
+## 2. Get the code and check your setup
+
+```sh
+git clone https://github.com/Sumedhbhat/speechify.git
+cd speechify
+rustup toolchain install
+npm ci
+cargo check --workspace --all-targets
+```
+
+The last command compiles everything, including the speech library, so the first run takes several minutes. If it ends with `Finished`, your setup is complete.
+
+## 3. Run it
+
+```sh
+npx moon run e2e:model
+npx moon run speechify:run -- .build/models/parakeet-unified-en-0.6b-Q8_0.gguf
+```
+
+The first command downloads the speech model, Parakeet Unified 0.6B (731 MB, English), and checks its hash. When the terminal says `Ready`, hold Right Shift and speak. Setting `SPEECHIFY_MODEL` works instead of the argument. The terminal shows settled words in full and the still-changing tail dimmed. A press shorter than 300 ms is ignored.
+
+## 4. Check a change
+
+```sh
+npx moon run :lint :test
+```
+
+`lint` runs rustfmt and clippy on every project. `e2e:test` holds a replayed key through eight recorded clips, feeds them to the real model and checks the pasted text against the human transcripts. It needs no microphone.
+
+To check that real key presses arrive, run this in a desktop session. It taps the real Right Shift key. On macOS, allow Accessibility for the terminal first. On Linux it needs X11, or a virtual screen (`sudo apt-get install -y xvfb`, then put `xvfb-run -a` in front).
+
+```sh
+npx moon run e2e:keyboard
+```
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| `The system library … was not found`, or `Package … was not found in the pkg-config search path` | Install the Linux packages in step 1. |
+| rust-analyzer: `Failed to run build scripts of some packages` | Run `cargo check --workspace --all-targets` to see the real error, which is usually a missing package from step 1. Fix it, then restart the language server. |
+| rust-analyzer: `Failed to discover workspace` | It started before `Cargo.toml` was there, for example on another branch. Restart the language server. |
+| `cannot read the keyboard` | Use an X11 session on Linux. |
+| `Speechify needs permission to hear its key` | Allow Accessibility on macOS, then start Speechify again. |
+
+## Keep this guide true
+
+A pull request that changes what someone has to install, or how they run or check the project, updates this file in the same pull request. Every Linux package that `.github/workflows/ci.yml` installs must be listed here too. CI installs from its own list, so it won't notice one missing from this guide.
