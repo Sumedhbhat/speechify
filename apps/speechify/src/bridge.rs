@@ -1,7 +1,7 @@
 use serde::Serialize;
 use speechify_core::{Event, Feedback};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use ts_rs::TS;
 
 pub const EVENT: &str = "speechify://event";
@@ -101,9 +101,9 @@ pub fn replay(bridge: State<'_, Bridge>) -> Snapshot {
     bridge.lock().snapshot()
 }
 
-pub struct WindowFeedback(pub AppHandle);
+pub struct WindowFeedback<R: Runtime>(pub AppHandle<R>);
 
-impl Feedback for WindowFeedback {
+impl<R: Runtime> Feedback for WindowFeedback<R> {
     fn report(&mut self, event: Event) {
         let bridge = self.0.state::<Bridge>();
         let mut state = bridge.lock();

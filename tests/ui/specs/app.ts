@@ -1,17 +1,10 @@
-import { expect, type Page } from "@playwright/test"
-import type { Entry } from "../../../packages/ui/src/bindings/Entry.ts"
-import type { Event } from "../../../packages/ui/src/bindings/Event.ts"
+import { expect, type Page, test as base } from "@playwright/test"
 import type { Settings } from "../../../packages/ui/src/bindings/Settings.ts"
-import { fakeTauriScript } from "../fake/build.ts"
+import { type Backend, type Seed, startBackend } from "../harness/backend.ts"
+import { collecting, coverage } from "../harness/coverage.ts"
+import { transportScript } from "../harness/setup.ts"
 
-interface Options {
-  readonly replayed?: Array<Event>
-  readonly replayedUpTo?: number
-  readonly holdReplay?: boolean
-  readonly path?: string
-  readonly history?: Array<Entry>
-  readonly settings?: Settings
-}
+export { expect }
 
 export const defaultSettings: Settings = {
   cleanup: true,
@@ -23,36 +16,47 @@ export const defaultSettings: Settings = {
   polishModel: "gemma3:4b"
 }
 
-export const openApp = async (
-  page: Page,
-  {
-    replayed = [],
-    replayedUpTo,
-    holdReplay = false,
-    path = "/",
-    history = [],
-    settings = defaultSettings
-  }: Options = {}
-) => {
-  let seq = replayedUpTo ?? replayed.length
-  await page.addInitScript((fake) => Object.assign(window, fake), {
-    speechifySnapshot: { seq, events: replayed },
-    speechifyHoldReplay: holdReplay,
-    speechifyHistory: history,
-    speechifySettings: settings,
-    speechifySavedSettings: [],
-    speechifyVocabulary: []
+export const clip = "svarah-3048.wav"
+export const clipWords = /water bottles available in any other brand/i
+
+interface Open {
+  readonly path?: string
+  readonly holdReplay?: boolean
+}
+
+export const test = base.extend<{ seed: Seed; backend: Backend; open: (options?: Open) => Promise<Window> }>({
+  seed: [{}, { option: true }],
+  backend: async ({ seed }, use, testInfo) => {
+    const backend = await startBackend(seed, testInfo.outputPath("speechify"))
+    await use(backend)
+    await backend.quit()
+  },
+  page: async ({ page }, use) => {
+    if (collecting) await page.coverage.startJSCoverage({ resetOnNavigation: false })
+    await use(page)
+    if (!collecting) return
+    const covered = await page.coverage.stopJSCoverage()
+    if (covered.length > 0) await coverage().add(covered)
+  },
+  open: async ({ page, backend }, use) => {
+    await use((options) => openWindow(page, backend, options))
+  }
+})
+
+type Window = Awaited<ReturnType<typeof openWindow>>
+
+const openWindow = async (page: Page, backend: Backend, { path = "/", holdReplay = false }: Open = {}) => {
+  const label = path.includes("bar") ? "bar" : "main"
+  await page.addInitScript((harness) => Object.assign(window, { speechifyHarness: harness }), {
+    url: backend.url,
+    label,
+    holdReplay
   })
-  await page.addInitScript({ path: fakeTauriScript })
+  await page.addInitScript({ path: transportScript })
   await page.goto(path)
   const connected = () => expect(page.getByRole("main")).toHaveAttribute("data-connected", "true")
   if (!holdReplay) await connected()
   return {
-    say: (event: Event) => page.evaluate((numbered) => window.speechifyEmit(numbered), { seq: ++seq, event }),
-    sayLate: (event: Event, at: number) =>
-      page.evaluate((numbered) => window.speechifyEmit(numbered), { seq: at, event }),
-    savedSettings: () => page.evaluate(() => window.speechifySavedSettings),
-    vocabulary: () => page.evaluate(() => window.speechifyVocabulary),
     releaseReplay: async () => {
       await page.evaluate(() => window.speechifyReleaseReplay())
       await connected()

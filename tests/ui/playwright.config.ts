@@ -4,8 +4,12 @@ const url = "http://127.0.0.1:5173"
 
 export default defineConfig({
   testDir: "specs",
-  globalSetup: "./fake/build.ts",
+  globalSetup: "./harness/setup.ts",
+  globalTeardown: "./harness/teardown.ts",
   fullyParallel: true,
+  workers: process.env.CI ? 2 : 1,
+  timeout: 120_000,
+  expect: { timeout: 30_000 },
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? "github" : "list",
   use: { baseURL: url, trace: "retain-on-failure" },
