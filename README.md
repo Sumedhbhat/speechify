@@ -6,7 +6,7 @@ Hold Right Shift (or the key you pick) and speak, or double-tap it to dictate ha
 
 ## Install
 
-Download the installer for your system from the [latest release](https://github.com/Sumedhbhat/speechify/releases/latest), or the newest nightly from the [releases page](https://github.com/Sumedhbhat/speechify/releases). [docs/releases.md](docs/releases.md) explains the channels.
+Download the installer for your system from the [latest release](https://github.com/Sumedhbhat/speechify/releases/latest), or a nightly or branch preview from the [releases page](https://github.com/Sumedhbhat/speechify/releases). Once installed, Settings → Updates moves between Stable, Nightly and Preview. [docs/releases.md](docs/releases.md) explains the channels.
 
 On Linux, install the `.deb` with `sudo apt install ./Speechify-<version>-linux-amd64.deb`, so `apt` also installs the libraries it needs.
 
