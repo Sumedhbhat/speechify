@@ -26,11 +26,35 @@ impl Clip {
             .collect()
     }
 
+    pub fn joined_to(seconds: f32) -> Speech {
+        let gap = vec![0.0; (GAP_SECONDS * RATE) as usize];
+        let mut speech = Speech::default();
+        for clip in Clip::all().iter().cycle() {
+            if speech.samples.len() as f32 >= seconds * RATE {
+                return speech;
+            }
+            speech.samples.extend(clip.samples());
+            speech.samples.extend(&gap);
+            speech.transcript.push_str(&clip.transcript);
+            speech.transcript.push(' ');
+        }
+        speech
+    }
+
     pub fn spoken_into(&self, recording: usize) -> Step {
         let audio = self.samples();
         Step::Speak { recording, audio }
     }
 }
+
+#[derive(Clone, Default)]
+pub struct Speech {
+    pub samples: Vec<f32>,
+    pub transcript: String,
+}
+
+const RATE: f32 = 16_000.0;
+const GAP_SECONDS: f32 = 0.3;
 
 fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures")

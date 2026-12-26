@@ -9,7 +9,7 @@ mod seed;
 
 pub use backend::Backend;
 pub use chat::{FakeChat, Request};
-pub use clips::Clip;
-pub use desk::{Desk, Moment, Step};
+pub use clips::{Clip, Speech};
+pub use desk::{Desk, Moment, Pace, Step};
 pub use hold::Hold;
 pub use seed::{LanguageModel, Seed};
