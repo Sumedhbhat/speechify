@@ -5,6 +5,9 @@ const COMMANDS: &[&str] = &[
     "set_settings",
     "vocabulary",
     "set_vocabulary",
+    "releases",
+    "download_update",
+    "install_update",
 ];
 
 fn main() {

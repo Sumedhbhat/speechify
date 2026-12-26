@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window may listen to events, read the app version, and call the app's replay, history, settings and vocabulary commands, and nothing else.",
+  "description": "The main window may listen to events, read the app version, and call the app's replay, history, settings, vocabulary and update commands, and nothing else.",
   "windows": [
     "main"
   ],
@@ -14,6 +14,9 @@
     "allow-settings",
     "allow-set-settings",
     "allow-vocabulary",
-    "allow-set-vocabulary"
+    "allow-set-vocabulary",
+    "allow-releases",
+    "allow-download-update",
+    "allow-install-update"
   ]
 }

@@ -11,7 +11,7 @@ export interface Handlers {
   readonly onFailure: (message: string) => void
 }
 
-const describe = (cause: unknown) => cause instanceof Error ? cause.message : String(cause)
+export const describe = (cause: unknown) => cause instanceof Error ? cause.message : String(cause)
 
 export const connect = async ({ onEvent, onFailure }: Handlers) => {
   let early: Array<Numbered> | undefined = []

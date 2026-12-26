@@ -74,6 +74,8 @@ fn serve(backend: &Backend, token: &str, mut stream: TcpStream) {
         }
         ("GET", ["pasted"]) => Ok(json!(backend.pasted())),
         ("GET", ["chats"]) => Ok(json!(backend.chats())),
+        ("GET", ["releases"]) => Ok(json!(backend.release_pages())),
+        ("GET", ["installs"]) => Ok(json!(backend.installs())),
         ("GET", ["saved", file]) => Ok(json!(backend.saved(file))),
         ("POST", ["quit"]) => {
             speechify_harness::http::respond(&mut stream, 200, "null");

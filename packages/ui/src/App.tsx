@@ -4,6 +4,7 @@ import { loadSettings, loadVocabulary, saveSettings, saveVocabulary } from "./li
 import { History } from "./pages/History.tsx"
 import { Settings } from "./pages/Settings.tsx"
 import { Status } from "./pages/Status.tsx"
+import { Updates } from "./pages/Updates.tsx"
 import { Words } from "./pages/Words.tsx"
 import { useSaved } from "./useSaved.ts"
 import { useStatus } from "./useStatus.ts"
@@ -50,6 +51,15 @@ export const App = () => {
       {page === "History" && <History key={status.finished} />}
       {page === "Words" && <Words saved={vocabulary} />}
       {page === "Settings" && <Settings saved={settings} />}
+      {version && settings.value && (
+        <Updates
+          visible={page === "Settings"}
+          version={version}
+          preference={settings.value.channel}
+          choose={(channel) => settings.update((current) => ({ ...current, channel }))}
+          dictating={status.phase === "listening" || status.phase === "polishing"}
+        />
+      )}
       {version && <footer className="version">Speechify {version}</footer>}
     </main>
   )
