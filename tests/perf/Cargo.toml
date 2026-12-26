@@ -1,0 +1,23 @@
+[package]
+name = "speechify-perf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "perf"
+path = "src/main.rs"
+
+[dependencies]
+cpu-time = "=1.0.0"
+memory-stats = "=1.2.0"
+serde = { workspace = true }
+serde_json = { workspace = true }
+speechify-core = { workspace = true }
+speechify-harness = { workspace = true }
+speechify-perf-report = { path = "../perf-report" }
+
+[lints]
+workspace = true
