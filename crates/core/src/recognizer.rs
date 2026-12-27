@@ -23,6 +23,11 @@ impl Recognizer {
             pending: Vec::new(),
         })
     }
+
+    pub fn transcribe(&mut self, audio: &[f32]) -> Result<String> {
+        let transcript = self.session.run(audio, &RunOptions::default())?;
+        Ok(transcript.text.trim().to_string())
+    }
 }
 
 pub struct Dictation<'a> {

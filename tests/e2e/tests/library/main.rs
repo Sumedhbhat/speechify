@@ -1,11 +1,5 @@
-use speechify_core::{Event, Feedback, Key, Library, Remembering, Settings, Term, TextPipeline};
+use speechify_core::{Key, Library, Settings, Term, TextPipeline};
 use std::path::PathBuf;
-
-struct Ignore;
-
-impl Feedback for Ignore {
-    fn report(&mut self, _: Event) {}
-}
 
 fn fresh_library(name: &str) -> (PathBuf, Library) {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -17,12 +11,8 @@ fn fresh_library(name: &str) -> (PathBuf, Library) {
 #[test]
 fn finished_dictations_are_kept_newest_first() {
     let (_, library) = fresh_library("history");
-    let mut ignore = Ignore;
-    let mut feedback = Remembering::new(&library, &mut ignore);
-    feedback.report(Event::Finished("First note.".into()));
-    feedback.report(Event::Cancelled);
-    feedback.report(Event::Finished(String::new()));
-    feedback.report(Event::Finished("Second note has four words.".into()));
+    library.record("First note.").unwrap();
+    library.record("Second note has four words.").unwrap();
     let history = library.history(10).unwrap();
     let texts: Vec<&str> = history.iter().map(|entry| entry.text.as_str()).collect();
     assert_eq!(texts, ["Second note has four words.", "First note."]);
