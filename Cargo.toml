@@ -31,6 +31,7 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 unicode-normalization = "=0.1.26"
 tauri-build = "=2.8.0"
 tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-updater = "=2.14.1"
 ts-rs = "=12.0.1"
 transcribe-cpp = { version = "=0.5.2", default-features = false }
 ureq = "=3.5.2"

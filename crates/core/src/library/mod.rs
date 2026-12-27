@@ -28,6 +28,17 @@ pub struct Settings {
     pub polish: bool,
     pub polish_url: String,
     pub polish_model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub channel: Option<Channel>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Channel {
+    Stable,
+    Nightly,
+    Preview,
 }
 
 pub const OLLAMA_URL: &str = "http://127.0.0.1:11434";
@@ -43,6 +54,7 @@ impl Default for Settings {
             polish: false,
             polish_url: OLLAMA_URL.to_string(),
             polish_model: OLLAMA_MODEL.to_string(),
+            channel: None,
         }
     }
 }

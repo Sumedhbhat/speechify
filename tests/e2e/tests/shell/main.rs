@@ -38,11 +38,21 @@ fn each_window_may_only_call_its_own_commands(backend: &Backend) {
         "vocabulary",
         "set_settings",
         "plugin:app|version",
+        "releases",
+        "download_update",
+        "install_update",
     ] {
         let refused = backend.invoke("bar", command, json!({})).unwrap_err();
         assert!(
             refused.as_str().is_some_and(|error| error.contains("not allowed")),
             "{command}: {refused}"
+        );
+    }
+    for window in ["main", "bar"] {
+        let refused = backend.invoke(window, "plugin:updater|check", json!({})).unwrap_err();
+        assert!(
+            refused.as_str().is_some_and(|error| error.contains("not allowed")),
+            "{window} may not check for updates through the plugin: {refused}"
         );
     }
 }
