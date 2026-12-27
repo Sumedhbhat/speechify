@@ -28,6 +28,6 @@ A [moon](https://moonrepo.dev) workspace over a Cargo workspace:
 ## Known gaps
 
 - Wayland: global keys and pasting into other apps don't work. Use an X11 session, Windows or macOS.
-- The speech model runs on the CPU, or on Metal on a Mac.
+- The speech model runs on the graphics card through Vulkan (Linux, Windows) or Metal (Mac), and on the CPU when there is none. CUDA is not built in.
 - The microphone opens only when you press the key, so the very start of a word can be clipped.
 - Only text on the clipboard is restored after a paste.
