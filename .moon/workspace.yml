@@ -6,6 +6,8 @@ projects:
   harness: tests/harness
   ui-e2e: tests/ui
   e2e: tests/e2e
+  perf: tests/perf
+  perf-report: tests/perf-report
 
 vcs:
   client: git

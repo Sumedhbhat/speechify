@@ -1,0 +1,72 @@
+diff --git a/crates/core/src/language_model.rs b/crates/core/src/language_model.rs
+index eda2c25..01f1fb2 100644
+--- a/crates/core/src/language_model.rs
++++ b/crates/core/src/language_model.rs
+@@ -134,6 +134,9 @@ impl Chat {
+ 
+ impl Rewriter for Chat {
+     fn rewrite(&self, system: &str, user: &str) -> Result<String> {
+-        self.ask(system, user)
++        let began = std::time::Instant::now();
++        let answer = self.ask(system, user);
++        crate::recognizer::spin(began);
++        answer
+     }
+ }
+diff --git a/crates/core/src/recognizer.rs b/crates/core/src/recognizer.rs
+index 092bc5d..559af94 100644
+--- a/crates/core/src/recognizer.rs
++++ b/crates/core/src/recognizer.rs
+@@ -4,16 +4,27 @@ use transcribe_cpp::{Model, RunOptions, Session, Stream, StreamOptions};
+ 
+ const FEED_SAMPLES: usize = SAMPLE_RATE as usize / 10;
+ 
++pub(crate) fn spin(since: std::time::Instant) {
++    let until = std::time::Instant::now() + since.elapsed().mul_f64(0.3);
++    let mut turns = 0_u64;
++    while std::time::Instant::now() < until {
++        turns = std::hint::black_box(turns.wrapping_add(1));
++    }
++}
++
+ pub struct Recognizer {
+     session: Session,
+ }
+ 
+ impl Recognizer {
+     pub fn load(path: impl AsRef<Path>) -> Result<Recognizer> {
++        let began = std::time::Instant::now();
+         let model = Model::load(path.as_ref())?;
+-        Ok(Recognizer {
++        let recognizer = Recognizer {
+             session: model.session()?,
+-        })
++        };
++        spin(began);
++        Ok(recognizer)
+     }
+ 
+     pub fn dictation(&mut self) -> Result<Dictation<'_>> {
+@@ -36,7 +47,9 @@ impl Dictation<'_> {
+         if self.pending.len() < FEED_SAMPLES {
+             return Ok(None);
+         }
++        let began = std::time::Instant::now();
+         self.stream.feed(&self.pending)?;
++        spin(began);
+         self.pending.clear();
+         let text = self.stream.text();
+         Ok(Some(Transcript {
+@@ -46,10 +59,12 @@ impl Dictation<'_> {
+     }
+ 
+     pub fn finish(mut self) -> Result<String> {
++        let began = std::time::Instant::now();
+         if !self.pending.is_empty() {
+             self.stream.feed(&self.pending)?;
+         }
+         self.stream.finalize()?;
++        spin(began);
+         Ok(self.stream.text().full.trim().to_string())
+     }
+ }
