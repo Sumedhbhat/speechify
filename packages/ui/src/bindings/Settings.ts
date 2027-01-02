@@ -2,4 +2,4 @@
 import type { Channel } from "./Channel";
 import type { Key } from "./Key";
 
-export type Settings = { cleanup: boolean, bar: boolean, key: Key, handsFree: boolean, polish: boolean, polishUrl: string, polishModel: string, channel?: Channel, };
+export type Settings = { cleanup: boolean, bar: boolean, key: Key, handsFree: boolean, polish: boolean, polishUrl: string, polishModel: string, keepRecordings: boolean, learnedWords: boolean, channel?: Channel, };

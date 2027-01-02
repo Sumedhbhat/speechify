@@ -4,7 +4,7 @@ import type { Settings as Choices } from "../bindings/Settings.ts"
 import { keyNames, keys } from "../keys.ts"
 import type { Saved } from "../useSaved.ts"
 
-type Switch = "cleanup" | "bar" | "handsFree" | "polish"
+type Switch = "cleanup" | "bar" | "handsFree" | "polish" | "keepRecordings" | "learnedWords"
 type Field = "polishUrl" | "polishModel"
 
 const switches: ReadonlyArray<{ readonly key: Switch; readonly label: string; readonly hint: string }> = [
@@ -16,6 +16,18 @@ const switches: ReadonlyArray<{ readonly key: Switch; readonly label: string; re
     label: "Polish with a language model",
     hint:
       "After cleanup, a language model you run (Ollama by default) fixes corrections, spoken punctuation and mishearings. Each dictation is sent to the server below; one on another machine needs https. If its answer can't be trusted, the cleaned text is pasted."
+  },
+  {
+    key: "keepRecordings",
+    label: "Keep recordings",
+    hint:
+      "Save each dictation's sound (lossless FLAC) and what the model heard on this computer, so Speechify can learn your voice and words later."
+  },
+  {
+    key: "learnedWords",
+    label: "Use learned words",
+    hint:
+      "Apply the corrections learned from your past dictations, merged from every device that shares the learned folder. Your own words still win."
   }
 ]
 

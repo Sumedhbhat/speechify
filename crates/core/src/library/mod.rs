@@ -1,5 +1,7 @@
 mod files;
 mod history;
+mod learned;
+mod recordings;
 mod unfinished;
 
 use crate::text::{Term, resolve};
@@ -9,12 +11,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 use ts_rs::TS;
 
-pub use history::Entry;
+pub use history::{Entry, Kept};
 pub(crate) use unfinished::{Recording, Take};
 
 const SETTINGS: &str = "settings.json";
 const HISTORY: &str = "history.jsonl";
 const VOCABULARY: &str = "vocabulary.json";
+const RECORDINGS: &str = "recordings";
+const LEARNED: &str = "learned";
 const UNFINISHED: &str = "unfinished";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -28,6 +32,8 @@ pub struct Settings {
     pub polish: bool,
     pub polish_url: String,
     pub polish_model: String,
+    pub keep_recordings: bool,
+    pub learned_words: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub channel: Option<Channel>,
@@ -54,6 +60,8 @@ impl Default for Settings {
             polish: false,
             polish_url: OLLAMA_URL.to_string(),
             polish_model: OLLAMA_MODEL.to_string(),
+            keep_recordings: true,
+            learned_words: false,
             channel: None,
         }
     }
@@ -101,12 +109,32 @@ impl Library {
         Ok(terms)
     }
 
-    pub fn record(&self, text: &str) -> Result<Entry> {
-        history::append(&self.dir.join(HISTORY), text, None)
+    pub fn words(&self, settings: &Settings) -> Vec<Term> {
+        let yours = self.vocabulary();
+        if !settings.learned_words {
+            return yours;
+        }
+        let mut words = learned::merged(&self.dir.join(LEARNED));
+        words.extend(yours);
+        resolve(&words)
     }
 
-    pub(crate) fn record_from(&self, text: &str, recording: &Take) -> Result<Entry> {
-        history::append(&self.dir.join(HISTORY), text, Some(&recording.id))
+    pub fn record(&self, kept: &Kept<'_>, with_recording: bool) -> Result<Entry> {
+        self.append(kept, with_recording, None)
+    }
+
+    pub(crate) fn record_from(&self, kept: &Kept<'_>, with_recording: bool, recording: &Take) -> Result<Entry> {
+        self.append(kept, with_recording, Some(&recording.id))
+    }
+
+    fn append(&self, kept: &Kept<'_>, with_recording: bool, recording: Option<&str>) -> Result<Entry> {
+        let at = history::now();
+        let audio = with_recording.then(|| recordings::file_name(at));
+        history::append(&self.dir.join(HISTORY), at, kept, audio.as_deref(), recording)
+    }
+
+    pub fn keep_recording(&self, entry: &Entry, audio: &[f32]) -> Result<()> {
+        recordings::save(&self.dir.join(RECORDINGS), entry.at, audio)
     }
 
     pub(crate) fn has_recorded(&self, recording: &Take) -> Result<bool> {

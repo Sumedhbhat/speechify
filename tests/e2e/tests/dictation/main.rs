@@ -14,13 +14,14 @@ fn dictating_recorded_speech_streams_then_pastes_what_was_said() {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
     let library = library("clips");
     let mut errors = Vec::new();
-    for clip in Clip::all() {
+    let clips = Clip::all();
+    for clip in &clips {
         let mut events = Events::default();
         let replay = dictate(
             &mut recognizer,
             &library,
             Key::RightShift,
-            holding_through(&clip),
+            holding_through(clip),
             &mut events,
         );
         assert!(
@@ -44,6 +45,51 @@ fn dictating_recorded_speech_streams_then_pastes_what_was_said() {
         average <= MOST_WORDS_WRONG,
         "average word error rate {average:.2} is above {MOST_WORDS_WRONG}"
     );
+    let kept = kept_dictations("clips");
+    assert_eq!(kept.len(), clips.len(), "every dictation is kept for learning");
+    for (line, clip) in kept.iter().zip(&clips) {
+        assert!(
+            !line["raw"].as_str().unwrap().is_empty(),
+            "{}: the raw text is kept",
+            clip.audio
+        );
+        assert_eq!(line["model"], "parakeet-unified-en-0.6b-Q8_0");
+        let file = dir_of("clips").join("recordings").join(line["audio"].as_str().unwrap());
+        let recorded: Vec<i32> = claxon::FlacReader::open(file)
+            .unwrap()
+            .samples()
+            .map(Result::unwrap)
+            .collect();
+        let spoken = clip.samples();
+        assert_eq!(
+            recorded.len(),
+            spoken.len(),
+            "{}: the whole recording is kept",
+            clip.audio
+        );
+        let furthest = recorded
+            .iter()
+            .zip(&spoken)
+            .map(|(kept, said)| (*kept as f32 / 32_767.0 - said).abs())
+            .fold(0.0, f32::max);
+        assert!(
+            furthest < 1e-3,
+            "{}: the recording is the sound that was heard",
+            clip.audio
+        );
+    }
+}
+
+fn dir_of(name: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+fn kept_dictations(name: &str) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(dir_of(name).join("history.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
 }
 
 #[test]
@@ -54,6 +100,7 @@ fn a_quick_tap_pastes_nothing() {
     let replay = dictate(&mut recognizer, &library("tap"), Key::RightShift, steps, &mut events);
     assert_eq!(events.cancelled, 1);
     assert!(replay.pasted.is_empty());
+    assert!(kept_dictations("tap").is_empty(), "nothing is kept");
 }
 
 #[test]
@@ -108,7 +155,7 @@ fn holding_through(clip: &Clip) -> Vec<Step> {
 }
 
 fn library(name: &str) -> Library {
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let dir = dir_of(name);
     let _ = std::fs::remove_dir_all(&dir);
     Library::open(&dir).unwrap()
 }
@@ -158,7 +205,11 @@ fn hands_free(on: bool) -> Settings {
 #[test]
 fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
     let clip = Clip::all().remove(0);
-    let (replay, events, _) = hands_free_run(hands_free(true), &[], double_tap(60, clip.spoken_into(2)));
+    let settings = Settings {
+        keep_recordings: false,
+        ..hands_free(true)
+    };
+    let (replay, events, _) = hands_free_run(settings, &[], double_tap(60, clip.spoken_into(2)));
     assert_eq!(events.cancelled, 1, "the first tap is a short press");
     assert_eq!(
         replay.pasted.len(),
@@ -171,6 +222,13 @@ fn a_double_tap_keeps_listening_with_the_chosen_key_until_the_next_tap() {
         "the paste waits until the closing tap is released"
     );
     assert!(words::error_rate(&clip.transcript, &replay.pasted[0]) <= MOST_WORDS_WRONG);
+    let kept = kept_dictations("hands-free");
+    assert_eq!(kept.len(), 1, "the text is kept: {kept:?}");
+    assert!(
+        kept[0].get("audio").is_none(),
+        "the recording is not kept when you turn it off"
+    );
+    assert!(!dir_of("hands-free").join("recordings").exists());
 }
 
 #[test]

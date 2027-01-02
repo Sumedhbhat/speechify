@@ -13,7 +13,9 @@ export const defaultSettings: Settings = {
   handsFree: false,
   polish: false,
   polishUrl: "http://127.0.0.1:11434",
-  polishModel: "gemma3:4b"
+  polishModel: "gemma3:4b",
+  keepRecordings: true,
+  learnedWords: false
 }
 
 export const clip = "svarah-3048.wav"

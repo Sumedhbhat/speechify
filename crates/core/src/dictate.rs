@@ -4,7 +4,8 @@ use crate::listen::{Job, Press, listen};
 use crate::platform::Released;
 use crate::transcription::{Ear, transcribe, transcribe_recording};
 use crate::{
-    Chat, Event, Feedback, Library, Platform, Recognizer, Result, Rewriter, Settings, TextPipeline, Transcript,
+    Chat, Cleaned, Entry, Event, Feedback, Kept, Library, Platform, Recognizer, Result, Rewriter, SAMPLE_RATE,
+    Settings, TextPipeline, Transcript,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -74,8 +75,16 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
     fn write_down<R>(&mut self, recognizer: &mut Recognizer, press: &Press<R>) -> Result<()> {
         let settings = &press.settings;
         let pipeline = TextPipeline::for_dictation(settings.cleanup, &press.vocabulary, polisher(settings));
-        let mut ear = Listening { writer: self, press };
-        let Some((heard, released)) = transcribe(recognizer, &mut ear)? else {
+        let model = recognizer.name().to_string();
+        let mut ear = Listening {
+            writer: self,
+            press,
+            audio: Vec::new(),
+            length: 0,
+        };
+        let outcome = transcribe(recognizer, &mut ear)?;
+        let (audio, length) = (ear.audio, ear.length);
+        let Some((heard, released)) = outcome else {
             if let Some(take) = &press.take {
                 take.forget();
             }
@@ -83,16 +92,27 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
             return Ok(());
         };
         let timed = released.enter();
-        let text = self.clean(&pipeline, &heard);
+        let cleaned = self.clean(&pipeline, &heard);
+        let kept = Kept {
+            text: &cleaned.text,
+            raw: &heard,
+            model: &model,
+            ms: audio_millis(length),
+        };
+        let entry = self.keep_in_history(&kept, settings.keep_recordings, press.take.as_ref());
+        let text = self.report(cleaned);
         drop(timed);
-        self.keep_in_history(&text, press.take.as_ref());
-        if !text.is_empty() {
-            self.unpasted.push_back(Unpasted {
-                text,
-                dictation: press.span.clone(),
-                released,
-            });
-            self.paste_unless_key_is_down();
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.unpasted.push_back(Unpasted {
+            text,
+            dictation: press.span.clone(),
+            released,
+        });
+        self.paste_unless_key_is_down();
+        if let Some(entry) = entry.filter(|_| settings.keep_recordings) {
+            self.keep_recording(&entry, &audio);
         }
         Ok(())
     }
@@ -110,39 +130,79 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
                     continue;
                 }
             }
-            match take.read().and_then(|audio| transcribe_recording(recognizer, audio)) {
-                Ok(heard) => {
-                    let settings = self.library.settings();
-                    let pipeline = TextPipeline::for_dictation(settings.cleanup, &self.library.vocabulary(), None);
-                    let text = if heard.is_empty() { heard } else { self.clean(&pipeline, &heard) };
-                    self.keep_in_history(&text, Some(&take));
-                }
+            match take.read() {
+                Ok(audio) => self.recover_take(recognizer, &take, audio),
                 Err(error) => self.fail_because(format!("could not write down an unfinished recording: {error}")),
             }
         }
     }
 
-    fn keep_in_history(&mut self, text: &str, take: Option<&Take>) {
-        let saved = match (text.is_empty(), take) {
-            (true, _) => Ok(()),
-            (false, Some(take)) => self.library.record_from(text, take).map(drop),
-            (false, None) => self.library.record(text).map(drop),
-        };
-        match saved {
-            Ok(()) => {
-                if let Some(take) = take {
-                    take.forget();
-                }
+    fn recover_take(&mut self, recognizer: &mut Recognizer, take: &Take, audio: Vec<f32>) {
+        let settings = self.library.settings();
+        let length = audio.len();
+        let kept_audio = if settings.keep_recordings { audio.clone() } else { Vec::new() };
+        let heard = match transcribe_recording(recognizer, audio) {
+            Ok(heard) => heard,
+            Err(error) => {
+                self.fail_because(format!("could not write down an unfinished recording: {error}"));
+                return;
             }
-            Err(error) => self.fail_because(format!("could not save the dictation: {error}")),
+        };
+        let pipeline = TextPipeline::for_dictation(settings.cleanup, &self.library.words(&settings), None);
+        let text = if heard.is_empty() {
+            String::new()
+        } else {
+            let cleaned = self.clean(&pipeline, &heard);
+            self.report(cleaned)
+        };
+        let model = recognizer.name().to_string();
+        let kept = Kept {
+            text: &text,
+            raw: &heard,
+            model: &model,
+            ms: audio_millis(length),
+        };
+        if let Some(entry) = self.keep_in_history(&kept, settings.keep_recordings, Some(take))
+            && settings.keep_recordings
+        {
+            self.keep_recording(&entry, &kept_audio);
         }
     }
 
-    fn clean(&mut self, pipeline: &TextPipeline, heard: &str) -> String {
+    fn keep_in_history(&mut self, kept: &Kept<'_>, with_recording: bool, take: Option<&Take>) -> Option<Entry> {
+        let saved = match (kept.text.is_empty(), take) {
+            (true, _) => Ok(None),
+            (false, Some(take)) => self.library.record_from(kept, with_recording, take).map(Some),
+            (false, None) => self.library.record(kept, with_recording).map(Some),
+        };
+        match saved {
+            Ok(entry) => {
+                if let Some(take) = take {
+                    take.forget();
+                }
+                entry
+            }
+            Err(error) => {
+                self.fail_because(format!("could not save the dictation: {error}"));
+                None
+            }
+        }
+    }
+
+    fn keep_recording(&mut self, entry: &Entry, audio: &[f32]) {
+        if let Err(error) = self.library.keep_recording(entry, audio) {
+            self.fail_because(format!("could not save the dictation: {error}"));
+        }
+    }
+
+    fn clean(&mut self, pipeline: &TextPipeline, heard: &str) -> Cleaned {
         if pipeline.polishes() {
             self.feedback.report(Event::Polishing);
         }
-        let cleaned = pipeline.apply(heard);
+        pipeline.apply(heard)
+    }
+
+    fn report(&mut self, cleaned: Cleaned) -> String {
         self.feedback.report(Event::Finished(cleaned.text.clone()));
         for problem in cleaned.problems {
             tracing::warn!(%problem, "pasted without polishing");
@@ -175,6 +235,10 @@ impl<P: Platform, F: Feedback> Writer<'_, P, F> {
     }
 }
 
+fn audio_millis(samples: usize) -> u64 {
+    samples as u64 * 1000 / u64::from(SAMPLE_RATE)
+}
+
 fn polisher(settings: &Settings) -> Option<Box<dyn Rewriter>> {
     let chat = settings
         .polish
@@ -186,13 +250,19 @@ fn polisher(settings: &Settings) -> Option<Box<dyn Rewriter>> {
 struct Listening<'w, 'a, 'p, P, F, R> {
     writer: &'w mut Writer<'a, P, F>,
     press: &'p Press<R>,
+    audio: Vec<f32>,
+    length: usize,
 }
 
 impl<P: Platform, F: Feedback, R> Ear for Listening<'_, '_, '_, P, F, R> {
     fn hear(&mut self) -> Result<(Vec<f32>, Option<Released>)> {
-        let heard = self.press.hear()?;
+        let (samples, released) = self.press.hear()?;
         self.writer.paste_unless_key_is_down();
-        Ok(heard)
+        self.length += samples.len();
+        if self.press.settings.keep_recordings {
+            self.audio.extend_from_slice(&samples);
+        }
+        Ok((samples, released))
     }
 
     fn heard(&mut self, live: Transcript) {

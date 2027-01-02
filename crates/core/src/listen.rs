@@ -166,10 +166,11 @@ fn open<M: Microphone>(microphone: &M, library: &Library) -> (Listening<M::Recor
         .map_err(|error| listener.fail(error.to_string()))
         .ok();
     *recording.lock().unwrap_or_else(PoisonError::into_inner) = opened;
+    let settings = library.settings();
     let press = Press {
         span: span.clone(),
-        settings: library.settings(),
-        vocabulary: library.vocabulary(),
+        vocabulary: library.words(&settings),
+        settings,
         sounds,
         lost: Cell::new(None),
         take,

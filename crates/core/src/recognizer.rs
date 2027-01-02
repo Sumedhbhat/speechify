@@ -9,6 +9,7 @@ static BACKENDS: Once = Once::new();
 
 pub struct Recognizer {
     session: Session,
+    name: String,
 }
 
 impl Recognizer {
@@ -27,7 +28,15 @@ impl Recognizer {
         tracing::info!(backend = %model.backend(), %device, "the speech model is loaded");
         Ok(Recognizer {
             session: model.session()?,
+            name: path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default(),
         })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn dictation(&mut self) -> Result<Dictation<'_>> {
