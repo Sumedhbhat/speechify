@@ -9,6 +9,7 @@ You need:
 - **Rust**, through [rustup](https://rustup.rs). `rust-toolchain.toml` pins the exact version.
 - **Node 24**, from [nodejs.org](https://nodejs.org) or a version manager. It runs moon, the task runner, and builds the window.
 - **CMake and a C++ compiler**, because the speech library is built from source.
+- On Linux and Windows, the **Vulkan headers and `glslc`**, because the speech library runs on the graphics card through Vulkan. macOS uses Metal and needs nothing extra.
 - On an Intel or AMD processor, one with AVX2 (most since about 2013).
 
 ### Linux (Ubuntu 24.04 or newer)
@@ -19,7 +20,8 @@ Install these before the first build. Without the `-dev` packages the build stop
 sudo apt-get update
 sudo apt-get install -y build-essential cmake curl git pkg-config \
   libasound2-dev libxkbcommon-dev \
-  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+  libvulkan-dev glslc spirv-headers
 ```
 
 Then install Node 24 from [nodejs.org](https://nodejs.org), and Rust:
@@ -43,6 +45,7 @@ Then install Rust and Node as above. The first time you dictate, macOS asks for 
 
 - [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++**
 - [CMake](https://cmake.org/download/), added to `PATH`
+- The [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) (CI uses 1.4.363.1). Open a new terminal after installing it so that `VULKAN_SDK` is set.
 - [rustup](https://rustup.rs) and [Node 24](https://nodejs.org)
 - [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), which Windows 11 already has
 
@@ -106,6 +109,27 @@ cargo run --release -p speechify-perf-report -- --column here=.build/perf/readin
   --base base --head head --title "This branch" --markdown /dev/stdout
 ```
 
+### Checking the updater
+
+`ui-e2e:test` includes `updates.spec.ts`, which drives Settings → Updates against a fake GitHub release feed in the harness. The real updater downloads a small test file and checks its signature against a throwaway test key in `tests/fixtures/updates.json`; installing is replaced by a fixture. It needs no signing key, no GitHub access, and installs nothing. Only try a real update from an installed copy on a machine you can throw away.
+
+To publish a preview of a branch for others to try, push it and use **Actions → Release → Run workflow** on that branch. [docs/releases.md](docs/releases.md) covers publishing, signing and switching channels.
+
+### Mutation testing
+
+[cargo-mutants](https://mutants.rs) shows how much the tests in `tests/e2e` would notice if the code in `crates/core` were wrong. It makes one small change at a time, such as turning `<` into `<=` or deleting a function's body, then builds and runs the tests. A change that no test fails on is "missed" and points at behaviour nothing checks. It is a report, not a gate: CI runs it every Sunday in sixteen shards, on demand from the **Mutation testing** workflow, and on any push to a `mutants/` branch, and nothing fails when a mutant is missed. The summary lists the missed ones.
+
+`.cargo/mutants.toml` holds the settings: mutate `crates/core`, run the tests in `speechify-e2e`, and build with the `mutants` profile, which skips link-time optimisation so each change rebuilds in minutes. The dictation tests use the speech model, so run `npx moon run e2e:test` once first to download it. Then commit or set aside your changes, because `--in-place` edits your files while it runs and puts them back afterwards:
+
+```sh
+cargo install cargo-mutants --version 27.1.0 --locked
+cargo mutants --in-place --file 'crates/core/src/text/rules/*.rs'
+```
+
+Every mutant costs a build and a full test run, so pick files with `--file`, or only the lines your branch changed with `git diff main > branch.diff` and `--in-diff branch.diff`. The results are in `mutants.out`: `missed.txt` lists what the tests didn't notice.
+
+cargo-mutants checks the untouched code first, but only with the tests of the package it mutates, and `speechify-core` has none. That is why the e2e tests must pass before you start, and why the test time limit is a fixed ten minutes rather than measured. A mutant that only makes the tests hang shows up as a timeout.
+
 ## 5. Build an installer
 
 ```sh
@@ -131,6 +155,7 @@ ollama pull gemma3:4b
 | `The system library … was not found`, or `Package … was not found in the pkg-config search path` | Install the Linux packages in step 1. |
 | rust-analyzer: `Failed to run build scripts of some packages` | Run `cargo check --workspace --all-targets` to see the real error, which is usually a missing package from step 1. Fix it, then restart the language server. |
 | rust-analyzer: `Failed to discover workspace` | It started before `Cargo.toml` was there, for example on another branch. Restart the language server. |
+| `Could NOT find Vulkan` or `Could not find a package configuration file provided by "SPIRV-Headers"` | Install the Vulkan packages (Linux) or the Vulkan SDK (Windows) from step 1, then open a new terminal. |
 | `cannot read the keyboard` | Use an X11 session on Linux. |
 | `Speechify needs permission to hear its key` | Allow Accessibility on macOS, then start Speechify again. |
 

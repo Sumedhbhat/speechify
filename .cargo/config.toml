@@ -1,3 +1,6 @@
 [env]
 TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON"
 TS_RS_EXPORT_DIR = { value = "packages/ui/src/bindings", relative = true }
+
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-Clink-arg=/DELAYLOAD:vulkan-1.dll", "-Clink-arg=delayimp.lib"]

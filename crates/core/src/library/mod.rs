@@ -1,5 +1,6 @@
 mod files;
 mod history;
+mod unfinished;
 
 use crate::text::{Term, resolve};
 use crate::{Key, Result};
@@ -9,10 +10,12 @@ use std::sync::{Arc, PoisonError, RwLock};
 use ts_rs::TS;
 
 pub use history::Entry;
+pub(crate) use unfinished::{Recording, Take};
 
 const SETTINGS: &str = "settings.json";
 const HISTORY: &str = "history.jsonl";
 const VOCABULARY: &str = "vocabulary.json";
+const UNFINISHED: &str = "unfinished";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
@@ -25,6 +28,17 @@ pub struct Settings {
     pub polish: bool,
     pub polish_url: String,
     pub polish_model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub channel: Option<Channel>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Channel {
+    Stable,
+    Nightly,
+    Preview,
 }
 
 pub const OLLAMA_URL: &str = "http://127.0.0.1:11434";
@@ -40,6 +54,7 @@ impl Default for Settings {
             polish: false,
             polish_url: OLLAMA_URL.to_string(),
             polish_model: OLLAMA_MODEL.to_string(),
+            channel: None,
         }
     }
 }
@@ -87,10 +102,26 @@ impl Library {
     }
 
     pub fn record(&self, text: &str) -> Result<Entry> {
-        history::append(&self.dir.join(HISTORY), text)
+        history::append(&self.dir.join(HISTORY), text, None)
+    }
+
+    pub(crate) fn record_from(&self, text: &str, recording: &Take) -> Result<Entry> {
+        history::append(&self.dir.join(HISTORY), text, Some(&recording.id))
+    }
+
+    pub(crate) fn has_recorded(&self, recording: &Take) -> Result<bool> {
+        history::has_recording(&self.dir.join(HISTORY), &recording.id)
     }
 
     pub fn history(&self, newest: usize) -> Result<Vec<Entry>> {
         history::newest(&self.dir.join(HISTORY), newest)
+    }
+
+    pub(crate) fn start_recording(&self) -> Result<Recording> {
+        Recording::start(&self.dir.join(UNFINISHED))
+    }
+
+    pub(crate) fn unfinished(&self) -> Vec<Take> {
+        unfinished::left_over(&self.dir.join(UNFINISHED))
     }
 }
