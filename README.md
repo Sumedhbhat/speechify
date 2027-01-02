@@ -1,6 +1,6 @@
 # Speechify
 
-Hold Right Shift (or the key you pick) and speak, or double-tap it to dictate hands-free. A local streaming speech model writes the text while you talk, a small bar near the bottom of the screen shows it, and when you let go it is pasted into the app you are in, with names and terms from your word list spelled your way.
+Hold Right Shift (or the key you pick) and speak, or double-tap it to dictate hands-free. A local streaming speech model writes the text while you talk, a small bar near the bottom of the screen shows it, and when you let go it is pasted into the app you are in, with names and terms from your word list spelled your way. Optionally, a local language model (Ollama by default) polishes the text before it is pasted.
 
 [docs/design.md](docs/design.md) explains how it is built.
 

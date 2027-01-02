@@ -33,6 +33,8 @@ struct Remembered {
     status: Option<Event>,
     live: Option<Event>,
     finished: Option<Event>,
+    polishing: Option<Event>,
+    notice: Option<Event>,
     failure: Option<Event>,
 }
 
@@ -42,9 +44,12 @@ impl Remembered {
         match event {
             Event::Heard(_) => {
                 self.end_dictation();
+                self.notice = None;
                 self.live = Some(event.clone());
             }
             Event::Cancelled => self.end_dictation(),
+            Event::Polishing => self.polishing = Some(event.clone()),
+            Event::Unpolished(_) => self.notice = Some(event.clone()),
             Event::Failed(_) if started => {
                 self.end_dictation();
                 self.failure = Some(event.clone());
@@ -59,15 +64,23 @@ impl Remembered {
 
     fn end_dictation(&mut self) {
         self.live = None;
+        self.polishing = None;
         self.failure = None;
     }
 
     fn snapshot(&self) -> Snapshot {
-        let events = [&self.finished, &self.status, &self.live, &self.failure]
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect();
+        let events = [
+            &self.finished,
+            &self.notice,
+            &self.status,
+            &self.live,
+            &self.polishing,
+            &self.failure,
+        ]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
         Snapshot { seq: self.seq, events }
     }
 }

@@ -1,3 +1,4 @@
+use crate::Result;
 use crate::text::TextStage;
 use crate::text::tokens::{Kept, Token, map_lines};
 
@@ -8,8 +9,8 @@ pub struct Repeats {
 }
 
 impl TextStage for Repeats {
-    fn apply(&self, text: &str) -> String {
-        map_lines(text, |tokens| self.collapse(tokens))
+    fn apply(&self, text: &str) -> Result<String> {
+        Ok(map_lines(text, |tokens| self.collapse(tokens)))
     }
 }
 

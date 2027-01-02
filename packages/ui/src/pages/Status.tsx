@@ -16,6 +16,8 @@ const headline = (phase: State["phase"], key: Key, handsFree: boolean): string =
         : `Hold ${keyNames[key]} and speak`
     case "listening":
       return "Listening"
+    case "polishing":
+      return "Polishing"
     case "failed":
       return "Speechify stopped"
   }
@@ -45,6 +47,7 @@ export const Status = ({ status, dictationKey, handsFree }: Props) => (
       </p>
     )}
     {status.last && !status.live && <p className="last" aria-label="Last dictation">{status.last}</p>}
+    {status.notice && <p className="notice" role="status">Pasted without polishing: {status.notice}</p>}
     {status.error && <p className="error" role="alert">{status.error}</p>}
   </section>
 )

@@ -15,7 +15,9 @@ pub enum Event {
     Loading,
     Ready,
     Heard(Transcript),
+    Polishing,
     Finished(String),
+    Unpolished(String),
     Cancelled,
     Failed(String),
 }

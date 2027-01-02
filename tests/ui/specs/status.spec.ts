@@ -62,3 +62,17 @@ test("a failure after the last dictation is shown to a window that opens later",
   await expect(page.getByRole("heading")).toHaveText("Hold Right Shift and speak")
   await expect(page.getByRole("alert")).toHaveText("the paste failed")
 })
+
+test("polishing shows while the model works, and a skipped polish is a notice, not an error", async ({ page }) => {
+  const app = await openApp(page, { replayed: [{ kind: "Ready" }] })
+  await app.say({ kind: "Heard", data: { committed: "send it to priya", tentative: "" } })
+  await app.say({ kind: "Polishing" })
+  await expect(page.getByRole("heading")).toHaveText("Polishing")
+  await app.say({ kind: "Finished", data: "Send it to Priya" })
+  await app.say({ kind: "Unpolished", data: "the language model's answer changed a number" })
+  await expect(page.getByRole("status")).toHaveText(
+    "Pasted without polishing: the language model's answer changed a number"
+  )
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  await expect(page.getByRole("heading")).toHaveText("Hold Right Shift and speak")
+})

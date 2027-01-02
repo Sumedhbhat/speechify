@@ -1,15 +1,16 @@
+use crate::Result;
 use crate::text::TextStage;
 use crate::text::tokens::{Kept, Token, capitalise_if_plain, ends_sentence, map_lines};
 
-const FILLERS: [&str; 7] = ["um", "umm", "uh", "uhh", "uhm", "erm", "hmm"];
+pub const FILLERS: [&str; 7] = ["um", "umm", "uh", "uhh", "uhm", "erm", "hmm"];
 
 pub struct Fillers {
     pub kept: Kept,
 }
 
 impl TextStage for Fillers {
-    fn apply(&self, text: &str) -> String {
-        map_lines(text, |tokens| self.remove_fillers(tokens))
+    fn apply(&self, text: &str) -> Result<String> {
+        Ok(map_lines(text, |tokens| self.remove_fillers(tokens)))
     }
 }
 
