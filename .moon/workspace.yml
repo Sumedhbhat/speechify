@@ -3,6 +3,7 @@ projects:
   os: crates/os
   speechify: apps/speechify
   ui: packages/ui
+  harness: tests/harness
   ui-e2e: tests/ui
   e2e: tests/e2e
 

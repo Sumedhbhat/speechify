@@ -7,3 +7,5 @@ apps/speechify/gen/
 test-results/
 playwright-report/
 .fake/
+coverage/
+*.profraw

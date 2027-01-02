@@ -41,6 +41,7 @@
     "packages/ui/src/bindings",
     "**/test-results",
     "**/playwright-report",
-    "**/.fake"
+    "**/.fake",
+    "coverage"
   ]
 }

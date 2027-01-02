@@ -19,7 +19,7 @@
   },
   "include": [
     "specs",
-    "fake",
+    "harness",
     "playwright.config.ts"
   ]
 }

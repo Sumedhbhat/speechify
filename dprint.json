@@ -15,7 +15,8 @@
     "**/*.rs",
     "**/test-results",
     "**/playwright-report",
-    "**/.fake"
+    "**/.fake",
+    "coverage"
   ],
   "indentWidth": 2,
   "lineWidth": 120,

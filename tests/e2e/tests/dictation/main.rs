@@ -1,12 +1,9 @@
-#[path = "../support/fake_chat.rs"]
-#[expect(dead_code, reason = "the polish tests use the fake's other replies")]
-mod fake_chat;
-mod model;
-mod replay;
+mod events;
 mod words;
 
-use replay::{Clip, Events, Moment, Replay, Step};
+use events::Events;
 use speechify_core::{Key, Library, Recognizer, Settings, Term, Timing, Timings, run};
+use speechify_harness::{Clip, Desk, FakeChat, Moment, Step, model};
 use std::sync::{Arc, Mutex};
 use tracing_subscriber::layer::SubscriberExt;
 
@@ -18,9 +15,14 @@ fn dictating_recorded_speech_streams_then_pastes_what_was_said() {
     let library = library("clips");
     let mut errors = Vec::new();
     for clip in Clip::all() {
-        let mut replay = Replay::holding_key_through(&clip);
         let mut events = Events::default();
-        run(&mut recognizer, &library, &mut replay, &mut events).unwrap();
+        let replay = dictate(
+            &mut recognizer,
+            &library,
+            Key::RightShift,
+            holding_through(&clip),
+            &mut events,
+        );
         assert!(
             events.heard_before_finish > 0,
             "{}: no live text before release",
@@ -47,9 +49,9 @@ fn dictating_recorded_speech_streams_then_pastes_what_was_said() {
 #[test]
 fn a_quick_tap_pastes_nothing() {
     let mut recognizer = Recognizer::load(model::path()).unwrap();
-    let mut replay = Replay::new(Key::RightShift, vec![Step::Press, Step::Release]);
     let mut events = Events::default();
-    run(&mut recognizer, &library("tap"), &mut replay, &mut events).unwrap();
+    let steps = vec![Step::Press, Step::Release];
+    let replay = dictate(&mut recognizer, &library("tap"), Key::RightShift, steps, &mut events);
     assert_eq!(events.cancelled, 1);
     assert!(replay.pasted.is_empty());
 }
@@ -66,21 +68,43 @@ fn a_press_while_the_last_dictation_is_finishing_records_at_once_and_pastes_in_o
         clips[1].spoken_into(2),
         Step::Release,
     ];
-    let mut replay = Replay::new(Key::RightShift, steps);
-    run(
+    let mut events = Events::default();
+    let replay = dictate(
         &mut recognizer,
         &library("overlap"),
-        &mut replay,
-        &mut Events::default(),
-    )
-    .unwrap();
+        Key::RightShift,
+        steps,
+        &mut events,
+    );
     use Moment::{MicrophoneOpened, Pasted};
-    assert_eq!(replay.moments(), [MicrophoneOpened, MicrophoneOpened, Pasted, Pasted]);
+    assert_eq!(replay.moments, [MicrophoneOpened, MicrophoneOpened, Pasted, Pasted]);
     assert!(!replay.pasted_with_key_down, "a paste never meets the held key");
     for (clip, pasted) in clips.iter().zip(&replay.pasted) {
         let wrong = words::error_rate(&clip.transcript, pasted);
         assert!(wrong <= MOST_WORDS_WRONG, "{} | {pasted}", clip.transcript);
     }
+}
+
+struct Replay {
+    pasted: Vec<String>,
+    pasted_with_key_down: bool,
+    moments: Vec<Moment>,
+}
+
+fn dictate(recognizer: &mut Recognizer, library: &Library, key: Key, steps: Vec<Step>, events: &mut Events) -> Replay {
+    let desk = Desk::default();
+    let script = desk.play(key, steps);
+    run(recognizer, library, &mut desk.clone(), events).unwrap();
+    script.join().unwrap();
+    Replay {
+        pasted: desk.pasted(),
+        pasted_with_key_down: desk.pasted_with_key_down(),
+        moments: desk.moments(),
+    }
+}
+
+fn holding_through(clip: &Clip) -> Vec<Step> {
+    vec![Step::Press, clip.spoken_into(1), Step::Release]
 }
 
 fn library(name: &str) -> Library {
@@ -110,14 +134,15 @@ fn hands_free_run(settings: Settings, terms: &[Term], steps: Vec<Step>) -> (Repl
     let library = library("hands-free");
     library.set_settings(settings).unwrap();
     library.set_vocabulary(terms).unwrap();
-    let mut replay = Replay::new(Key::RightAlt, steps);
     let mut events = Events::default();
+    let mut replay = None;
     let timings = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&timings);
     let timed = Timings::new(move |timing| seen.lock().unwrap().push(timing));
     tracing::subscriber::with_default(tracing_subscriber::registry().with(timed), || {
-        run(&mut recognizer, &library, &mut replay, &mut events).unwrap();
+        replay = Some(dictate(&mut recognizer, &library, Key::RightAlt, steps, &mut events));
     });
+    let replay = replay.unwrap();
     let timings = timings.lock().unwrap().clone();
     (replay, events, timings)
 }
@@ -164,7 +189,7 @@ fn a_tap_then_a_hold_dictates_while_held_with_your_words_and_the_language_model(
         written: "BRAND".into(),
         heard: vec!["brand".into()],
     };
-    let shouting = fake_chat::FakeChat::answering(|said| {
+    let shouting = FakeChat::answering(|said| {
         std::thread::sleep(std::time::Duration::from_millis(30));
         said.to_uppercase()
     });

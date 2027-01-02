@@ -1,7 +1,7 @@
 use crate::bridge::WindowFeedback;
 use speechify_core::{Event, Feedback, Result, Timings};
 use std::path::Path;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::filter::LevelFilter;
@@ -13,7 +13,7 @@ const DAYS_KEPT: usize = 3;
 
 struct LogWriter(#[expect(dead_code, reason = "dropping the guard stops the log writer")] WorkerGuard);
 
-pub fn install(app: &AppHandle, data: &Path) -> Result<()> {
+pub fn install<R: Runtime>(app: &AppHandle<R>, data: &Path) -> Result<()> {
     let window = app.clone();
     let timed = Timings::new(move |timing| WindowFeedback(window.clone()).report(Event::Timed(timing)));
     let file = RollingFileAppender::builder()

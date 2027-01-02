@@ -1,20 +1,10 @@
-use tauri::{AppHandle, Manager, PhysicalPosition, WebviewWindow};
+use tauri::{AppHandle, Manager, PhysicalPosition, Runtime, WebviewWindow};
 
 pub const BAR: &str = "bar";
 
 const BOTTOM_MARGIN: f64 = 72.0;
 
-pub fn prepare(app: &AppHandle) {
-    #[cfg(target_os = "linux")]
-    if let Some(Ok(window)) = app.get_webview_window(BAR).map(|bar| bar.gtk_window()) {
-        use gtk::prelude::GtkWindowExt;
-        window.set_focus_on_map(false);
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = app;
-}
-
-pub fn set_visible(app: &AppHandle, wanted: bool) {
+pub fn set_visible<R: Runtime>(app: &AppHandle<R>, wanted: bool) {
     let allowed = app
         .try_state::<speechify_core::Library>()
         .is_none_or(|library| library.settings().bar);
@@ -32,8 +22,8 @@ pub fn set_visible(app: &AppHandle, wanted: bool) {
     }
 }
 
-fn show(app: &AppHandle, bar: &WebviewWindow) {
-    let position = bottom_centre(app);
+fn show<R: Runtime>(app: &AppHandle<R>, bar: &WebviewWindow<R>) {
+    let position = bottom_centre(app, bar);
     if let Some(position) = position {
         let _ = bar.set_position(position);
     }
@@ -45,12 +35,12 @@ fn show(app: &AppHandle, bar: &WebviewWindow) {
     }
 }
 
-fn bottom_centre(app: &AppHandle) -> Option<PhysicalPosition<i32>> {
-    let under_cursor = app
+fn bottom_centre<R: Runtime>(app: &AppHandle<R>, bar: &WebviewWindow<R>) -> Option<PhysicalPosition<i32>> {
+    let under_cursor = bar
         .cursor_position()
         .ok()
-        .and_then(|cursor| app.monitor_from_point(cursor.x, cursor.y).ok().flatten());
-    let monitor = under_cursor.or_else(|| app.primary_monitor().ok().flatten())?;
+        .and_then(|cursor| bar.monitor_from_point(cursor.x, cursor.y).ok().flatten());
+    let monitor = under_cursor.or_else(|| bar.primary_monitor().ok().flatten())?;
     let (width, height) = configured_size(app)?;
     let scale = monitor.scale_factor();
     let area = monitor.work_area();
@@ -59,7 +49,7 @@ fn bottom_centre(app: &AppHandle) -> Option<PhysicalPosition<i32>> {
     Some(PhysicalPosition::new(left.round() as i32, top.round() as i32))
 }
 
-fn configured_size(app: &AppHandle) -> Option<(f64, f64)> {
+fn configured_size<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
     let windows = &app.config().app.windows;
     let bar = windows.iter().find(|window| window.label == BAR)?;
     Some((bar.width, bar.height))

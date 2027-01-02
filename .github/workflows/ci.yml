@@ -64,13 +64,35 @@ jobs:
           npx moon run speechify:bindings
           git add --intent-to-add packages/ui/src/bindings
           git diff --exit-code packages/ui/src/bindings
+      - name: Install cargo-llvm-cov
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      - name: Measure coverage from here on
+        if: runner.os == 'Linux'
+        run: |
+          rustup component add llvm-tools-preview
+          cargo llvm-cov show-env --sh > "$RUNNER_TEMP/coverage.sh"
+          source "$RUNNER_TEMP/coverage.sh"
+          cargo llvm-cov clean --workspace
+          sed -e 's/^export //' -e "s/'//g" "$RUNNER_TEMP/coverage.sh" >> "$GITHUB_ENV"
+          echo "SPEECHIFY_COVERAGE=1" >> "$GITHUB_ENV"
       - name: Test dictation
         run: npx moon run e2e:test
       - name: Press real keys
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npx moon run e2e:keyboard
       - name: Install Chromium
-        if: runner.os == 'Linux'
         run: npx playwright install --with-deps chromium
-      - name: Test the window
-        if: runner.os == 'Linux'
+      - name: Test the window against the headless app
         run: npx moon run ui-e2e:test
+      - name: Check coverage
+        if: runner.os == 'Linux'
+        run: npx moon run harness:coverage
+      - name: Keep the coverage report
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage
+          if-no-files-found: ignore

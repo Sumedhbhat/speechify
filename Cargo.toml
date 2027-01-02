@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/os", "apps/speechify", "tests/e2e"]
+members = ["crates/core", "crates/os", "apps/speechify", "tests/harness", "tests/e2e"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,8 @@ publish = false
 [workspace.dependencies]
 speechify-core = { path = "crates/core" }
 speechify-os = { path = "crates/os" }
+speechify = { path = "apps/speechify" }
+speechify-harness = { path = "tests/harness" }
 arboard = { version = "=3.7.0", default-features = false }
 cpal = "=0.18.2"
 enigo = "=0.6.1"

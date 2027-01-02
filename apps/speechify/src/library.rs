@@ -1,5 +1,5 @@
 use speechify_core::{Entry, Library, Settings, Term};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Runtime, State};
 
 const HISTORY_SHOWN: usize = 200;
 
@@ -19,7 +19,11 @@ pub fn settings(library: State<'_, Library>) -> Settings {
     clippy::needless_pass_by_value,
     reason = "Tauri passes managed state and arguments by value"
 )]
-pub fn set_settings(app: AppHandle, library: State<'_, Library>, settings: Settings) -> Result<(), String> {
+pub fn set_settings<R: Runtime>(
+    app: AppHandle<R>,
+    library: State<'_, Library>,
+    settings: Settings,
+) -> Result<(), String> {
     let hide_bar = !settings.bar;
     library.set_settings(settings).map_err(|error| error.to_string())?;
     if hide_bar {
