@@ -163,6 +163,17 @@ export function createSettingsPage({ api, settings: store }: PageDependencies): 
               get: (s) => s.keep_audio,
               set: (s, v) => (s.keep_audio = v),
             }),
+            select(store, settings, {
+              label: "Reviewed recordings",
+              hint: "Deleting saves space but stops playback and leaves the recording out of training exports. The text and the review stay.",
+              options: [
+                ["keep", "Keep"],
+                ["week", "Delete a week after review"],
+                ["reviewed", "Delete once reviewed"],
+              ],
+              get: (s) => s.reviewed_audio,
+              set: (s, v) => (s.reviewed_audio = v as Settings["reviewed_audio"]),
+            }),
           ],
         ),
         section(

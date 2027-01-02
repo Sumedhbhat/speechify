@@ -56,6 +56,7 @@ export function settings(): Settings {
     launch_at_login: false,
     retention: "keep",
     keep_audio: true,
+    reviewed_audio: "keep",
     auto_learn: true,
     press_enter: false,
     theme: "system",

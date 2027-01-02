@@ -66,12 +66,25 @@ impl<P: Platform, E: Engines> Controller<P, E> {
             .store
             .expired(settings.retention, self.platform.clock())
             .unwrap_or_default();
+        let forgotten = self.forget_reviewed_audio(&settings);
         if expired.is_empty() {
-            return false;
+            return forgotten;
         }
         for stale in self.store.delete_dictations(Some(&expired)).unwrap_or_default() {
             self.platform.delete_audio(&stale);
         }
         true
+    }
+
+    fn forget_reviewed_audio(&mut self, settings: &Settings) -> bool {
+        let Some(before) = settings.reviewed_audio.cutoff(self.platform.clock().now) else {
+            return false;
+        };
+        let mut forgotten = false;
+        for (id, name) in self.store.reviewed_recordings(before).unwrap_or_default() {
+            self.platform.delete_audio(&name);
+            forgotten |= self.store.forget_recording(id, &name).unwrap_or(false);
+        }
+        forgotten
     }
 }

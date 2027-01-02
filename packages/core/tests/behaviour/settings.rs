@@ -10,6 +10,7 @@ fn partial_files_fill_in_defaults() {
     assert_eq!(settings.styles.personal, Style::Casual);
     assert_eq!(settings.teacher.hour, 2);
     assert_eq!(settings.speech.language, "en");
+    assert_eq!(settings.reviewed_audio, ReviewedAudio::Keep);
 }
 
 #[test]

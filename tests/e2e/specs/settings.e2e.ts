@@ -106,10 +106,12 @@ test.describe("Dictation preferences", () => {
     const microphone = page.getByLabel("Microphone");
     const language = page.getByLabel("Language", { exact: true });
     const retention = page.getByLabel("History", { exact: true });
+    const reviewed = page.getByLabel("Reviewed recordings", { exact: true });
     const changed: { name: string; key: string; checked: boolean }[] = [];
     await microphone.selectOption("Desk mic");
     await language.selectOption("hi");
     await retention.selectOption("day");
+    await reviewed.selectOption("week");
     for (const [name, key] of [
       ["Say “press enter” to send", "press_enter"],
       ["Learn from my corrections", "auto_learn"],
@@ -128,6 +130,7 @@ test.describe("Dictation preferences", () => {
       microphone: "Desk mic",
       speech: { language: "hi" },
       retention: "day",
+      reviewed_audio: "week",
       ...Object.fromEntries(changed.map(({ key, checked }) => [key, checked])),
     });
 
@@ -136,6 +139,7 @@ test.describe("Dictation preferences", () => {
     await expect(microphone).toHaveValue("Desk mic");
     await expect(language).toHaveValue("hi");
     await expect(retention).toHaveValue("day");
+    await expect(reviewed).toHaveValue("week");
     for (const { name, checked } of changed) {
       await expect(page.getByRole("switch", { name, exact: true })).toBeChecked({ checked });
     }
