@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 const CHUNK: usize = 1_600;
 const IN_FLIGHT: usize = 3_200;
 const BETWEEN_CHUNKS: Duration = Duration::from_millis(10);
+const LIVE_CHUNK: Duration = Duration::from_millis(100);
+const FLOOD_CHUNK: usize = 160_000;
 const PATIENCE: Duration = Duration::from_secs(60);
 const OPENING: Duration = Duration::from_secs(5);
 
@@ -14,7 +16,23 @@ pub enum Step {
     Press,
     Release,
     Wait(u64),
-    Speak { recording: usize, audio: Vec<f32> },
+    Unplug,
+    Speak {
+        recording: usize,
+        audio: Vec<f32>,
+    },
+    SpeakAt {
+        recording: usize,
+        audio: Vec<f32>,
+        pace: Pace,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    Quick,
+    Live,
+    Flood,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +51,8 @@ struct Stage {
     in_flight: Option<(Listener, Vec<f32>)>,
     pasted: Vec<String>,
     pasted_with_key_down: bool,
+    released_at: Option<Instant>,
+    closed_with_key_down: usize,
 }
 
 #[derive(Clone, Default)]
@@ -78,17 +98,33 @@ impl Desk {
             stage.opened_before_press = stage.listeners.len();
         }
         let at = Instant::now();
+        if !down {
+            stage.released_at = Some(at);
+        }
         if let Some(keys) = &stage.keys {
             let _ = keys.send(KeyEvent { key, down, at });
         }
     }
 
     pub fn speak(&self, recording: usize, audio: &[f32]) {
+        self.speak_at(recording, audio, Pace::Quick);
+    }
+
+    pub fn speak_at(&self, recording: usize, audio: &[f32], pace: Pace) {
         let listener = self.wait_until(|stage| stage.listeners.len() >= recording).listeners[recording - 1].clone();
         let (now, last) = audio.split_at(audio.len().saturating_sub(IN_FLIGHT));
-        for chunk in now.chunks(CHUNK) {
+        let began = Instant::now();
+        let size = if pace == Pace::Flood { FLOOD_CHUNK } else { CHUNK };
+        for (index, chunk) in now.chunks(size).enumerate() {
             listener.hear(chunk.to_vec(), Instant::now());
-            sleep(BETWEEN_CHUNKS);
+            match pace {
+                Pace::Quick => sleep(BETWEEN_CHUNKS),
+                Pace::Live => {
+                    let due = began + LIVE_CHUNK * (u32::try_from(index).unwrap_or(u32::MAX) + 1);
+                    sleep(due.saturating_duration_since(Instant::now()));
+                }
+                Pace::Flood => {}
+            }
         }
         self.stage().in_flight = Some((listener, last.to_vec()));
     }
@@ -120,7 +156,9 @@ impl Desk {
                     Step::Press => desk.press(key),
                     Step::Release => desk.release(key),
                     Step::Wait(millis) => sleep(Duration::from_millis(millis)),
+                    Step::Unplug => desk.unplug_microphone(),
                     Step::Speak { recording, audio } => desk.speak(recording, &audio),
+                    Step::SpeakAt { recording, audio, pace } => desk.speak_at(recording, &audio, pace),
                 }
             }
         })
@@ -132,6 +170,14 @@ impl Desk {
 
     pub fn pasted_with_key_down(&self) -> bool {
         self.stage().pasted_with_key_down
+    }
+
+    pub fn released_at(&self) -> Option<Instant> {
+        self.stage().released_at
+    }
+
+    pub fn microphones_closed_with_key_down(&self) -> usize {
+        self.stage().closed_with_key_down
     }
 
     pub fn moments(&self) -> Vec<Moment> {
@@ -173,14 +219,25 @@ impl Platform for Desk {
 pub struct Microphone(Desk);
 
 impl speechify_core::Microphone for Microphone {
-    type Recording = ();
+    type Recording = Open;
 
-    fn record(&self, listener: Listener) -> Result<()> {
+    fn record(&self, listener: Listener) -> Result<Open> {
         let mut stage = self.0.stage();
         stage.listeners.push(listener);
         stage.moments.push(Moment::MicrophoneOpened);
         drop(stage);
         self.0.changed();
-        Ok(())
+        Ok(Open(self.0.clone()))
+    }
+}
+
+pub struct Open(Desk);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let mut stage = self.0.0.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if stage.key_down {
+            stage.closed_with_key_down += 1;
+        }
     }
 }

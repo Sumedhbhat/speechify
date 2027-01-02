@@ -14,6 +14,9 @@ pub struct Entry {
     #[ts(type = "number")]
     pub at: u64,
     pub words: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub recording: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -34,11 +37,12 @@ pub struct Kept<'a> {
     pub ms: u64,
 }
 
-pub fn append(path: &Path, at: u64, kept: &Kept<'_>, audio: Option<&str>) -> Result<Entry> {
+pub fn append(path: &Path, at: u64, kept: &Kept<'_>, audio: Option<&str>, recording: Option<&str>) -> Result<Entry> {
     let entry = Entry {
         text: kept.text.to_string(),
         at,
         words: count_words(kept.text),
+        recording: recording.map(str::to_string),
     };
     let line = Line {
         entry: &entry,
@@ -64,6 +68,16 @@ pub fn newest(path: &Path, count: usize) -> Result<Vec<Entry>> {
         .filter_map(|line| serde_json::from_slice::<Entry>(line).ok())
         .take(count)
         .collect())
+}
+
+pub fn has_recording(path: &Path, recording: &str) -> Result<bool> {
+    let Some(saved) = read_if_present(path)? else {
+        return Ok(false);
+    };
+    Ok(saved
+        .split(|byte| *byte == b'\n')
+        .filter_map(|line| serde_json::from_slice::<Entry>(line).ok())
+        .any(|entry| entry.recording.as_deref() == Some(recording)))
 }
 
 fn ends_with_newline(file: &mut fs::File) -> Result<bool> {
