@@ -48,6 +48,7 @@ export interface Settings {
   launch_at_login: boolean;
   retention: "keep" | "day" | "never";
   keep_audio: boolean;
+  reviewed_audio: "keep" | "week" | "reviewed";
   auto_learn: boolean;
   press_enter: boolean;
   theme: string;

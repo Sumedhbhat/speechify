@@ -1,5 +1,5 @@
-use crate::fakes::rig;
-use speechify_core::settings::Retention;
+use crate::fakes::{clock, rig, EPOCH};
+use speechify_core::settings::{Retention, ReviewedAudio};
 use speechify_core::store::{Attempt, Dictation};
 
 fn old_dictation() -> Dictation {
@@ -97,4 +97,52 @@ fn retention_on_its_own_also_clears_old_attempts() {
     rig.set(|settings| settings.retention = Retention::Day);
     assert!(!rig.app.apply_retention());
     assert!(rig.attempts().is_empty());
+}
+
+fn reviewed(rig: &crate::fakes::Rig, name: &str, days_ago: i64) -> i64 {
+    let id = rig
+        .store()
+        .add_dictation(&Dictation {
+            audio: name.into(),
+            created_at: EPOCH - days_ago * 86_400,
+            text: name.into(),
+            ..Dictation::default()
+        })
+        .unwrap();
+    rig.store().save_review(id, name, name, 0.0, clock()).unwrap();
+    id
+}
+
+#[test]
+fn reviewed_recordings_are_kept_until_asked_otherwise() {
+    let mut rig = rig(&[]);
+    let id = reviewed(&rig, "reviewed.flac", 30);
+    assert!(!rig.app.apply_retention());
+    assert_eq!(rig.store().dictation(id).unwrap().audio, "reviewed.flac");
+    assert!(rig.log().is_empty());
+}
+
+#[test]
+fn reviewed_recordings_older_than_a_week_are_deleted_but_their_text_stays() {
+    let mut rig = rig(&[]);
+    let (old, recent) = (reviewed(&rig, "old.flac", 8), reviewed(&rig, "recent.flac", 2));
+    let waiting = rig.store().add_dictation(&old_dictation()).unwrap();
+    rig.set(|settings| settings.reviewed_audio = ReviewedAudio::Week);
+    assert!(rig.app.apply_retention());
+    let forgotten = rig.store().dictation(old).unwrap();
+    assert_eq!((forgotten.audio.as_str(), forgotten.text.as_str()), ("", "old.flac"));
+    assert_eq!(rig.store().dictation(recent).unwrap().audio, "recent.flac");
+    assert_eq!(rig.store().dictation(waiting).unwrap().audio, "old.wav");
+    assert_eq!(rig.log(), vec!["delete:old.flac".to_string()]);
+    assert!(!rig.app.apply_retention());
+}
+
+#[test]
+fn recordings_can_go_as_soon_as_they_are_reviewed() {
+    let mut rig = rig(&[]);
+    let recent = reviewed(&rig, "recent.flac", 0);
+    rig.set(|settings| settings.reviewed_audio = ReviewedAudio::Reviewed);
+    assert!(rig.app.apply_retention());
+    assert_eq!(rig.store().dictation(recent).unwrap().audio, "");
+    assert_eq!(rig.log(), vec!["delete:recent.flac".to_string()]);
 }

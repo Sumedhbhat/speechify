@@ -21,6 +21,46 @@ fn recordings_are_listed_and_renamed_only_while_unchanged() {
 }
 
 #[test]
+fn only_transcribed_reviews_older_than_the_cutoff_give_up_their_recordings() {
+    let store = Store::memory();
+    let clock = Clock {
+        now: 500,
+        offset_min: 0,
+    };
+    let add = |name: &str, at: i64| {
+        store
+            .add_dictation(&Dictation {
+                audio: name.into(),
+                ..dictation(name, "A", at)
+            })
+            .unwrap()
+    };
+    let (old, recent, skipped, waiting) = (
+        add("old.flac", 10),
+        add("recent.flac", 400),
+        add("silent.flac", 10),
+        add("new.flac", 10),
+    );
+    store.save_review(old, "old", "Old.", 0.0, clock).unwrap();
+    store.save_review(recent, "recent", "Recent.", 0.0, clock).unwrap();
+    store.skip_review(skipped, clock).unwrap();
+    assert_eq!(
+        store.reviewed_recordings(100).unwrap(),
+        vec![(old, "old.flac".to_string())]
+    );
+    assert_eq!(store.reviewed_recordings(i64::MAX).unwrap().len(), 2);
+    assert!(!store.forget_recording(old, "other.flac").unwrap());
+    assert!(store.forget_recording(old, "old.flac").unwrap());
+    let forgotten = store.dictation(old).unwrap();
+    assert_eq!(
+        (forgotten.audio.as_str(), forgotten.teacher_text.as_deref()),
+        ("", Some("Old."))
+    );
+    assert_eq!(store.dictation(waiting).unwrap().audio, "new.flac");
+    assert!(store.reviewed_recordings(100).unwrap().is_empty());
+}
+
+#[test]
 fn checkpointing_empties_the_write_ahead_log() {
     let path = speechify_core::testing::temp_dir("checkpoint").join("speechify.db");
     let store = Store::open(&path).unwrap();

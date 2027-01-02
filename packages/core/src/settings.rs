@@ -57,6 +57,25 @@ pub enum Retention {
     Never,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewedAudio {
+    #[default]
+    Keep,
+    Week,
+    Reviewed,
+}
+
+impl ReviewedAudio {
+    pub fn cutoff(self, now: i64) -> Option<i64> {
+        match self {
+            ReviewedAudio::Keep => None,
+            ReviewedAudio::Week => Some(now - 7 * 86_400),
+            ReviewedAudio::Reviewed => Some(i64::MAX),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hotkeys {
@@ -190,6 +209,7 @@ pub struct Settings {
     pub launch_at_login: bool,
     pub retention: Retention,
     pub keep_audio: bool,
+    pub reviewed_audio: ReviewedAudio,
     pub auto_learn: bool,
     pub press_enter: bool,
     pub theme: String,
@@ -212,6 +232,7 @@ impl Default for Settings {
             launch_at_login: true,
             retention: Retention::Keep,
             keep_audio: true,
+            reviewed_audio: ReviewedAudio::Keep,
             auto_learn: true,
             press_enter: false,
             theme: "system".into(),
