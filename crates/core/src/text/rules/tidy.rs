@@ -7,6 +7,10 @@ pub struct Tidy {
 }
 
 impl TextStage for Tidy {
+    fn name(&self) -> &'static str {
+        "tidy"
+    }
+
     fn apply(&self, text: &str) -> Result<String> {
         Ok(map_lines(text, |tokens| tidy_line(tokens, &self.kept))
             .trim()

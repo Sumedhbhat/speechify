@@ -1,3 +1,4 @@
+use crate::insight;
 use crate::platform::{Released, Sound, Tail};
 use crate::shortcut::{Gesture, Shortcut};
 use crate::{KeyEvent, Library, Listener, Microphone, Result, Settings, Term};
@@ -5,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+use tracing::Span;
 
 const LONGEST_TAIL: Duration = Duration::from_millis(300);
 
@@ -14,6 +16,7 @@ pub enum Job<R> {
 }
 
 pub struct Press<R> {
+    pub span: Span,
     pub settings: Settings,
     pub vocabulary: Vec<Term>,
     sounds: Receiver<Sound>,
@@ -53,17 +56,19 @@ impl<R> OpenMicrophone<R> {
 }
 
 struct Listening<R> {
+    span: Span,
     listener: Listener,
     recording: OpenMicrophone<R>,
 }
 
 impl<R: Send + 'static> Listening<R> {
     fn finish(self, key_up: Instant) {
+        let released = Released::Spoken(insight::released_span(&self.span));
         let (heard, tail) = channel();
         let _ = self.listener.tail.set(Tail { key_up, heard });
         std::thread::spawn(move || {
             let _ = tail.recv_timeout(LONGEST_TAIL);
-            self.close(Released::Spoken);
+            self.close(released);
         });
     }
 
@@ -122,6 +127,7 @@ pub fn listen<M: Microphone>(
 }
 
 fn open<M: Microphone>(microphone: &M, library: &Library) -> (Listening<M::Recording>, Press<M::Recording>) {
+    let span = insight::dictation_span();
     let (sound, sounds) = channel();
     let listener = Listener {
         sound,
@@ -133,12 +139,14 @@ fn open<M: Microphone>(microphone: &M, library: &Library) -> (Listening<M::Recor
         .ok();
     let recording = Arc::new(Mutex::new(recording));
     let press = Press {
+        span: span.clone(),
         settings: library.settings(),
         vocabulary: library.vocabulary(),
         sounds,
         recording: OpenMicrophone(Arc::clone(&recording)),
     };
     let listening = Listening {
+        span,
         listener,
         recording: OpenMicrophone(recording),
     };

@@ -36,7 +36,7 @@ pub(crate) enum Sound {
 
 pub(crate) enum Released {
     TooSoon,
-    Spoken,
+    Spoken(tracing::Span),
 }
 
 pub(crate) struct Tail {

@@ -86,6 +86,10 @@ impl Vocabulary {
 }
 
 impl TextStage for Vocabulary {
+    fn name(&self) -> &'static str {
+        "vocabulary"
+    }
+
     fn apply(&self, text: &str) -> Result<String> {
         let said = spoken(text);
         let mut written = String::with_capacity(text.len());

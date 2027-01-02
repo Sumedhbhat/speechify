@@ -6,6 +6,7 @@ use super::tokens::Token;
 use crate::Result;
 
 const CLEANUP: &str = include_str!("cleanup.txt");
+pub const POLISH: &str = "polish";
 
 pub trait Rewriter: Send {
     fn rewrite(&self, system: &str, user: &str) -> Result<String>;
@@ -52,6 +53,10 @@ impl Polish {
 }
 
 impl TextStage for Polish {
+    fn name(&self) -> &'static str {
+        POLISH
+    }
+
     fn apply(&self, text: &str) -> Result<String> {
         if text.trim().is_empty() {
             return Ok(text.to_string());

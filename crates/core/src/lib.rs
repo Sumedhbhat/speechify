@@ -1,5 +1,6 @@
 mod dictate;
 mod event;
+mod insight;
 mod language_model;
 mod library;
 mod listen;
@@ -14,6 +15,7 @@ mod transcript;
 
 pub use dictate::run;
 pub use event::Event;
+pub use insight::{Timing, Timings};
 pub use language_model::Chat;
 pub use library::{Entry, Library, Settings};
 pub use models::ModelFile;
